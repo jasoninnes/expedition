@@ -15,8 +15,10 @@ import { Detector, type Blip } from './ui/detector';
 import { UI, K, KB } from './ui/ui';
 import { controls } from './core/bindings';
 import type { Collider } from './core/physics';
-import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, lockerTab } from './ui/panels';
+import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, lockerTab, reconstructorTab } from './ui/panels';
 import { PlayerModel } from './player/playerModel';
+import { ShipPet, PET_COST } from './ship/pet';
+import type { Species } from './world/creatures';
 import { catalogSections, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
 
 type Mode = 'pilot' | 'interior' | 'onfoot';
@@ -28,6 +30,8 @@ const _m = new THREE.Matrix4();
 
 const VIEW_KEY = 'expedition-view';
 const UP = new THREE.Vector3(0, 1, 0);
+
+const PET_NAMES = ['Biscuit', 'Mochi', 'Pip', 'Bean', 'Nugget', 'Pudding', 'Sprout', 'Button', 'Tofu', 'Waffles', 'Peanut', 'Dumpling', 'Noodle', 'Pickle', 'Sunny', 'Comet', 'Pebble', 'Muffin'];
 
 const SELL_TIP = '📷 Fly home to sell your photos (M → Home Station)';
 
@@ -61,6 +65,9 @@ export class Game {
   /** Third-person camera on foot and inside the ship (V toggles; framing a photo is always first person). */
   thirdPerson = true;
   readonly player = new PlayerModel();
+  /** The pet aboard ship (rebuilt by the Bio Reconstructor). */
+  pet: ShipPet | null = null;
+  private petFocus = new THREE.Vector3();
   private tpDist = 5;
   private camDist = 5;
   private camLift = 0;
@@ -148,6 +155,7 @@ export class Game {
     this.ship.placeDocked(0);
     this.interior = new Interior();
     this.registerStations();
+    this.restorePet();
     this.initHelpButton();
     this.applyGear();
     this.refreshPhotoWall();
@@ -493,6 +501,7 @@ export class Game {
     w.faceMove = this.thirdPerson;
     if (this.thirdPerson && this.input.wheel) this.tpDist = clamp(this.tpDist * (this.input.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
     w.update(dt, this.input, this.interior);
+    if (this.pet) { this.pet.update(dt, this.time, w.pos); this.pet.focusPoint(this.petFocus); }
     // camera: first person at the eye, or behind the explorer (pulled in front of walls)
     this.ship.root.updateMatrixWorld(true);
     const look = w.lookQuatLocal(new THREE.Quaternion());
@@ -519,6 +528,7 @@ export class Game {
     let best: Interactable | null = null;
     let bestScore = Infinity;
     for (const it of this.interior.interactables) {
+      if (it.enabled && !it.enabled()) continue;
       const to = it.pos.clone().sub(eye);
       const d = to.length();
       if (d > it.radius + 1.6) continue;
@@ -530,6 +540,7 @@ export class Game {
     }
     this.focused = best;
     if (best && this.input.hit('use')) best.action();
+    if (best?.id === 'pet' && this.input.hit('bait')) this.feedPet();
   }
 
   private registerStations() {
@@ -568,10 +579,105 @@ export class Game {
     I.register({ id: 'lights-cockpit', pos: new THREE.Vector3(-1.7, 1.3, -5.3), radius: 0.7, label: lightLabel, action: () => this.toggleLights() });
     I.register({ id: 'lights-airlock', pos: new THREE.Vector3(3.7, 1.3, 4.1), radius: 0.7, label: lightLabel, action: () => this.toggleLights() });
     I.register({
+      id: 'reconstructor', pos: new THREE.Vector3(INT.pod.x, 1.1, INT.pod.z + 0.3), radius: 1.0,
+      enabled: () => this.progress.has('reconstructor'),
+      label: () => `${KB('use')} Bio Reconstructor${this.pet ? '' : ' · rebuild a pet from a photo'}`,
+      action: () => this.openReconstructor(),
+    });
+    I.register({
+      id: 'pet', pos: this.petFocus, radius: 0.6,
+      enabled: () => !!this.pet,
+      label: () => `${KB('use')} Pet ${this.pet!.name}${this.progress.bait > 0 ? ` · ${KB('bait')} Give a Snack Berry (🍓 ${this.progress.bait})` : ''}`,
+      action: () => this.pet?.pet(),
+    });
+    I.register({
       id: 'locker', pos: new THREE.Vector3(2.6, 1.2, 0.7), radius: 1.2,
       label: () => `${KB('use')} Suit locker · wearing ${this.suitName(this.progress.suit)}`,
       action: () => this.openLocker(),
     });
+  }
+
+  // ---------------------------------------------------------------- pet
+
+  /** Animals you've photographed (and sold, so they're in the catalog): the ones the Bio Reconstructor can rebuild. */
+  petCandidates(): Species[] {
+    return this.sys.contents.flatMap((c) => c.species.filter((s) => this.progress.catalog[s.id]));
+  }
+
+  private findSpecies(id: string): Species | null {
+    for (const c of this.sys.contents) { const s = c.species.find((x) => x.id === id); if (s) return s; }
+    return null;
+  }
+
+  private makePet(s: Species, name: string) {
+    this.pet?.dispose();
+    this.pet = new ShipPet(s, name, this.interior, (kind, pitch, vol) => {
+      const d = this.pet ? this.pet.pos.distanceTo(this.inWalk.pos) : 0;
+      if (this.mode === 'interior') audio.creature(kind, pitch, vol * clamp(1 - d / 10, 0, 1));
+    });
+  }
+
+  /** Bring back the saved pet (it's already settled in, so no materialising). */
+  private restorePet() {
+    const saved = this.progress.pet;
+    const s = saved && this.progress.has('reconstructor') ? this.findSpecies(saved.speciesId) : null;
+    if (!s) return;
+    this.makePet(s, saved!.name);
+    this.pet!.settle();
+  }
+
+  suggestPetName() {
+    return PET_NAMES[Math.floor(Math.random() * PET_NAMES.length)];
+  }
+
+  rebuildPet(speciesId: string, name: string) {
+    const s = this.findSpecies(speciesId);
+    if (!s || this.progress.bait < PET_COST) { audio.error(); return; }
+    this.progress.bait -= PET_COST;
+    this.progress.pet = { speciesId, name };
+    this.progress.save();
+    this.ui.closePanel();
+    this.interior.pulsePod(2.5);
+    audio.whoosh();
+    setTimeout(() => {
+      this.makePet(s, name);
+      audio.discovery();
+      this.ui.toast(`🧬 Say hello to <b>${name.replace(/[<>&]/g, '')}</b>!`, true, 4000);
+      if (!this.progress.tips.has('pet')) {
+        this.progress.tips.add('pet');
+        setTimeout(() => this.ui.toast(`Walk up and press ${KB('use')} to pet them, or ${KB('bait')} to share a Snack Berry 🍓`, false, 6000), 1800);
+      }
+    }, 900);
+  }
+
+  renamePet(name: string) {
+    if (!this.pet || !this.progress.pet) return;
+    this.pet.name = name;
+    this.progress.pet.name = name;
+    this.progress.save();
+  }
+
+  releasePet() {
+    if (!this.pet) return;
+    const name = this.pet.name;
+    this.pet.dispose();
+    this.pet = null;
+    this.progress.pet = null;
+    this.progress.save();
+    this.interior.pulsePod(1.5);
+    this.ui.toast(`${name} has gone back into the photo archive. 👋`);
+  }
+
+  private feedPet() {
+    if (!this.pet) return;
+    if (this.progress.bait <= 0) { audio.error(); this.ui.toast('No Snack Berries left. Harvest some in the galley 🌱'); return; }
+    this.progress.bait--;
+    this.pet.feed();
+  }
+
+  openReconstructor() {
+    this.ui.openPanel('reconstructor', 'Bio Reconstructor', [{ id: 'pets', label: '🧬 Rebuild' }], 'pets', (_t, b) => reconstructorTab(this, b));
+    this.panelOpened();
   }
 
   private toggleLights() {
@@ -959,9 +1065,9 @@ export class Game {
         uvOn: this.uvOn,
         baits: content.baits,
         time: this.time,
-        chirp: (pitch, wp) => {
+        sound: (kind, pitch, wp) => {
           const d = wp.distanceTo(this.camera.position);
-          audio.chirp(pitch, 0.14 * clamp(1 - d / 70, 0, 1));
+          audio.creature(kind, pitch, 0.14 * clamp(1 - d / 70, 0, 1));
         },
       }, camLocal);
     }

@@ -1,6 +1,6 @@
 export type ItemId =
   | 'film24' | 'film48' | 'zoomLens' | 'uvFilter' | 'hydroKit' | 'coldSuit' | 'heatSuit' | 'sporeMask'
-  | 'jetpack2' | 'engine2' | 'engine3' | 'recall' | 'detector' | 'radSuit';
+  | 'jetpack2' | 'engine2' | 'engine3' | 'recall' | 'detector' | 'radSuit' | 'reconstructor';
 
 /** Special suits you can wear (one at a time, changed at the suit locker by the airlock). */
 export type SuitId = 'default' | 'coldSuit' | 'heatSuit' | 'radSuit' | 'sporeMask';
@@ -21,6 +21,7 @@ export const ITEMS: Item[] = [
   { id: 'detector', name: 'Lifeform Detector', icon: '📡', price: 280, desc: 'A little radar that senses creatures and rare plants in a 90° arc ahead of you. Undiscovered ones glow pink!' },
   { id: 'zoomLens', name: 'Zoom Lens', icon: '🔭', price: 300, desc: 'Zoom up to 6× while framing (mouse wheel). Great for shy critters.' },
   { id: 'uvFilter', name: 'UV Filter', icon: '🟣', price: 350, desc: 'Press F while framing to see ultraviolet. Some creatures are only visible in UV!' },
+  { id: 'reconstructor', name: 'Bio Reconstructor', icon: '🧬', price: 650, desc: 'Installs in the science room. Rebuilds an animal you have photographed as a pet that lives aboard your ship (uses Snack Berries). Comes with an aquarium for water critters.' },
   { id: 'hydroKit', name: 'Hydroponics Kit', icon: '🌱', price: 250, desc: 'Grow Snack Berries in your galley. Press B on a planet to drop bait and lure out burrowing creatures.' },
   { id: 'coldSuit', name: 'Thermal Suit', icon: '🧣', price: 500, desc: 'Cozy and warm. Lets you explore frozen worlds. Wear it from the suit locker by the airlock.' },
   { id: 'heatSuit', name: 'Heat Suit', icon: '🔥', price: 700, desc: 'Shiny and reflective. Lets you explore volcanic worlds. Wear it from the suit locker by the airlock.' },

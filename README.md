@@ -18,7 +18,7 @@ These are the defaults. Every keyboard control can be remapped on the Controls t
 | | |
 |---|---|
 | **Flying** | Mouse steer · W/S forward/back · A/D strafe · Space/C up/down · Shift boost · L land/dock/take off · T target · R autopilot · M star chart (click a world, then L to engage autopilot; only from the pilot seat or the chart beside it) · E get up |
-| **In the ship** | WASD walk · E use stations (pilot seat, star chart, science station, galley hydroponics, bed, photo wall, cargo, suit locker, airlock, light switches in the cockpit and airlock) |
+| **In the ship** | WASD walk · E use stations (pilot seat, star chart, science station, galley hydroponics, bed, photo wall, cargo, suit locker, airlock, light switches in the cockpit and airlock, Bio Reconstructor) · near your pet: E pet, B give a Snack Berry |
 | **On foot** | WASD · Shift sprint · C crouch · Space jump, hold for jetpack · E board ship · B drop bait · R recall ship |
 | **Camera** | Hold right-click to frame · left-click or E to snap · wheel to zoom · F for the UV filter |
 | **View** | V first/third person (on foot and inside the ship; remembered) · wheel camera distance · framing a photo is always first person |
@@ -33,6 +33,8 @@ Each system has seven planets: the garden home world plus six of the other eight
 - `src/main.ts`: game state machine (pilot / interior / on foot), camera, HUD, economy
 - `src/world/`: planet terrain (cube-sphere + noise, biomes, LOD), flora, creatures, landmarks, station, sky, system generation
 - `src/ship/`: ship model, flight/landing/docking/autopilot, walkable interior
+- `src/world/creatureRig.ts`: creature bodies built from body plans (blob, quad, long neck, stacked, tall, segmented, shell, tentacles) and the shared animator with idle acts
+- `src/ship/pet.ts`: the ship pet: wanders between rooms on a waypoint graph, follows you, naps, gets petted and fed
 - `src/player/walker.ts`: interior and spherical-gravity surface walking + jetpack
 - `src/core/bindings.ts`: remappable key bindings and control options (saved per browser)
 - `src/player/playerModel.ts`: the explorer model and its walk/crouch/jump/jetpack/swim animation

@@ -5,7 +5,7 @@ import { SUITS, type ItemId, type SuitId } from '../game/items';
 import { PlayerModel } from '../player/playerModel';
 
 /** Floor-plan collision box; `h` is the height of furniture (walls are full height). */
-export interface Box2 { minX: number; maxX: number; minZ: number; maxZ: number; h?: number }
+export interface Box2 { minX: number; maxX: number; minZ: number; maxZ: number; h?: number; off?: boolean }
 
 export interface Interactable {
   id: string;
@@ -13,6 +13,8 @@ export interface Interactable {
   radius: number;
   label: () => string;
   action: () => void;
+  /** When present and false, the station can't be focused (e.g. gear you don't own yet). */
+  enabled?: () => boolean;
 }
 
 /** The one soft, pale-yellow colour used for all the trim lighting, and how strongly it shows. */
@@ -28,6 +30,10 @@ export const INT = {
   seat: new THREE.Vector3(0, 0, -6.9),
   airlockInside: new THREE.Vector3(2.6, 0, 2.5),
   start: new THREE.Vector3(0, 0, -3.5),
+  /** Bio Reconstructor pod (science room corner) and the aquarium that comes with it. */
+  pod: new THREE.Vector3(-2.05, 0, -4.35),
+  tank: new THREE.Vector3(-3.4, 0, -0.55),
+  tankWater: 1.0,
 };
 
 /** The walkable inside of the ship: rooms, furniture, stations. Lives in its own scene. */
@@ -52,6 +58,9 @@ export class Interior {
   private stripMat!: THREE.MeshToonMaterial;
   private trimMats: { m: THREE.Material; base: number }[] = [];
   private toggles: THREE.Object3D[] = [];
+  private podGlow: THREE.MeshToonMaterial[] = [];
+  private podPulseUntil = 0;
+  private labSolids: Box2[] = [];
   lightsOn = true;
 
   constructor() {
@@ -315,6 +324,7 @@ export class Interior {
     }
 
     this.decorate();
+    this.buildBioLab(navy);
 
     // warm room lights
     for (const [x, z, c] of [[0, -7, '#fff2dd'], [-2.6, -2.5, '#dff6ff'], [2.6, -2.5, '#ffe6d0'], [-2.6, 2.5, '#ffe0f0'], [2.6, 2.5, '#fff2dd'], [0, 7, '#fff2dd']] as const) {
@@ -364,6 +374,76 @@ export class Interior {
     this.stripMat.emissiveIntensity = on ? 0.8 : 0;
     for (const t of this.trimMats) t.m.opacity = on ? t.base : t.base * 0.25;
     for (const t of this.toggles) t.rotation.x = on ? -0.45 : 0.45;
+  }
+
+  /** Bio Reconstructor pod and aquarium (shown once bought). */
+  private buildBioLab(navy: THREE.Material) {
+    const lab = new THREE.Group();
+    const glow = (c: string) => toon(c, { emissive: c, emissiveIntensity: 0.6 }).clone();
+    const glass = (c: string, o: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
+    // pod
+    const P = INT.pod;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.18, 24), navy);
+    base.position.set(P.x, 0.09, P.z);
+    addOutline(base, 0.02);
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(0.4, 24), glow('#7ff6ff'));
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(P.x, 0.19, P.z);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.6, 24, 1, true), glass('#9fefff', 0.16));
+    tube.position.set(P.x, 1.0, P.z);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.22, 24), navy);
+    cap.position.set(P.x, 1.9, P.z);
+    addOutline(cap, 0.02);
+    lab.add(base, pad, tube, cap);
+    for (const y of [0.55, 1.35]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.035, 8, 32), glow('#7ff6ff'));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(P.x, y, P.z);
+      lab.add(ring);
+      this.podGlow.push(ring.material as THREE.MeshToonMaterial);
+    }
+    this.podGlow.push(pad.material as THREE.MeshToonMaterial);
+    // a little DNA helix on top
+    for (let i = 0; i < 10; i++) {
+      for (const side of [0, Math.PI]) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), toon(side ? '#ff8fa3' : '#5fd0cf'));
+        b.position.set(P.x + Math.cos(i * 0.7 + side) * 0.12, 2.05 + i * 0.07, P.z + Math.sin(i * 0.7 + side) * 0.12);
+        lab.add(b);
+      }
+    }
+    // aquarium
+    const T = INT.tank;
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.4, 24), toon('#c99a6b'));
+    stand.position.set(T.x, 0.2, T.z);
+    addOutline(stand, 0.02);
+    const sand = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 24), toon('#f6e6ab'));
+    sand.position.set(T.x, 0.43, T.z);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.56, 24), glass('#5fc8f0', 0.35));
+    water.position.set(T.x, 0.72, T.z);
+    const tankGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.72, 24, 1, true), glass('#dff6ff', 0.14));
+    tankGlass.position.set(T.x, 0.76, T.z);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.03, 8, 32), navy);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(T.x, 1.12, T.z);
+    lab.add(stand, sand, water, tankGlass, rim);
+    for (const [dx, h] of [[-0.18, 0.3], [-0.1, 0.22], [0.15, 0.18]] as const) {
+      const weed = new THREE.Mesh(new THREE.ConeGeometry(0.04, h, 5), toon('#5fbf5a'));
+      weed.position.set(T.x + dx, 0.46 + h / 2, T.z - 0.15);
+      lab.add(weed);
+    }
+    lab.visible = false;
+    this.root.add(lab);
+    this.gear.set('reconstructor', lab);
+    this.labSolids.push(
+      { minX: P.x - 0.55, maxX: P.x + 0.55, minZ: P.z - 0.55, maxZ: P.z + 0.55, h: 2.2, off: true },
+      { minX: T.x - 0.45, maxX: T.x + 0.45, minZ: T.z - 0.45, maxZ: T.z + 0.45, h: 1.2, off: true },
+    );
+    this.walls.push(...this.labSolids);
+  }
+
+  /** Make the reconstructor pod flare up while it rebuilds a pet. */
+  pulsePod(seconds = 2.5) {
+    this.podPulseUntil = performance.now() / 1000 + seconds;
   }
 
   /** Suit locker against the galley wall in the airlock room: one mannequin per suit. */
@@ -569,6 +649,7 @@ export class Interior {
 
   setGear(owned: Set<ItemId>) {
     for (const [id, obj] of this.gear) obj.visible = owned.has(id);
+    for (const b of this.labSolids) b.off = !owned.has('reconstructor');
     if (owned.has('film48')) this.gear.get('film24')!.visible = true;
   }
 
@@ -606,6 +687,8 @@ export class Interior {
     this.holo.rotation.y = t * 0.6;
     this.holo.position.y = 1.5 + Math.sin(t * 1.5) * 0.05;
     this.screens.forEach((s, i) => (s.emissiveIntensity = 0.6 + Math.sin(t * 2 + i) * 0.15));
+    const pulse = Math.max(0, this.podPulseUntil - performance.now() / 1000);
+    for (const m of this.podGlow) m.emissiveIntensity = 0.5 + Math.sin(t * 2) * 0.15 + (pulse > 0 ? 1.5 + Math.sin(t * 25) * 0.8 : 0);
     for (const b of this.blinkers) b.m.visible = Math.sin(t * b.rate * 3 + b.phase) > -0.2;
   }
 
@@ -617,6 +700,7 @@ export class Interior {
     const exit = (p: number, v: number, lo: number, hi: number) => (v > 1e-6 ? (hi - p) / v : v < -1e-6 ? (lo - p) / v : Infinity);
     t = Math.min(t, exit(o.x, d.x, -INT.W + pad, INT.W - pad), exit(o.z, d.z, INT.front + pad, INT.back - pad));
     for (const b of this.walls) {
+      if (b.off) continue;
       let t0 = -Infinity, t1 = Infinity;
       for (const [p, v, lo, hi] of [[o.x, d.x, b.minX - pad, b.maxX + pad], [o.z, d.z, b.minZ - pad, b.maxZ + pad]] as const) {
         if (Math.abs(v) < 1e-6) { if (p < lo || p > hi) { t0 = Infinity; break; } continue; }
@@ -636,6 +720,7 @@ export class Interior {
   collide(p: THREE.Vector3, r: number) {
     for (let iter = 0; iter < 2; iter++) {
       for (const b of this.walls) {
+        if (b.off) continue;
         const cx = Math.max(b.minX, Math.min(p.x, b.maxX));
         const cz = Math.max(b.minZ, Math.min(p.z, b.maxZ));
         const dx = p.x - cx, dz = p.z - cz;

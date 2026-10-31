@@ -8,6 +8,7 @@ import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
 import { catalogSections } from '../game/catalog';
 import { fieldNotes } from '../game/fieldNotes';
+import { PET_COST } from '../ship/pet';
 
 const stars = (n: number) => (n ? '★'.repeat(n) + '☆'.repeat(3 - n) : '');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -341,6 +342,64 @@ export function lockerTab(g: Game, body: HTMLElement) {
     }
     body.appendChild(row);
   }
+}
+
+/** Bio Reconstructor: rebuild one of the animals you've photographed as a ship pet, or rename / release the current one. */
+export function reconstructorTab(g: Game, body: HTMLElement) {
+  const pr = g.progress;
+  const pet = g.pet;
+  const head = el(`<div class="bar-row"><div style="flex:1;font-size:17px">${pet
+    ? `🐾 Your pet: <b>${esc(pet.name)}</b> <span class="meta">(${esc(pet.species.name)} from ${esc(pet.species.planet.name)}${pet.aquatic ? ', in the aquarium' : ''})</span>`
+    : 'No pet yet. Rebuild one of the animals you\'ve photographed!'}</div></div>`);
+  if (pet) {
+    const rn = el(`<button class="btn">Rename</button>`) as HTMLButtonElement;
+    rn.onclick = () => nameForm(g, body, `Rename ${pet.name}`, pet.name, 'Save', (n) => { g.renamePet(n); body.innerHTML = ''; reconstructorTab(g, body); });
+    const rl = el(`<button class="btn">Release</button>`) as HTMLButtonElement;
+    rl.onclick = () => { if (confirm(`Send ${pet.name} back into the photo archive? Their photo stays in your catalog.`)) { g.releasePet(); body.innerHTML = ''; reconstructorTab(g, body); } };
+    head.append(rn, rl);
+  }
+  body.appendChild(head);
+  const enough = pr.bait >= PET_COST;
+  body.appendChild(el(`<div class="recon-info">🧬 The reconstructor rebuilds a living animal from the data in your photo, so no real critters are taken from their homes. Each rebuild uses <b>🍓 ${PET_COST} Snack Berries</b> (you have ${pr.bait})${pr.has('hydroKit') ? '.' : '. Grow them with a Hydroponics Kit from the shop.'} You can keep one pet at a time; water creatures live in the aquarium.</div>`));
+  const list = g.petCandidates();
+  if (!list.length) {
+    body.appendChild(el(`<div class="empty">No animals in your catalog yet.<br/>Photograph some creatures and sell the photos at the station to add them.</div>`));
+    return;
+  }
+  const grid = el('<div class="grid"></div>');
+  for (const s of list) {
+    const got = pr.catalog[s.id];
+    const isPet = pet?.species === s;
+    const card = el(`<div class="card${isPet ? ' selected' : ''}"><img src="${got.thumb}"/><div class="name">${esc(s.name)}</div><div class="meta">${esc(s.planet.name)}${s.gait === 'swim' ? ' · lives in the aquarium' : ''}</div></div>`);
+    if (isPet) card.appendChild(el(`<div class="owned" style="margin-top:6px">Your pet ✔</div>`));
+    else {
+      const b = el(`<button class="btn teal" style="margin-top:6px">Rebuild · 🍓 ${PET_COST}</button>`) as HTMLButtonElement;
+      b.disabled = !enough;
+      b.onclick = () => nameForm(g, body, `Name your new ${s.name}`, g.suggestPetName(), 'Rebuild 🧬', (n) => g.rebuildPet(s.id, n));
+      card.appendChild(b);
+    }
+    grid.appendChild(card);
+  }
+  body.appendChild(grid);
+}
+
+/** A little "name your pet" form that takes over the panel body. */
+function nameForm(g: Game, body: HTMLElement, title: string, value: string, ok: string, done: (name: string) => void) {
+  body.innerHTML = '';
+  const f = el(`<div class="name-form"><div style="font-size:54px">🐾</div><h3>${esc(title)}</h3><input maxlength="18" spellcheck="false"/><div class="row"></div></div>`);
+  const input = f.querySelector('input') as HTMLInputElement;
+  input.value = value;
+  const row = f.querySelector('.row')!;
+  const cancel = el(`<button class="btn">Cancel</button>`) as HTMLButtonElement;
+  cancel.onclick = () => { body.innerHTML = ''; reconstructorTab(g, body); };
+  const go = el(`<button class="btn pink">${ok}</button>`) as HTMLButtonElement;
+  const submit = () => { const n = input.value.trim(); if (!n) { input.focus(); return; } audio.blip(true); done(n); };
+  go.onclick = submit;
+  input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+  row.append(cancel, go);
+  body.appendChild(f);
+  input.focus();
+  input.select();
 }
 
 export function pauseTab(g: Game, body: HTMLElement) {

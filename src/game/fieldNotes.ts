@@ -6,6 +6,7 @@ import type { LandmarkKind, Landmark, RareFloraSpecies } from '../world/landmark
 import type { Progress } from './progress';
 import { itemById } from './items';
 import { KB } from '../ui/ui';
+import { ACT_TAGS } from '../world/creatureRig';
 
 /** What the catalog's details panel shows for one entry. Strings may contain markup (key badges, bold). */
 export interface FieldNotes {
@@ -109,6 +110,8 @@ function creatureNotes(s: Species, found: boolean, pr: Progress): FieldNotes {
     if (s.behavior === 'swimmer') tips.push('Snap it mid-leap for a <b>Splash!</b> bonus.');
     if (s.behavior === 'flyer') tips.push('Frame it high in the air for an <b>In flight</b> bonus.');
     if (s.special === 'nocturnal') tips.push('Its glow at night earns a <b>Glowing</b> bonus.');
+    const tricks = s.acts.filter((a) => ACT_TAGS[a]).map((a) => ACT_TAGS[a]!.label.toLowerCase());
+    if (tricks.length) tips.push(`Its favourite tricks: <b>${tricks.join(', ')}</b>. Snap it mid-trick for a bonus!`);
     tips.push('Fill the frame and catch it facing you for more stars.');
     return {
       icon: '🐾', kind: `Creature · ${p.name}`,
@@ -120,6 +123,7 @@ function creatureNotes(s: Species, found: boolean, pr: Progress): FieldNotes {
         ['Looks', looks(s)],
         ['Active', activity(s)],
         ['Social life', group],
+        ['Voice', { chirp: 'Cheerful chirps', squeak: 'Tiny squeaks', boop: 'Soft boops', trill: 'Bubbly trills', honk: 'Deep, friendly honks' }[s.voice]],
         ...(s.special === 'uv' ? [['Special', 'Only visible through a UV filter'] as [string, string]] : []),
         ...(s.special === 'bait' ? [['Special', 'Lives in a burrow; loves Snack Berries'] as [string, string]] : []),
       ],

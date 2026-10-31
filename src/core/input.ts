@@ -18,6 +18,7 @@ export class Input {
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      if (e.target instanceof HTMLInputElement) return; // typing a name, not playing
       if (e.code === 'Tab') e.preventDefault();
       this.down.add(e.code);
       this.pressed.add(e.code);

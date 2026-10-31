@@ -188,6 +188,42 @@ export class Audio {
     [84, 88, 91, 96].forEach((m, i) => this.tone(mtof(m), 'sine', t + 0.7 + i * 0.07, 0.005, 0.5, 0.06));
   }
 
+  /** A creature sound: its voice, or a yawn, giggle, splash or munch. `pitch` 0 (big, low) … 1 (tiny, high). */
+  creature(kind: string, pitch: number, vol = 0.12) {
+    if (!this.ctx || vol < 0.005) return;
+    const t = this.ctx.currentTime;
+    const f = 400 + pitch * 900;
+    switch (kind) {
+      case 'chirp': this.chirp(pitch, vol); break;
+      case 'squeak':
+        for (let i = 0; i < 2; i++) this.tone(f * 1.6, 'sine', t + i * 0.11, 0.005, 0.07, vol, undefined, f * 2.6);
+        break;
+      case 'boop':
+        this.tone(f * 0.6, 'sine', t, 0.005, 0.14, vol * 1.2, undefined, f * 0.42);
+        break;
+      case 'trill':
+        for (let i = 0; i < 6; i++) this.tone(f * (i % 2 ? 1.12 : 1), 'triangle', t + i * 0.045, 0.004, 0.05, vol * 0.8);
+        break;
+      case 'honk':
+        this.tone(120 + pitch * 150, 'triangle', t, 0.03, 0.35, vol * 1.4, undefined, 95 + pitch * 120);
+        this.tone(240 + pitch * 300, 'sine', t, 0.03, 0.3, vol * 0.4);
+        break;
+      case 'yawn':
+        this.tone(f * 1.3, 'sine', t, 0.08, 0.7, vol, undefined, f * 0.6);
+        break;
+      case 'giggle':
+        for (let i = 0; i < 5; i++) this.tone(f * (1 + i * 0.08), 'sine', t + i * 0.08, 0.005, 0.06, vol, undefined, f * (1.3 + i * 0.08));
+        break;
+      case 'splash':
+        this.noiseBurst(t, 0.35, vol * 1.6, 900, 0.6, 'lowpass');
+        this.noiseBurst(t + 0.05, 0.25, vol * 0.8, 3500, 1.5);
+        break;
+      case 'munch':
+        for (let i = 0; i < 3; i++) this.noiseBurst(t + i * 0.13, 0.05, vol * 1.5, 1300, 2);
+        break;
+    }
+  }
+
   chirp(pitch: number, vol = 0.12) {
     if (!this.ctx || vol < 0.005) return;
     const t = this.ctx.currentTime;

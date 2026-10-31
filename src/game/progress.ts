@@ -40,6 +40,8 @@ export class Progress {
   suit: SuitId = 'default';
   /** One-off tips already shown. */
   tips = new Set<string>();
+  /** The pet rebuilt by the Bio Reconstructor (a species you've photographed), if any. */
+  pet: { speciesId: string; name: string } | null = null;
   /** Ship interior lights (the switches in the cockpit and airlock). */
   lightsOn = true;
 
@@ -71,7 +73,7 @@ export class Progress {
       localStorage.setItem(KEY, JSON.stringify({
         seed: this.seed, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
-        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn,
+        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pet: this.pet,
       }));
     } catch (e) {
       console.warn('Save failed', e);
@@ -88,6 +90,7 @@ export class Progress {
       p.owned = new Set(d.owned ?? []);
       p.tips = new Set(d.tips ?? []);
       p.lightsOn = d.lightsOn ?? true;
+      p.pet = d.pet ?? null;
       if (d.suit && (d.suit === 'default' || p.owned.has(d.suit))) p.suit = d.suit;
       return p;
     } catch {
