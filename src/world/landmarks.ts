@@ -283,7 +283,7 @@ export class Landmark implements Subject {
   private glowMats: THREE.MeshToonMaterial[] = [];
   private night = false;
   private centerY = 0;
-  private nightTag: { label: string; mult: number } | null = null;
+  nightTag: { label: string; mult: number } | null = null;
   private sparkles: THREE.Sprite[] = [];
   private petals: THREE.Object3D[] = [];
 

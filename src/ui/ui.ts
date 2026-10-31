@@ -124,10 +124,11 @@ export class UI {
   dialogOpen = false;
   private dialogClose: (() => void) | null = null;
 
-  dialog(html: string, button: string, onClose?: () => void) {
+  dialog(html: string, button: string, onClose?: () => void, opts: { confetti?: boolean; cls?: string } = {}) {
     this.dialogOpen = true;
     this.dialogClose = onClose ?? null;
     const box = $('dialog-box');
+    box.className = opts.cls ?? '';
     box.innerHTML = html;
     const b = document.createElement('button');
     b.className = 'btn pink';
@@ -136,6 +137,7 @@ export class UI {
     box.appendChild(b);
     const root = $('dialog');
     root.querySelectorAll('.confetti').forEach((c) => c.remove());
+    if (opts.confetti === false) { this.show('dialog', true); b.focus(); return; }
     const colors = ['#ff8fa3', '#ffb36b', '#5fd0cf', '#b9a3d9', '#ffd84a', '#9fffa8'];
     for (let i = 0; i < 70; i++) {
       const c = document.createElement('div');

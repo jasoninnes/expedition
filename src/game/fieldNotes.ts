@@ -1,0 +1,286 @@
+import type { SolarSystem } from '../world/system';
+import type { Planet } from '../world/planet';
+import type { Biome, PlanetType } from '../world/planetTypes';
+import type { Species } from '../world/creatures';
+import type { LandmarkKind, Landmark, RareFloraSpecies } from '../world/landmarks';
+import type { Progress } from './progress';
+import { itemById } from './items';
+import { KB } from '../ui/ui';
+
+/** What the catalog's details panel shows for one entry. Strings may contain markup (key badges, bold). */
+export interface FieldNotes {
+  icon: string;
+  kind: string;
+  /** The opening line: personality or lore when discovered, the riddle when not. */
+  lead: string;
+  facts: [string, string][];
+  tipsTitle: string;
+  tips: string[];
+}
+
+const LOW_WORDS: Record<PlanetType['id'], string> = {
+  verdant: 'grassy meadows', dune: 'rolling dunes', glacia: 'snowfields', ember: 'ash plains', mycel: 'mossy hollows',
+  aqua: 'island meadows', prism: 'crystal meadows', rad: 'glowing grasslands', spooky: 'misty graveyards',
+};
+const BIOME_WORDS: Record<Biome, string> = { sea: 'the open sea', beach: 'the shores', low: 'the lowlands', high: 'the highlands', peak: 'the mountain tops', polar: 'the polar ice' };
+
+function habitat(p: Planet, biomes: Biome[]): string {
+  const words = biomes.map((b) => (b === 'low' ? LOW_WORDS[p.type.id] : BIOME_WORDS[b]));
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0];
+}
+
+/** Where on the planet a direction lies (planet-local +Y is the spin axis). */
+function whereOnPlanet(dir: { y: number }): string {
+  return dir.y > 0.75 ? 'near the north pole' : dir.y > 0.3 ? 'in the northern half' : dir.y < -0.75 ? 'near the south pole' : dir.y < -0.3 ? 'in the southern half' : 'near the equator';
+}
+
+/** A reminder about the suit a world needs, if the player doesn't own it yet. */
+function suitTip(p: Planet, pr: Progress): string[] {
+  const req = p.type.requirement;
+  return req && !pr.has(req) ? [`You'll need a <b>${itemById(req).name}</b> to go outside on ${p.name} (station shop).`] : [];
+}
+
+// ---------------------------------------------------------------- creatures
+
+const PERSONALITY: Record<Species['behavior'], string> = {
+  grazer: 'Easy-going and sociable. Spends its days nibbling and wandering about with its herd.',
+  curious: 'Friendly and nosy. Stand still for a moment and it will probably wander over to say hello.',
+  skittish: 'Shy and jumpy. It bolts at the first sign of a fast-moving explorer.',
+  flyer: 'Light and breezy. Drifts high above the ground, dipping lower now and then to explore.',
+  swimmer: 'Playful and splashy. Loves to leap clean out of the water.',
+  giant: 'Slow, gentle and enormous. Rarely seen, and never in a hurry.',
+};
+const FORM_PERSONALITY: Partial<Record<Species['form'], string>> = {
+  pumpkin: 'Waddles about the pumpkin patch with a candle-bright grin. Mostly harmless. Entirely adorable.',
+  ghost: 'A shy-but-friendly little ghost that says "oo!" a lot. Naps through the day and floats about at night.',
+  bat: 'A tiny night-flyer with little fangs and big glowing eyes. All squeak, no bite.',
+};
+
+function sizeWords(s: Species): [string, string] {
+  const h = s.size * (s.legs ? 2.2 : 1.9);
+  if (h < 0.9) return ['Tiny', 'about knee-high'];
+  if (h < 1.5) return ['Small', 'about waist-high'];
+  if (h < 2.6) return ['Medium', 'about as tall as you'];
+  if (h < 6) return ['Large', 'twice your height or more'];
+  return ['Enormous', 'towering over everything'];
+}
+
+function looks(s: Species): string {
+  const bits: string[] = [];
+  if (s.form === 'pumpkin') bits.push('a carved, glowing face', 'a curly stem');
+  if (s.form === 'ghost') bits.push('a wavy little sheet', 'big round eyes');
+  if (s.eyes === 1) bits.push('one big eye');
+  if (s.eyes === 3) bits.push('three eyes');
+  if (s.glowEyes && s.form !== 'pumpkin') bits.push('glowing eyes');
+  const ears: Record<string, string> = { cat: 'pointy ears', bunny: 'long floppy ears', round: 'round ears', antenna: 'bobbly antennae', horns: 'little horns' };
+  if (ears[s.ears]) bits.push(ears[s.ears]);
+  if (s.fangs) bits.push('tiny fangs');
+  if (s.wings && s.form !== 'ghost') bits.push(s.form === 'bat' ? 'leathery wings' : 'fluttery wings');
+  if (s.tail === 'puff') bits.push('a puffball tail');
+  if (s.tail === 'long') bits.push('a long tail');
+  if (s.spots) bits.push(s.glowSpots ? 'glowing spots' : 'spots');
+  return bits.length ? bits.slice(0, 4).join(', ') : 'a round, squishy body';
+}
+
+function movement(s: Species): string {
+  if (s.form === 'ghost') return 'Floats just above the ground';
+  if (s.gait === 'float') return 'Flutters through the air';
+  if (s.gait === 'swim') return 'Swims, and leaps when happy';
+  if (s.gait === 'hop') return 'Bounces along';
+  return `Walks on ${s.legs} legs`;
+}
+
+function activity(s: Species): string {
+  if (s.special === 'nocturnal') return 'Only comes out at night';
+  if (s.nightOwl) return 'Awake at night, naps by day';
+  if (s.behavior === 'swimmer') return 'Day and night';
+  return 'Out by day, sleeps at night';
+}
+
+function creatureNotes(s: Species, found: boolean, pr: Progress): FieldNotes {
+  const p = s.planet;
+  const [size, height] = sizeWords(s);
+  const group = s.groupSize[1] <= 1 ? 'Lives alone' : `Groups of ${s.groupSize[0]}–${s.groupSize[1]}`;
+  if (found) {
+    const tips: string[] = [];
+    if (s.behavior !== 'swimmer') tips.push(s.nightOwl || s.special === 'nocturnal' ? 'Catch it napping by day for a <b>Sleeping</b> bonus.' : 'Catch it napping at night for a <b>Sleeping</b> bonus.');
+    if (s.gait !== 'swim' && s.gait !== 'float' && s.behavior !== 'giant') tips.push(`Drop a Snack Berry (${KB('bait')}) and snap it <b>Snacking</b>.`);
+    if (s.behavior === 'curious') tips.push('Let it come close and play for a <b>Happy</b> bonus.');
+    if (s.behavior === 'swimmer') tips.push('Snap it mid-leap for a <b>Splash!</b> bonus.');
+    if (s.behavior === 'flyer') tips.push('Frame it high in the air for an <b>In flight</b> bonus.');
+    if (s.special === 'nocturnal') tips.push('Its glow at night earns a <b>Glowing</b> bonus.');
+    tips.push('Fill the frame and catch it facing you for more stars.');
+    return {
+      icon: '🐾', kind: `Creature · ${p.name}`,
+      lead: FORM_PERSONALITY[s.form] ?? PERSONALITY[s.behavior],
+      facts: [
+        ['Habitat', habitat(p, s.biomes)],
+        ['Size', `${size}, ${height}`],
+        ['Gets about', movement(s)],
+        ['Looks', looks(s)],
+        ['Active', activity(s)],
+        ['Social life', group],
+        ...(s.special === 'uv' ? [['Special', 'Only visible through a UV filter'] as [string, string]] : []),
+        ...(s.special === 'bait' ? [['Special', 'Lives in a burrow; loves Snack Berries'] as [string, string]] : []),
+      ],
+      tipsTitle: '📷 Photo tips', tips,
+    };
+  }
+  const how: Record<Species['behavior'], string> = {
+    grazer: "Look for herds out on open ground. They don't mind company, but sprinting will scatter them.",
+    curious: 'Wander through its home ground, then stand still: it may well come to you.',
+    skittish: `Very shy. Crouch (${KB('down')}) and creep up slowly; it runs if you sprint or use the jetpack.`,
+    flyer: 'Look up! It flies 10–20 m overhead. A Zoom Lens helps a lot.',
+    swimmer: 'Watch the sea for splashes, especially from the shore.',
+    giant: "Rare, but hard to miss once you spot it. Scan the land from your ship as you fly low.",
+  };
+  const tips = [how[s.behavior]];
+  if (s.special === 'uv') tips.push(`Invisible to the naked eye! Look for faint sparkles, then frame them and press ${KB('uv')}${pr.has('uvFilter') ? '' : ' (needs a UV Filter from the shop)'}.`);
+  if (s.special === 'bait') tips.push(`Hides in burrows (little dirt mounds). Drop Snack Berries nearby (${KB('bait')}) and wait quietly${pr.has('hydroKit') || pr.bait ? '' : '; grow them with a Hydroponics Kit'}.`);
+  if (s.special === 'nocturnal' || s.nightOwl) tips.push("Only out at night. The bed in your ship can sleep until dark.");
+  if (!pr.has('detector')) tips.push('A Lifeform Detector (shop) shows undiscovered creatures as pink blips.');
+  tips.push(...suitTip(p, pr));
+  const temper: Record<Species['behavior'], string> = {
+    grazer: 'easy-going, herd-loving', curious: 'friendly, curious', skittish: 'very shy', flyer: 'high-flying', swimmer: 'sea-dwelling', giant: 'gentle',
+  };
+  const desc = `${size.toLowerCase()}, ${temper[s.behavior]} creature`;
+  return {
+    icon: '❔', kind: `Creature · ${p.name}`,
+    lead: `Somewhere out there lives ${/^[aeiou]/.test(desc) ? 'an' : 'a'} ${desc}. Nobody has photographed it yet!`,
+    facts: [['Where', `${habitat(p, s.biomes)} of ${p.name}`], ['When', activity(s)], ['Size', `${size}, ${height}`], ['Social life', group]],
+    tipsTitle: '🔎 How to find it', tips,
+  };
+}
+
+// ---------------------------------------------------------------- rare flora
+
+const FLORA_LORE: Record<RareFloraSpecies['kind'], string> = {
+  bellbloom: 'A tall stem hung with little bells that glow softly as the sun goes down.',
+  spiralfern: 'A curly fern that unrolls itself in a perfect spiral, a little more each day.',
+  orbtree: 'A small tree whose round fruit floats in the air around it, bobbing gently.',
+  jellybulb: 'A wobbly, see-through bulb that glows from within. Squishy to the touch.',
+  sunflower: 'A big, cheerful flower that turns its face to follow the sun across the sky.',
+};
+
+function floraNotes(f: RareFloraSpecies, found: boolean, pr: Progress): FieldNotes {
+  const p = f.planet;
+  const where = habitat(p, ['low', 'high', 'beach']);
+  if (found) {
+    return {
+      icon: '🌸', kind: `Rare plant · ${p.name}`, lead: FLORA_LORE[f.kind],
+      facts: [['Habitat', where], ['Rarity', `Only a handful grow on all of ${p.name}`], ['Glows', f.glow ? 'Softly, especially at night' : 'No, but it loves the sun']],
+      tipsTitle: '📷 Photo tips',
+      tips: [f.glow ? 'It looks its best at night, when the glow shows.' : 'Catch it by day, turned towards the sun.', 'Get close and fill the frame for more stars.'],
+    };
+  }
+  return {
+    icon: '❔', kind: `Rare plant · ${p.name}`, lead: f.hint,
+    facts: [['Where', `Scattered across the ${where} of ${p.name}`], ['How many', 'Only about 14 on the whole planet']],
+    tipsTitle: '🔎 How to find it',
+    tips: [
+      ...(f.glow ? ['It glows, so it is much easier to spot at night.'] : []),
+      pr.has('detector') ? 'Your Lifeform Detector shows rare plants as green diamonds.' : 'A Lifeform Detector (shop) shows rare plants as green diamonds.',
+      'Fly low and slow over the land and look for something that stands out.',
+      ...suitTip(p, pr),
+    ],
+  };
+}
+
+// ---------------------------------------------------------------- landmarks
+
+const LANDMARK_LORE: Record<LandmarkKind, [string, string]> = {
+  arch: ['A great stone arch carved by ancient winds.', 'Something you could walk (or fly!) right through.'],
+  spire: ['A towering crystal spire that catches the light from miles away.', 'Something very tall and very sparkly.'],
+  isles: ['Rocky islands that float high above the ground, held up by who-knows-what.', 'Look up: something hangs in the sky here.'],
+  geyser: ['A bubbling vent that erupts in a tall fountain every so often.', 'Something here goes off with a whoosh now and then.'],
+  stones: ['A ring of standing stones. Nobody knows who put them there.', 'Something old, arranged in a circle.'],
+  bones: ['The giant fossil bones of a creature from long, long ago.', 'Something big that was alive a very long time ago.'],
+  bigtree: ['An ancient tree, far taller than any around it.', 'Something tall and leafy, towering over everything.'],
+  volcano: ['A rumbling volcano, puffing smoke into the sky.', 'Follow the smoke.'],
+  rainbow: ['A rainbow that never fades, arching over the land.', 'Something colourful bridges the sky.'],
+  wreck: ['An old rocket that crash-landed here long ago. Someone was here before you!', 'Something here came from the stars, and never left.'],
+  statue: ['A giant smiling stone face, gazing at the horizon.', 'Something here is watching the horizon.'],
+  fallenStar: ['A fallen star, still twinkling in its crater.', 'Something that fell from the sky, and still twinkles at night.'],
+  giantShroom: ['A mushroom the size of a house, glowing gently after dark.', 'Something with a very, very big cap.'],
+  skyJellies: ['A drifting swarm of jelly-like somethings, glowing softly as they bob.', 'Something drifts and glows above the ground.'],
+  hotSprings: ['Steaming pools of warm water. Very cosy.', 'Look for rising steam.'],
+  portal: ['A swirling ring of light. Where does it go?', 'Something round, shimmering and magical.'],
+  bigFlower: ['A gigantic flower that opens by day and closes up at night.', 'Something blooms here, but only in daylight.'],
+  geode: ['A giant cracked-open crystal egg.', 'Something rocky on the outside, sparkly on the inside.'],
+  snowfriend: ['A gigantic snow friend with a scarf and a jaunty hat. Who built it?', 'Someone built something very big out of snow.'],
+  haunted: ['A creaky little haunted house with glowing windows. Is anyone home?', 'Something spooky, with a light in the window.'],
+};
+
+function landmarkNotes(lm: Landmark, found: boolean, pr: Progress): FieldNotes {
+  const p = lm.planet;
+  const [lore, riddle] = LANDMARK_LORE[lm.kindName];
+  const extra: string[] = [];
+  if (lm.kindName === 'geyser') extra.push('Wait for an eruption and snap it for an <b>Erupting!</b> bonus.');
+  if (lm.kindName === 'bigFlower') extra.push('Photograph it open, by day, for a <b>Blooming</b> bonus.');
+  if (lm.nightTag) extra.push(`Even better at night: a <b>${lm.nightTag.label}</b> bonus.`);
+  if (found) {
+    return {
+      icon: '⛰️', kind: `Landmark · ${p.name}`, lead: lore,
+      facts: [['Location', `${whereOnPlanet(lm.dir)} of ${p.name}`]],
+      tipsTitle: '📷 Photo tips', tips: [...extra, 'Step back to fit the whole thing in, or zoom in on the details.'],
+    };
+  }
+  return {
+    icon: '❔', kind: `Landmark · ${p.name}`, lead: riddle,
+    facts: [['Where', `Somewhere ${whereOnPlanet(lm.dir)} of ${p.name}`], ['Size', 'Big enough to spot from your ship']],
+    tipsTitle: '🔎 How to find it',
+    tips: ['Fly low over that part of the planet and look around.', ...suitTip(p, pr)],
+  };
+}
+
+// ---------------------------------------------------------------- scenery
+
+function sceneryNotes(sys: SolarSystem, id: string, found: boolean, pr: Progress): FieldNotes | null {
+  if (id === 'S-ship') {
+    return found
+      ? { icon: '🚀', kind: 'View', lead: 'Your trusty ship, parked on an alien world. Home sweet home.', facts: [], tipsTitle: '📷 Photo tips', tips: ['Try it at sunset, or with a planet rising behind it.'] }
+      : { icon: '❔', kind: 'View', lead: 'A portrait of your ship on a planet.', facts: [], tipsTitle: '🔎 How to get it', tips: ['Land, step outside, walk a little way off, and frame your ship.'] };
+  }
+  const pm = id.match(/^S-planet-(\d+)$/);
+  if (pm) {
+    const p = sys.planets[+pm[1]];
+    const neighbours = [sys.planets[p.index - 1], sys.planets[p.index + 1]].filter(Boolean).map((n) => n.name);
+    return found
+      ? { icon: '🪐', kind: 'View', lead: `${p.name}, hanging in the sky of another world.`, facts: [], tipsTitle: '📷 Photo tips', tips: ['It looks biggest from its neighbours.'] }
+      : {
+        icon: '❔', kind: 'View', lead: `Photograph ${p.name} from the surface of another world.`, facts: [['Closest neighbours', neighbours.join(' and ')]],
+        tipsTitle: '🔎 How to get it', tips: [`Stand on another planet and look up: ${p.name} shows as a bright disc. It's biggest from ${neighbours.join(' or ')}.`, 'It has to be above the horizon, so you may need to wait, or walk around the planet.'],
+      };
+  }
+  const m = id.match(/^(\d+)-S-(\w+)$/);
+  if (!m) return null;
+  const p = sys.planets[+m[1]];
+  const f = p.features;
+  const kind = `View · ${p.name}`;
+  const bed = 'The bed in your ship can skip ahead to morning or night.';
+  const notes: Record<string, [string, string, string, string[]]> = {
+    sunrise: ['🌅', `The first light of day on ${p.name}.`, 'Catch the sun peeking over the horizon.', ['Be outside as night turns to day, face the sun as it clears the horizon, and frame it.', bed]],
+    sunset: ['🌇', `The sun going down over ${p.name}.`, 'Catch the sun going down.', ['Watch for 🌅 Golden hour, then face the sun as it touches the horizon and frame it.', bed]],
+    stars: ['✨', `The night sky over ${p.name}, full of stars.`, 'Look up at the night sky.', ['Wait for 🌙 Night, then point your camera up at the stars.', bed]],
+    rings: ['💫', `The rings of ${p.name}, sweeping across the sky.`, 'Something sweeps across the sky here…', ['Look up from the surface and frame the rings across the sky.']],
+    moon: ['🌙', `${f?.moonName.replace(' (moon)', '') ?? 'A little moon'}, ${p.name}'s little moon.`, 'Something drifts through the sky here…', ['Look up from the surface and wait for it to drift into view.']],
+    aurora: ['🌌', `Shimmering curtains of light over ${p.name}'s poles.`, 'Something dances near the poles at night…', ['Head towards either pole at night and look up.', bed]],
+  };
+  const n = notes[m[2]];
+  if (!n) return null;
+  return found
+    ? { icon: n[0], kind, lead: n[1], facts: [], tipsTitle: '', tips: [] }
+    : { icon: '❔', kind, lead: n[2], facts: [], tipsTitle: '🔎 How to get it', tips: [...n[3], ...suitTip(p, pr)] };
+}
+
+/** Field notes for a catalog entry: rich details once it's discovered, a fuller hint while it isn't. */
+export function fieldNotes(sys: SolarSystem, id: string, pr: Progress, found = !!pr.catalog[id]): FieldNotes | null {
+  if (id.startsWith('S-') || id.includes('-S-')) return sceneryNotes(sys, id, found, pr);
+  const [pi, rest] = [+id.split('-')[0], id.split('-').slice(1).join('-')];
+  const c = sys.contents[pi];
+  if (!c) return null;
+  if (rest === 'F') return floraNotes(c.rareSpecies, found, pr);
+  if (rest.startsWith('L')) { const lm = c.landmarks.find((l) => l.id === id); return lm ? landmarkNotes(lm, found, pr) : null; }
+  const s = c.species.find((x) => x.id === id);
+  return s ? creatureNotes(s, found, pr) : null;
+}

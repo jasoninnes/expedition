@@ -148,6 +148,7 @@ export class Game {
     this.ship.placeDocked(0);
     this.interior = new Interior();
     this.registerStations();
+    this.initHelpButton();
     this.applyGear();
     this.refreshPhotoWall();
     // pre-compile shaders so the first frames don't hitch
@@ -173,11 +174,41 @@ export class Game {
     document.getElementById('title')!.classList.add('hidden');
     this.ui.show('hud', true);
     this.started = true;
+    if (!this.progress.tutorialDone && !this.progress.tips.has('briefing')) {
+      // a brand-new expedition: the mission briefing first, then the welcome tips once it's closed
+      this.progress.tips.add('briefing');
+      this.progress.save();
+      this.showBriefing(() => {
+        this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
+        setTimeout(() => this.ui.toast(`Walk to the pilot seat at the front and press ${KB('use')}`, false, 6000), 1500);
+      });
+      return;
+    }
     this.lock();
     if (!this.progress.tutorialDone) {
       this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
       setTimeout(() => this.ui.toast(`Walk to the pilot seat at the front and press ${KB('use')}`, false, 6000), 1500);
     } else this.ui.toast('Welcome back, Explorer! 🌟', true);
+  }
+
+  /** The mission briefing: the lore and the core loop in a nutshell. Shown once per new expedition; "?" reopens it. */
+  showBriefing(after?: () => void) {
+    const fromGame = !this.ui.panelOpen;
+    if (fromGame) { this.input.uiOpen = true; this.input.unlock(); }
+    const html = `<div class="trophy">🔭</div>
+      <h2>Your mission</h2>
+      <p class="brief-lead">You are a <b>researcher</b> exploring a brand-new star system. We need to learn all about its planets and the creatures who live there. But we don't want to hurt them! You'll do your research by <b>taking pictures</b>. 📷</p>
+      <div class="brief-steps">
+        <div><span>🚀</span><div><b>Fly</b> to a planet and land. Take the pilot seat with ${KB('use')} and pick a world on the star chart (${KB('map')}).</div></div>
+        <div><span>📸</span><div><b>Photograph</b> creatures, rare plants, landmarks and views. Hold ${K('Right-click')} to frame, ${K('Left-click')} to snap.</div></div>
+        <div><span>🏠</span><div><b>Fly home</b> to the station to sell your photos and fill in your <b>catalog</b>.</div></div>
+        <div><span>🛍️</span><div><b>Buy gear</b> like suits, lenses and upgrades to reach new worlds and new critters.</div></div>
+      </div>
+      <p class="meta">Bigger, centred, facing-you shots earn more ✦. Reopen this any time with the ? button in any menu.</p>`;
+    this.ui.dialog(html, "Let's go! 🚀", () => {
+      if (fromGame) { this.input.uiOpen = false; this.lock(); }
+      after?.();
+    }, { confetti: false, cls: 'briefing' });
   }
 
   newGame() {
@@ -1119,6 +1150,11 @@ export class Game {
       this.input.uiOpen = false;
       if (this.started) this.lock();
     };
+  }
+
+  /** Wire up the "?" button in the menu header. */
+  private initHelpButton() {
+    document.getElementById('panel-help')!.onclick = () => this.showBriefing();
   }
 
   openPause() {

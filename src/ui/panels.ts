@@ -7,6 +7,7 @@ import type { Game } from '../main';
 import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
 import { catalogSections } from '../game/catalog';
+import { fieldNotes } from '../game/fieldNotes';
 
 const stars = (n: number) => (n ? '★'.repeat(n) + '☆'.repeat(3 - n) : '');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -17,12 +18,55 @@ function el(html: string): HTMLElement {
   return d.firstElementChild as HTMLElement;
 }
 
+/** A scrolling main column with a details panel on the right (catalog, camera roll). */
+function splitPane(body: HTMLElement): { main: HTMLElement; side: HTMLElement } {
+  const wrap = el('<div class="split"><div class="split-main"></div><div class="split-side"></div></div>');
+  body.style.height = '100%';
+  body.appendChild(wrap);
+  return { main: wrap.children[0] as HTMLElement, side: wrap.children[1] as HTMLElement };
+}
+
+/** Fill the details panel with an entry's field notes; `photo` overrides the catalog photo (camera roll). */
+function showNotes(g: Game, side: HTMLElement, id: string, photo?: { thumb: string; name: string; stars: number }) {
+  const got = photo ?? g.progress.catalog[id];
+  const notes = fieldNotes(g.sys, id, g.progress, !!got);
+  side.innerHTML = '';
+  if (!notes) { side.appendChild(el(`<div class="fn-empty">No field notes for this one.</div>`)); return; }
+  const facts = notes.facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  const tips = notes.tips.length ? `<h4>${notes.tipsTitle}</h4><ul>${notes.tips.map((t) => `<li>${t}</li>`).join('')}</ul>` : '';
+  side.appendChild(el(`<div class="fn">
+    ${got ? `<img class="fn-photo" src="${got.thumb}"/>` : `<div class="fn-sil">${notes.icon}</div>`}
+    <div class="fn-kind">${notes.kind}</div>
+    <div class="fn-name">${got ? esc(got.name) : '???'}</div>
+    ${got && got.stars ? `<div class="stars">${stars(got.stars)}</div>` : ''}
+    <p class="fn-lead">${notes.lead}</p>
+    ${facts ? `<dl class="fn-facts">${facts}</dl>` : ''}
+    ${tips}
+  </div>`));
+  side.scrollTop = 0;
+}
+
+/** Make a card selectable: clicking it highlights it and shows its notes. */
+function selectable(card: HTMLElement, grid: HTMLElement, onPick: () => void) {
+  card.classList.add('pickable');
+  card.onclick = () => {
+    grid.closest('.split-main')!.querySelectorAll('.card.selected').forEach((c) => c.classList.remove('selected'));
+    card.classList.add('selected');
+    audio.blip();
+    onPick();
+  };
+}
+
+const notesPrompt = (what: string) => el(`<div class="fn-empty">📖<br/>Click ${what} to read its field notes.</div>`);
+
 export function rollTab(g: Game, body: HTMLElement, canSell: boolean) {
   const roll = g.progress.roll;
   if (!roll.length) {
     body.appendChild(el(`<div class="empty">Your camera roll is empty.<br/>Land on a planet, hold ${K('Right-click')} to frame a shot and ${K('Left-click')} to snap!</div>`));
     return;
   }
+  const { main, side } = splitPane(body);
+  side.appendChild(notesPrompt('a photo'));
   const total = roll.reduce((s, p) => s + p.value, 0);
   const head = el(`<div class="bar-row"><div style="flex:1;font-size:18px;font-weight:600">${roll.length} photo${roll.length > 1 ? 's' : ''} · worth <b>✦ ${total}</b></div></div>`);
   if (canSell) {
@@ -30,15 +74,20 @@ export function rollTab(g: Game, body: HTMLElement, canSell: boolean) {
     b.onclick = () => { g.sellAll(); body.innerHTML = ''; rollTab(g, body, canSell); };
     head.appendChild(b);
   } else head.appendChild(el(`<div class="meta">Sell your photos at the Home Station.</div>`));
-  body.appendChild(head);
+  main.appendChild(head);
   const grid = el('<div class="grid"></div>');
   for (const p of roll) {
-    grid.appendChild(el(`<div class="card"><img src="${p.thumb}"/><div class="val">✦ ${p.value}</div><div class="name">${esc(p.subjectName)}</div><div class="stars">${stars(p.stars)}</div><div class="meta">${esc(p.tags.join(' · ') || p.planetName)}</div></div>`));
+    const card = el(`<div class="card"><img src="${p.thumb}"/><div class="val">✦ ${p.value}</div><div class="name">${esc(p.subjectName)}</div><div class="stars">${stars(p.stars)}</div><div class="meta">${esc(p.tags.join(' · ') || p.planetName)}</div></div>`);
+    const id = p.subjectId ?? p.scenery?.[0]?.id;
+    if (id) selectable(card, grid, () => showNotes(g, side, id, { thumb: p.thumb, name: p.subjectName, stars: p.stars }));
+    grid.appendChild(card);
   }
-  body.appendChild(grid);
+  main.appendChild(grid);
 }
 
 export function catalogTab(g: Game, body: HTMLElement) {
+  const { main, side } = splitPane(body);
+  side.appendChild(notesPrompt('any entry, found or not,'));
   let found = 0, total = 0;
   const sections: HTMLElement[] = [];
   for (const s of catalogSections(g.sys)) {
@@ -49,21 +98,24 @@ export function catalogTab(g: Game, body: HTMLElement) {
     for (const e of s.entries) {
       total++;
       const got = g.progress.catalog[e.id];
+      let card: HTMLElement;
       if (got) {
         found++; pf++;
-        grid.appendChild(el(`<div class="card"><img src="${got.thumb}"/><div class="name">${esc(got.name)}</div><div class="stars">${stars(got.stars)}</div><div class="meta">${e.kind}</div></div>`));
+        card = el(`<div class="card"><img src="${got.thumb}"/><div class="name">${esc(got.name)}</div><div class="stars">${stars(got.stars)}</div><div class="meta">${e.kind}</div></div>`);
       } else {
         const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? '✿' : e.kind === 'scenery' ? '🌅' : '⛰';
-        grid.appendChild(el(`<div class="card locked"><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`));
+        card = el(`<div class="card locked"><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`);
       }
+      selectable(card, grid, () => showNotes(g, side, e.id));
+      grid.appendChild(card);
     }
     const reqTxt = req ? ` · needs ${req.icon} ${req.name}${g.progress.has(req.id) ? ' ✔' : ''}` : '';
     const done = pf === s.entries.length ? ' 🏆' : '';
     sections.push(el(`<h3>${esc(s.title)}${done} <span class="meta" style="font-weight:500;font-size:14px;opacity:.65">${p ? p.type.label : ''}${reqTxt}${p ? ' · ' : ''}${pf}/${s.entries.length}</span></h3>`), grid);
   }
   const pct = total ? Math.round((found / total) * 100) : 0;
-  body.appendChild(el(`<div class="bar-row"><b>Discovered ${found} / ${total}</b><div class="progress"><div style="width:${pct}%"></div></div><b>${pct}%</b></div>`));
-  sections.forEach((s) => body.appendChild(s));
+  main.appendChild(el(`<div class="bar-row"><b>Discovered ${found} / ${total}</b><div class="progress"><div style="width:${pct}%"></div></div><b>${pct}%</b></div>`));
+  sections.forEach((s) => main.appendChild(s));
 }
 
 export function shopTab(g: Game, body: HTMLElement) {
@@ -300,6 +352,7 @@ export function pauseTab(g: Game, body: HTMLElement) {
   const col = box.children[1] as HTMLElement;
   const btn = (label: string, cls: string, fn: () => void) => { const b = el(`<button class="btn ${cls}" style="min-width:240px;font-size:18px">${label}</button>`); b.onclick = fn; col.appendChild(b); };
   btn('Resume', 'pink', () => g.ui.closePanel());
+  btn('📜 Mission briefing', '', () => g.showBriefing());
   btn(`Music: ${audio.musicOn ? 'on' : 'off'}`, '', () => { audio.toggleMusic(); body.innerHTML = ''; pauseTab(g, body); });
   btn('New expedition (new solar system)', '', () => { if (confirm('Start over in a brand new solar system? Your progress will be lost.')) g.newGame(); });
   body.appendChild(box);

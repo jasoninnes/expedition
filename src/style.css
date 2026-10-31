@@ -173,3 +173,39 @@ button.ghost { background: transparent; color: var(--cream); border: 2px solid r
 .seg button { border: 0; padding: 4px 14px; font-weight: 600; font-size: 14px; background: #fff; color: var(--ink); }
 .seg button.on { background: var(--teal); }
 .ctl-tips { font-size: 14px; line-height: 1.7; opacity: 0.85; }
+
+/* ---------- details panel (catalog, camera roll) ---------- */
+#panel-body { min-height: 0; }
+.split { display: flex; gap: 16px; height: 100%; }
+.split-main { flex: 1; min-width: 0; overflow-y: auto; padding-right: 4px; }
+.split-side { width: clamp(230px, 36%, 320px); flex-shrink: 0; overflow-y: auto; background: #fff; border-radius: 20px; padding: 16px; box-shadow: 0 3px 0 rgba(42,33,64,0.06), 0 6px 18px rgba(42,33,64,0.08); }
+.card.pickable { cursor: pointer; transition: transform 0.12s; }
+.card.pickable:hover { transform: translateY(-2px); }
+.card.selected { outline: 3px solid var(--teal); outline-offset: 2px; }
+.fn-empty { text-align: center; opacity: 0.55; padding: 60px 10px; font-size: 16px; line-height: 1.8; }
+.fn-photo { width: 100%; border-radius: 12px; display: block; aspect-ratio: 4/3; object-fit: cover; background: #eee; }
+.fn-sil { width: 100%; aspect-ratio: 4/3; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 54px; background: repeating-linear-gradient(45deg, #ece6f6, #ece6f6 10px, #f5f1fb 10px, #f5f1fb 20px); }
+.fn-kind { margin-top: 10px; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.55; }
+.fn-name { font-size: 22px; font-weight: 700; line-height: 1.2; }
+.fn .stars { color: #ffb400; letter-spacing: 1px; }
+.fn-lead { margin: 8px 0 10px; font-size: 15px; line-height: 1.5; }
+.fn-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0 0 6px; font-size: 14px; }
+.fn-facts dt { font-weight: 700; opacity: 0.7; }
+.fn-facts dd { margin: 0; }
+.fn h4 { margin: 12px 0 4px; }
+.fn ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; }
+.fn li { margin-bottom: 4px; }
+
+/* ---------- mission briefing ---------- */
+#panel-help { border: 0; background: #fff; border-radius: 50%; width: 36px; height: 36px; font-size: 17px; font-weight: 700; color: var(--ink); opacity: 0.6; box-shadow: 0 2px 0 rgba(0,0,0,0.1); }
+#panel-help:hover { opacity: 1; }
+#dialog-box.briefing { width: min(600px, 92vw); text-align: left; }
+#dialog-box.briefing .trophy, #dialog-box.briefing h2 { text-align: center; }
+#dialog-box.briefing .trophy { animation: none; font-size: 56px; }
+.brief-lead { font-size: 17px; line-height: 1.5; }
+.brief-steps { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 12px; }
+.brief-steps > div { display: flex; gap: 12px; align-items: flex-start; background: rgba(255,255,255,0.7); border-radius: 14px; padding: 8px 12px; font-size: 15px; line-height: 1.5; }
+.brief-steps > div > span { font-size: 26px; line-height: 1.2; }
+#dialog-box.briefing .meta { font-size: 13px; opacity: 0.65; text-align: center; margin-bottom: 16px; }
+.split-main .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+@media (max-width: 640px) { .split { flex-direction: column; } .split-side { width: auto; max-height: 45%; order: -1; } }
