@@ -1,0 +1,35 @@
+export type ItemId =
+  | 'film24' | 'film48' | 'zoomLens' | 'uvFilter' | 'hydroKit' | 'coldSuit' | 'heatSuit' | 'sporeMask'
+  | 'jetpack2' | 'engine2' | 'engine3' | 'recall' | 'detector' | 'radSuit';
+
+/** Special suits you can wear (one at a time, changed at the suit locker by the airlock). */
+export type SuitId = 'default' | 'coldSuit' | 'heatSuit' | 'radSuit' | 'sporeMask';
+export const SUITS: Exclude<SuitId, 'default'>[] = ['coldSuit', 'heatSuit', 'radSuit', 'sporeMask'];
+
+export interface Item {
+  id: ItemId;
+  name: string;
+  icon: string;
+  price: number;
+  desc: string;
+  requires?: ItemId;
+}
+
+export const ITEMS: Item[] = [
+  { id: 'film24', name: 'Bigger Camera Roll', icon: '🎞️', price: 180, desc: 'Hold 24 photos before you need to head home.' },
+  { id: 'film48', name: 'Huge Camera Roll', icon: '📼', price: 600, desc: 'Hold 48 photos. Long expeditions!', requires: 'film24' },
+  { id: 'detector', name: 'Lifeform Detector', icon: '📡', price: 280, desc: 'A little radar that senses creatures and rare plants in a 90° arc ahead of you. Undiscovered ones glow pink!' },
+  { id: 'zoomLens', name: 'Zoom Lens', icon: '🔭', price: 300, desc: 'Zoom up to 6× while framing (mouse wheel). Great for shy critters.' },
+  { id: 'uvFilter', name: 'UV Filter', icon: '🟣', price: 350, desc: 'Press F while framing to see ultraviolet. Some creatures are only visible in UV!' },
+  { id: 'hydroKit', name: 'Hydroponics Kit', icon: '🌱', price: 250, desc: 'Grow Snack Berries in your galley. Press B on a planet to drop bait and lure out burrowing creatures.' },
+  { id: 'coldSuit', name: 'Thermal Suit', icon: '🧣', price: 500, desc: 'Cozy and warm. Lets you explore frozen worlds. Wear it from the suit locker by the airlock.' },
+  { id: 'heatSuit', name: 'Heat Suit', icon: '🔥', price: 700, desc: 'Shiny and reflective. Lets you explore volcanic worlds. Wear it from the suit locker by the airlock.' },
+  { id: 'radSuit', name: 'Radiation Suit', icon: '☢️', price: 650, desc: 'Lead-lined and very yellow. Lets you explore radioactive worlds. Wear it from the suit locker by the airlock.' },
+  { id: 'sporeMask', name: 'Gas Suit', icon: '🥽', price: 450, desc: 'Sealed up tight with air filters. Lets you explore fungal worlds full of spores. Wear it from the suit locker by the airlock.' },
+  { id: 'jetpack2', name: 'Turbo Jetpack', icon: '🚀', price: 300, desc: 'Double the jetpack fuel and faster flight.' },
+  { id: 'engine2', name: 'Engine Upgrade', icon: '⚡', price: 400, desc: 'Faster boost and faster autopilot cruise.' },
+  { id: 'engine3', name: 'Engine Upgrade II', icon: '🌠', price: 1100, desc: 'Even faster boost and autopilot. Whoosh!', requires: 'engine2' },
+  { id: 'recall', name: 'Recall Beacon', icon: '🛰️', price: 250, desc: 'Press R on a planet to call your ship to you.' },
+];
+
+export const itemById = (id: ItemId) => ITEMS.find((i) => i.id === id)!;

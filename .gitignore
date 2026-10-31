@@ -1,0 +1,6 @@
+node_modules
+dist
+.DS_Store
+# build archives (e.g. zips for itch.io)
+*.zip
+*.tar.gz

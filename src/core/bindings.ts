@@ -1,0 +1,100 @@
+/** Remappable keyboard controls: game actions → KeyboardEvent.code, plus control options. Saved per browser. */
+
+export type Action =
+  | 'forward' | 'back' | 'left' | 'right' | 'up' | 'down' | 'boost'
+  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music';
+
+/** Every action, grouped and described for the controls screen. */
+export const ACTIONS: { id: Action; label: string; group: string }[] = [
+  { id: 'forward', label: 'Forward', group: 'Moving' },
+  { id: 'back', label: 'Back', group: 'Moving' },
+  { id: 'left', label: 'Left', group: 'Moving' },
+  { id: 'right', label: 'Right', group: 'Moving' },
+  { id: 'up', label: 'Jump · jetpack (hold) · fly up · take off', group: 'Moving' },
+  { id: 'down', label: 'Crouch · fly down', group: 'Moving' },
+  { id: 'boost', label: 'Sprint · boost', group: 'Moving' },
+  { id: 'use', label: 'Interact · board ship · get up · snap photo', group: 'Actions' },
+  { id: 'land', label: 'Land · dock · engage autopilot on the star chart', group: 'Actions' },
+  { id: 'exit', label: 'Step outside (from the pilot seat)', group: 'Actions' },
+  { id: 'target', label: "Target what you're looking at", group: 'Actions' },
+  { id: 'autopilot', label: 'Autopilot · recall ship (with beacon)', group: 'Actions' },
+  { id: 'bait', label: 'Drop bait', group: 'Actions' },
+  { id: 'uv', label: 'UV filter (while framing)', group: 'Actions' },
+  { id: 'map', label: 'Star chart', group: 'Other' },
+  { id: 'view', label: 'First / third-person view', group: 'Other' },
+  { id: 'music', label: 'Music on / off', group: 'Other' },
+];
+
+export const DEFAULT_KEYS: Record<Action, string> = {
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'Space', down: 'KeyC', boost: 'ShiftLeft',
+  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN',
+};
+
+/** Keys that can't be bound: Escape always closes windows / pauses, and system modifier keys. */
+export const RESERVED = new Set(['Escape', 'MetaLeft', 'MetaRight', 'F9', 'ContextMenu']);
+
+const STORE = 'expedition-controls';
+
+const NAMES: Record<string, string> = {
+  Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'R-Shift', ControlLeft: 'Ctrl', ControlRight: 'R-Ctrl', AltLeft: 'Alt', AltRight: 'R-Alt',
+  Tab: 'Tab', Enter: 'Enter', Backspace: 'Bksp', CapsLock: 'Caps', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+};
+
+class Controls {
+  keys: Record<Action, string> = { ...DEFAULT_KEYS };
+  /** C (or whatever crouch is bound to) toggles crouching instead of being held. */
+  crouchToggle = false;
+  /** Labels from the player's real keyboard layout, where the browser can tell us (so AZERTY shows A for KeyQ). */
+  private layout: Map<string, string> | null = null;
+
+  constructor() {
+    try {
+      const d = JSON.parse(localStorage.getItem(STORE) ?? 'null');
+      if (d?.keys) for (const a of Object.keys(DEFAULT_KEYS) as Action[]) if (typeof d.keys[a] === 'string') this.keys[a] = d.keys[a];
+      this.crouchToggle = !!d?.crouchToggle;
+    } catch { /* ignore */ }
+    const kb = (navigator as unknown as { keyboard?: { getLayoutMap?: () => Promise<Map<string, string>> } }).keyboard;
+    kb?.getLayoutMap?.().then((m) => (this.layout = m)).catch(() => {});
+  }
+
+  save() {
+    try { localStorage.setItem(STORE, JSON.stringify({ keys: this.keys, crouchToggle: this.crouchToggle })); } catch { /* ignore */ }
+  }
+
+  /** Bind an action to a key. If another action had that key, it takes this action's old key (a swap). */
+  set(action: Action, code: string) {
+    const other = (Object.keys(this.keys) as Action[]).find((a) => a !== action && this.keys[a] === code);
+    if (other) this.keys[other] = this.keys[action];
+    this.keys[action] = code;
+    this.save();
+    return other ?? null;
+  }
+
+  reset() {
+    this.keys = { ...DEFAULT_KEYS };
+    this.crouchToggle = false;
+    this.save();
+  }
+
+  codeLabel(code: string): string {
+    if (NAMES[code]) return NAMES[code];
+    const fromLayout = this.layout?.get(code);
+    if (fromLayout && fromLayout.trim()) return fromLayout.toUpperCase();
+    if (code.startsWith('Key')) return code.slice(3);
+    if (code.startsWith('Digit')) return code.slice(5);
+    if (code.startsWith('Numpad')) return 'Num ' + code.slice(6);
+    return code;
+  }
+
+  label(a: Action): string {
+    return this.codeLabel(this.keys[a]);
+  }
+
+  /** The four movement keys as one label: "WASD" for letters, otherwise spaced out (e.g. "↑←↓→"). */
+  moveLabel(): string {
+    const l = (['forward', 'left', 'back', 'right'] as Action[]).map((a) => this.label(a));
+    return l.every((x) => x.length === 1) ? l.join('') : l.join(' ');
+  }
+}
+
+export const controls = new Controls();

@@ -1,0 +1,46 @@
+# Expedition
+
+A cozy space-photography game: fly between tiny generated worlds, hop out, photograph cute critters, strange plants and landmarks, then fly home to sell your photos and buy new gear. Built with three.js + TypeScript + Vite.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 and click **Begin**. `?seed=anything` in the URL generates a specific solar system. Progress saves to the browser whenever you dock at the station.
+
+## Controls
+
+These are the defaults. Every keyboard control can be remapped on the Controls tab of the pause menu (Esc), which also switches crouch between hold and toggle. Hints and messages always show your current keys.
+
+| | |
+|---|---|
+| **Flying** | Mouse steer · W/S forward/back · A/D strafe · Space/C up/down · Shift boost · L land/dock/take off · T target · R autopilot · M star chart (click a world, then L to engage autopilot; only from the pilot seat or the chart beside it) · E get up |
+| **In the ship** | WASD walk · E use stations (pilot seat, star chart, science station, galley hydroponics, bed, photo wall, cargo, suit locker, airlock, light switches in the cockpit and airlock) |
+| **On foot** | WASD · Shift sprint · C crouch · Space jump, hold for jetpack · E board ship · B drop bait · R recall ship |
+| **Camera** | Hold right-click to frame · left-click or E to snap · wheel to zoom · F for the UV filter |
+| **View** | V first/third person (on foot and inside the ship; remembered) · wheel camera distance · framing a photo is always first person |
+| **Other** | N music · Esc closes the open window, or pauses when none is open |
+
+## Worlds and suits
+
+Each system has seven planets: the garden home world plus six of the other eight types (desert, ocean, crystal, spooky, frozen, volcanic, fungal, radioactive). Frozen, volcanic, fungal and radioactive worlds need the matching suit (Thermal, Heat, Gas, Radiation), bought at the station and worn from the suit locker by the airlock. You wear one suit at a time. Stepping out from the pilot seat (X) puts on the right suit automatically. Between 15 October and 7 November, new expeditions always include a spooky world.
+
+## Code map
+
+- `src/main.ts`: game state machine (pilot / interior / on foot), camera, HUD, economy
+- `src/world/`: planet terrain (cube-sphere + noise, biomes, LOD), flora, creatures, landmarks, station, sky, system generation
+- `src/ship/`: ship model, flight/landing/docking/autopilot, walkable interior
+- `src/player/walker.ts`: interior and spherical-gravity surface walking + jetpack
+- `src/core/bindings.ts`: remappable key bindings and control options (saved per browser)
+- `src/player/playerModel.ts`: the explorer model and its walk/crouch/jump/jetpack/swim animation
+- `src/game/`: photo scoring, items/shop, catalog sections + completion rewards, progress + save
+- `src/ui/`: DOM HUD and panels
+
+Dev helpers (browser console):
+- `game.debugGiveAll()` (or **F9** in dev builds): every tool, +5000 credits, +20 berries
+- `game.debugLand(i)`: drop the ship onto planet `i`; `game.debugLand(i, true)` picks a night-side spot
+
+Tuning knobs: planet size in `src/world/planet.ts` (`R` range), creature density `CREATURE_DENSITY` in `src/world/creatures.ts`, space→planet transition `SOI_ALT` in `src/ship/ship.ts`.

@@ -1,0 +1,1295 @@
+import * as THREE from 'three';
+import { Input } from './core/input';
+import { audio } from './core/audio';
+import { clamp, damp, smoothstep, Rng } from './core/rng';
+import { SolarSystem } from './world/system';
+import type { Planet } from './world/planet';
+import type { Station } from './world/station';
+import { Ship, SOI_ALT } from './ship/ship';
+import { Interior, INT, type Interactable } from './ship/interior';
+import { InteriorWalker, SurfaceWalker } from './player/walker';
+import { Progress, type Photo } from './game/progress';
+import { evaluateShot, captureCanvas, type ShotEval, type SceneryContext } from './game/photo';
+import { itemById, ITEMS, type ItemId, type SuitId } from './game/items';
+import { Detector, type Blip } from './ui/detector';
+import { UI, K, KB } from './ui/ui';
+import { controls } from './core/bindings';
+import type { Collider } from './core/physics';
+import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, lockerTab } from './ui/panels';
+import { PlayerModel } from './player/playerModel';
+import { catalogSections, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
+
+type Mode = 'pilot' | 'interior' | 'onfoot';
+
+const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
+
+const VIEW_KEY = 'expedition-view';
+const UP = new THREE.Vector3(0, 1, 0);
+
+const SELL_TIP = '📷 Fly home to sell your photos (M → Home Station)';
+
+/** Ship-local exit point beside the airlock door (on the ground). */
+const DOOR_OUTSIDE = new THREE.Vector3(12.5, 0, -0.5);
+
+export class Game {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly scene = new THREE.Scene();
+  readonly input: Input;
+  readonly ui = new UI();
+  sys!: SolarSystem;
+  ship!: Ship;
+  interior!: Interior;
+  readonly inWalk = new InteriorWalker();
+  readonly surf = new SurfaceWalker();
+  progress: Progress;
+  mode: Mode = 'interior';
+  time = 0;
+  started = false;
+  paused = false;
+  framing = false;
+  zoom = 1;
+  uvFilter = false;
+  targetLock: Planet | Station | null = null;
+  /** World picked on the star chart (L engages the autopilot to it). */
+  mapSelection: Planet | Station | null = null;
+  /** Autopilot can only be engaged from the pilot seat or the star chart station beside it. */
+  mapCanEngage = false;
+  /** Third-person camera on foot and inside the ship (V toggles; framing a photo is always first person). */
+  thirdPerson = true;
+  readonly player = new PlayerModel();
+  private tpDist = 5;
+  private camDist = 5;
+  private camLift = 0;
+  private escGuard = 0;
+  private camBaseQuat = new THREE.Quaternion();
+  private orbitYaw = 0.6;
+  private orbitPitch = 0.25;
+  private lastEval: ShotEval | null = null;
+  private evalTimer = 0;
+  private capturePending: ShotEval | null = null;
+  private currentPlanet: Planet | null = null;
+  private visited = new Set<number>();
+  private lantern: THREE.PointLight;
+  private focused: Interactable | null = null;
+  private tutorial = 0;
+  private saveTimer = 0;
+  private hydroTimer = 0;
+  private fogColor = new THREE.Color();
+  private wantLock = false;
+  private detector = new Detector(document.getElementById('detector') as HTMLCanvasElement);
+  private hudDt = 0;
+
+  constructor() {
+    const canvas = document.getElementById('game') as HTMLCanvasElement;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, preserveDrawingBuffer: false });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.autoClear = false;
+    this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 400000);
+    this.scene.background = new THREE.Color('#05040f');
+    this.scene.fog = new THREE.Fog('#ffffff', 1e8, 1e9);
+    this.input = new Input(canvas);
+    this.lantern = new THREE.PointLight('#ffe6c0', 0, 28, 1.2);
+    this.scene.add(this.lantern);
+    addEventListener('resize', () => {
+      this.renderer.setSize(innerWidth, innerHeight);
+      this.camera.aspect = innerWidth / innerHeight;
+      this.camera.updateProjectionMatrix();
+    });
+
+    // seed: URL ?seed= overrides the saved game
+    const urlSeed = new URLSearchParams(location.search).get('seed');
+    const saved = Progress.load();
+    if (saved && (!urlSeed || urlSeed === saved.seed)) this.progress = saved;
+    else this.progress = new Progress(urlSeed || randomSeed());
+
+    try { this.thirdPerson = localStorage.getItem(VIEW_KEY) !== '1'; } catch { /* ignore */ }
+
+    // The browser itself releases pointer lock on Esc (the key may never reach us), so losing the lock opens the pause menu.
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement && this.started && !this.ui.panelOpen && !this.ui.dialogOpen && !this.wantLock) {
+        this.openPause();
+        this.escGuard = performance.now();
+      }
+      if (document.pointerLockElement) this.wantLock = false;
+    });
+    canvas.addEventListener('click', () => { if (this.started && !this.ui.panelOpen && !this.input.locked) this.lock(); });
+    // Esc closes the topmost window; only with nothing open does it bring up the pause menu
+    addEventListener('keydown', (e) => {
+      if (e.code !== 'Escape' || e.repeat || !this.started) return;
+      if (performance.now() - this.escGuard < 300) return; // this same Esc just opened the pause menu via the lock release
+      if (this.ui.dialogOpen) this.ui.closeDialog();
+      else if (this.ui.panelOpen) this.ui.closePanel();
+      else this.openPause();
+    });
+  }
+
+  async init() {
+    document.getElementById('seed-label')!.textContent = `system seed: ${this.progress.seed}`;
+    // browsers only allow sound after a click or key press, so the title music starts on the first one
+    const startMusic = () => {
+      audio.start();
+      document.getElementById('music-hint')?.classList.add('hidden');
+      removeEventListener('pointerdown', startMusic);
+      removeEventListener('keydown', startMusic);
+    };
+    addEventListener('pointerdown', startMusic);
+    addEventListener('keydown', startMusic);
+    this.sys = new SolarSystem(this.progress.seed, this.scene);
+    const fill = document.getElementById('load-fill')!;
+    const label = document.getElementById('load-label')!;
+    await this.sys.build((f, l) => { fill.style.width = `${Math.round(f * 100)}%`; label.textContent = l; });
+    this.ship = new Ship(this.sys, this.scene);
+    this.ship.engineLevel = this.progress.has('engine3') ? 2 : this.progress.has('engine2') ? 1 : 0;
+    this.ship.placeDocked(0);
+    this.interior = new Interior();
+    this.registerStations();
+    this.applyGear();
+    this.refreshPhotoWall();
+    // pre-compile shaders so the first frames don't hitch
+    this.updateWorld(0);
+    this.renderer.compile(this.scene, this.camera);
+    label.textContent = this.progress.credits || Object.keys(this.progress.catalog).length ? 'Welcome back, Explorer!' : 'Your ship is ready.';
+    document.getElementById('title-buttons')!.classList.remove('hidden');
+    document.getElementById('btn-play')!.onclick = () => this.start();
+    document.getElementById('btn-new')!.onclick = () => { if (confirm('Start a brand new solar system? Progress will be lost.')) this.newGame(); };
+    let last = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      this.frame(dt);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  start() {
+    audio.start();
+    audio.setMood(57, [0, 2, 4, 7, 9]);
+    document.getElementById('title')!.classList.add('hidden');
+    this.ui.show('hud', true);
+    this.started = true;
+    this.lock();
+    if (!this.progress.tutorialDone) {
+      this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
+      setTimeout(() => this.ui.toast(`Walk to the pilot seat at the front and press ${KB('use')}`, false, 6000), 1500);
+    } else this.ui.toast('Welcome back, Explorer! 🌟', true);
+  }
+
+  newGame() {
+    Progress.clear();
+    location.href = location.pathname + '?seed=' + randomSeed();
+  }
+
+  lock() {
+    this.wantLock = true;
+    this.input.lock();
+  }
+
+  // ================================================================ main loop
+  private frame(dt: number) {
+    if (this.started && !this.paused) this.update(dt);
+    else if (!this.started) { this.idleTitle(dt); audio.update(); }
+    this.render();
+    if (this.capturePending) this.finishCapture();
+    this.input.endFrame();
+  }
+
+  private idleTitle(dt: number) {
+    this.time += dt * 0.2;
+    this.sys.update(this.time, dt);
+    // slow cinematic orbit around the home planet
+    const home = this.sys.home;
+    const a = performance.now() * 0.00004;
+    const c = home.group.position;
+    this.camera.position.set(c.x + Math.cos(a) * home.R * 3.2, c.y + home.R * 0.9, c.z + Math.sin(a) * home.R * 3.2);
+    this.camera.lookAt(c);
+    this.camera.updateMatrixWorld();
+    this.updateAtmosphere(dt);
+  }
+
+  private update(dt: number) {
+    this.time += dt;
+    this.sys.update(this.time, dt);
+    this.handleGlobalKeys();
+
+    switch (this.mode) {
+      case 'pilot': this.updatePilot(dt); break;
+      case 'interior': this.updateInterior(dt); break;
+      case 'onfoot': this.updateOnFoot(dt); break;
+    }
+    this.updateWorld(dt);
+    this.hudDt = dt;
+    this.updateHud();
+    audio.update();
+
+    // hydroponics growth
+    if (this.progress.has('hydroKit')) {
+      this.hydroTimer += dt;
+      if (this.hydroTimer > 1) {
+        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + this.hydroTimer / 75));
+        this.hydroTimer = 0;
+        this.interior.setHydro(true, this.progress.hydro);
+      }
+    }
+    this.saveTimer += dt;
+    if (this.saveTimer > 20) { this.saveTimer = 0; this.progress.save(); }
+  }
+
+  private handleGlobalKeys() {
+    const i = this.input;
+    if (i.hitAny('music')) this.ui.toast(audio.toggleMusic() ? '🎵 Music on' : '🔇 Music off');
+    if (import.meta.env.DEV && i.hitCode('F9')) this.debugGiveAll();
+    if (i.hitAny('map')) {
+      if (this.ui.panelOpen === 'map') this.ui.closePanel();
+      else if (!this.ui.panelOpen) this.openMap(this.mode === 'pilot');
+    }
+    if (this.ui.panelOpen === 'map' && !this.ui.dialogOpen && i.hitAny('land')) {
+      i.consume('land'); // or the pilot would also land/dock on the same press once the chart closes
+      this.engageMapSelection();
+    }
+    if (i.hit('view') && this.mode !== 'pilot') this.toggleView();
+  }
+
+  private toggleView() {
+    this.thirdPerson = !this.thirdPerson;
+    try { localStorage.setItem(VIEW_KEY, this.thirdPerson ? '3' : '1'); } catch { /* ignore */ }
+    this.camDist = 0.5;
+    audio.blip();
+    this.ui.toast(this.thirdPerson ? '🎥 Third-person view' : '👀 First-person view');
+  }
+
+  engageMapSelection() {
+    const t = this.mapSelection;
+    if (!t || !this.mapCanEngage) { audio.error(); return; }
+    this.ui.closePanel();
+    this.setAutopilot(t);
+  }
+
+  // ================================================================ pilot
+  private updatePilot(dt: number) {
+    const i = this.input;
+    const ship = this.ship;
+    const flying = ship.state === 'flying';
+    let pilot = null;
+    if (flying && !i.uiOpen) {
+      pilot = {
+        yaw: i.mouseDX,
+        pitch: i.mouseDY,
+        move: new THREE.Vector3(i.axis('left', 'right'), i.axis('down', 'up'), i.axis('back', 'forward')),
+        boost: i.key('boost'),
+      };
+      if (ship.autopilot && (pilot.move.lengthSq() > 0)) {
+        ship.autopilot = null;
+        this.ui.toast('Autopilot off — manual control');
+      }
+    } else if (!i.uiOpen) {
+      this.orbitYaw -= i.mouseDX * 0.004;
+      this.orbitPitch = clamp(this.orbitPitch + i.mouseDY * 0.003, -0.2, 1.3);
+    }
+    ship.update(dt, this.time, pilot);
+    this.handleShipEvents();
+    this.showPlayer(null, dt);
+
+    if (i.hit('use')) { this.leaveSeat(); return; }
+    if (i.hit('land')) {
+      if (ship.canDock()) { ship.dock(); this.ui.toast('Docking…'); }
+      else if (ship.canLand()) { ship.land(); audio.whoosh(); }
+      else if (ship.state === 'landed') ship.takeOff();
+      else if (ship.state === 'docked') this.openStation();
+      else if (ship.planet) this.ui.toast('Get closer to the ground and slow down to land');
+      else if (ship.station) this.ui.toast('Fly up to the glowing docking port to dock');
+    }
+    if (i.hit('up')) {
+      if (ship.state === 'landed') ship.takeOff();
+      else if (ship.state === 'docked') ship.undock();
+    }
+    if (i.hit('exit') && ship.state === 'landed') this.exitShip(true);
+    if (i.hit('target')) this.pickTarget();
+    if (i.hit('autopilot')) {
+      if (ship.autopilot) { ship.autopilot = null; this.ui.toast('Autopilot off'); }
+      else if (this.targetLock) this.setAutopilot(this.targetLock);
+      else this.ui.toast(`No target. Look at a planet and press ${KB('target')}, or open the star chart with ${KB('map')}`);
+    }
+    // auto-land assist: holding down near the ground
+    if (flying && ship.canLand() && i.key('down') && ship.altitude() < 10) { ship.land(); }
+
+    this.chaseCamera(dt);
+    audio.setEngine(ship.throttle, Math.min(1, ship.speed / 400));
+  }
+
+  private handleShipEvents() {
+    for (const e of this.ship.events) {
+      switch (e) {
+        case 'landed':
+          audio.thump(0.5);
+          this.ui.toast(`Landed on ${this.ship.planet?.name}!`);
+          if (this.mode === 'pilot') setTimeout(() => this.ui.toast(`Press ${KB('exit')} to step outside, or ${KB('use')} to get up`, false, 5000), 800);
+          break;
+        case 'docked':
+          audio.chime(3);
+          this.ui.toast('Docked at Home Station 🏠');
+          this.progress.save();
+          if (this.mode === 'pilot') this.openStation();
+          break;
+        case 'arrived':
+          audio.chime(2);
+          if (this.ship.station) { this.ship.dock(); this.ui.toast('Arrived home — docking…'); }
+          else if (this.ship.planet) {
+            this.ui.toast(`Arrived at ${this.ship.planet.name}. Fly down and press ${KB('land')} to land`, false, 5000);
+          } else this.ui.toast('Arrived');
+          break;
+        case 'bump':
+          audio.thump(0.4);
+          break;
+        case 'takeoff':
+          audio.whoosh();
+          break;
+        case 'hot':
+          if (Math.random() < 0.02) this.ui.toast('☀️ Too hot! Steer away from the sun');
+          break;
+      }
+    }
+  }
+
+  private chaseCamera(dt: number) {
+    const ship = this.ship;
+    ship.root.updateMatrixWorld(true);
+    const sp = ship.worldPos(_v);
+    const sq = ship.worldQuat(_q);
+    const cam = this.camera;
+    if (ship.state === 'landed' || ship.state === 'docked') {
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(sq);
+      const local = new THREE.Vector3(Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch), Math.sin(this.orbitPitch), Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch)).multiplyScalar(40);
+      cam.position.copy(local.applyQuaternion(sq)).add(sp).addScaledVector(up, 3);
+      _m.lookAt(cam.position, sp.clone().addScaledVector(up, 2), up);
+      cam.quaternion.setFromRotationMatrix(_m);
+      this.camBaseQuat.copy(sq);
+    } else {
+      this.camBaseQuat.slerp(sq, damp(5, dt));
+      // near a small planet the horizon dips well below level: tilt the view down towards it
+      let tilt = 0;
+      const pl = ship.planet;
+      if (pl) tilt = Math.min(0.45, Math.acos(Math.min(1, pl.R / ship.root.position.length())) * 0.55);
+      const tq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -tilt);
+      const camQ = this.camBaseQuat.clone().multiply(tq);
+      const off = new THREE.Vector3(0, 9, 34).applyQuaternion(camQ);
+      cam.position.copy(sp).add(off);
+      const look = new THREE.Vector3(0, 3, -30).applyQuaternion(camQ).add(sp);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camBaseQuat);
+      _m.lookAt(cam.position, look, up);
+      cam.quaternion.setFromRotationMatrix(_m);
+    }
+    // keep the camera above ground
+    const p = ship.planet;
+    if (p) {
+      const local = p.group.worldToLocal(cam.position.clone());
+      const r = local.length();
+      const g = p.groundRadius(local.clone().divideScalar(r)) + 2;
+      if (r < g) { local.multiplyScalar(g / r); cam.position.copy(p.group.localToWorld(local)); }
+    }
+    const fast = clamp((ship.speed - 150) / 1200, 0, 1);
+    const fov = 70 + fast * 22;
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * damp(3, dt); cam.updateProjectionMatrix(); }
+    document.getElementById('speedlines')!.style.opacity = String(fast);
+    cam.updateMatrixWorld();
+  }
+
+  private pickTarget() {
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    let best: Planet | Station | null = null;
+    let bestA = 0.35;
+    const bodies: (Planet | Station)[] = [...this.sys.planets, this.sys.station];
+    for (const b of bodies) {
+      const to = b.group.position.clone().sub(this.camera.position);
+      const d = to.length();
+      const ang = fwd.angleTo(to) - Math.atan(('R' in b ? (b as Planet).R : 200) / d);
+      if (ang < bestA) { bestA = ang; best = b; }
+    }
+    if (best) {
+      this.targetLock = best;
+      audio.blip(true);
+      this.ui.toast(`Target: ${best.name}. Press ${KB('autopilot')} for autopilot`);
+    } else audio.error();
+  }
+
+  setAutopilot(t: Planet | Station) {
+    if (this.mode === 'onfoot') { this.ui.toast('Get back in your ship first!'); audio.error(); return; }
+    this.targetLock = t;
+    const ship = this.ship;
+    if ((ship.station === t && ship.state === 'docked') || (ship.planet === t && ship.state === 'landed')) {
+      this.ui.toast(`You're already at ${t.name}`);
+      return;
+    }
+    ship.autopilot = t;
+    if (ship.state === 'landed') ship.takeOff();
+    if (ship.state === 'docked') ship.undock();
+    audio.blip(true);
+    const req = 'type' in t ? (t as Planet).type.requirement : undefined;
+    this.ui.toast(`Autopilot engaged → ${t.name}`);
+    if (req && !this.progress.has(req)) setTimeout(() => this.ui.toast(`⚠️ You'll need a ${itemById(req).name} to go outside there`, false, 4500), 1200);
+    if (this.mode === 'interior') setTimeout(() => this.ui.toast('Feel free to wander the ship while we travel ☕'), 2500);
+    else if (this.mode === 'pilot' && !this.progress.tips.has('wander')) {
+      this.progress.tips.add('wander');
+      setTimeout(() => this.ui.toast(`Feel free to wander about the ship while we travel (${KB('use')} to get up) ☕`, false, 6000), 2500);
+    }
+    if (this.ui.panelOpen) this.ui.closePanel();
+    if (this.tutorial < 2 && !this.progress.tutorialDone) this.tutorial = 2;
+  }
+
+  // ================================================================ interior
+  private leaveSeat() {
+    this.mode = 'interior';
+    this.inWalk.pos.set(0, 0, -5.6);
+    this.inWalk.yaw = Math.PI;
+    this.inWalk.bodyYaw = Math.PI;
+    this.inWalk.pitch = -0.1;
+    audio.blip();
+    audio.engineOff();
+    if (this.ship.state === 'flying' && !this.ship.autopilot) this.ui.toast('The ship will drift to a stop while you walk around');
+  }
+
+  private updateInterior(dt: number) {
+    this.ship.update(dt, this.time, null);
+    this.handleShipEvents();
+    if (this.ship.autopilot || this.ship.state !== 'landed' && this.ship.state !== 'docked') audio.setEngine(this.ship.throttle * 0.4, Math.min(1, this.ship.speed / 400));
+    else audio.engineOff();
+    const w = this.inWalk;
+    w.faceMove = this.thirdPerson;
+    if (this.thirdPerson && this.input.wheel) this.tpDist = clamp(this.tpDist * (this.input.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
+    w.update(dt, this.input, this.interior);
+    // camera: first person at the eye, or behind the explorer (pulled in front of walls)
+    this.ship.root.updateMatrixWorld(true);
+    const look = w.lookQuatLocal(new THREE.Quaternion());
+    const eye = w.eyeLocal(_v);
+    const camLocal = eye.clone();
+    let showBody = false;
+    if (this.thirdPerson) {
+      const pivot = _v2.set(w.pos.x, 1.45, w.pos.z);
+      const back = new THREE.Vector3(0, 0, 1).applyQuaternion(look);
+      this.easeCamDist(this.interior.rayClear(pivot, back, Math.min(this.tpDist, 3.2)), dt);
+      camLocal.copy(pivot).addScaledVector(back, this.camDist);
+      showBody = this.camDist > 0.9;
+    }
+    this.showPlayer(showBody ? 'interior' : null, dt);
+    this.camera.position.copy(camLocal).applyMatrix4(this.ship.root.matrixWorld);
+    this.camera.quaternion.copy(this.ship.worldQuat(_q)).multiply(look);
+    if (this.camera.fov !== 75) { this.camera.fov = 75; this.camera.updateProjectionMatrix(); }
+    this.camera.updateMatrixWorld();
+    document.getElementById('speedlines')!.style.opacity = '0';
+
+    // interactable in focus (in third person: whatever is ahead of the explorer in the camera's heading)
+    const fwdLocal = new THREE.Vector3(0, 0, -1).applyQuaternion(look);
+    if (this.thirdPerson) fwdLocal.setY(0).normalize();
+    let best: Interactable | null = null;
+    let bestScore = Infinity;
+    for (const it of this.interior.interactables) {
+      const to = it.pos.clone().sub(eye);
+      const d = to.length();
+      if (d > it.radius + 1.6) continue;
+      if (this.thirdPerson) to.y = 0;
+      const ang = fwdLocal.angleTo(to.normalize());
+      if (ang > 0.7) continue;
+      const score = d + ang * 3;
+      if (score < bestScore) { bestScore = score; best = it; }
+    }
+    this.focused = best;
+    if (best && this.input.hit('use')) best.action();
+  }
+
+  private registerStations() {
+    const I = this.interior;
+    I.register({ id: 'seat', pos: new THREE.Vector3(0, 1, -6.9), radius: 1.2, label: () => `${KB('use')} Take the controls`, action: () => this.sitDown() });
+    I.register({ id: 'chart', pos: new THREE.Vector3(0, 1.1, -8.2), radius: 1.0, label: () => `${KB('use')} Star chart`, action: () => this.openMap(true) });
+    I.register({ id: 'science', pos: new THREE.Vector3(-3.3, 1.5, -2.5), radius: 1.2, label: () => `${KB('use')} Science station — photos & catalog`, action: () => this.openScience() });
+    I.register({
+      id: 'hydro', pos: new THREE.Vector3(2.6, 1.3, -4.5), radius: 1.3,
+      label: () => {
+        if (!this.progress.has('hydroKit')) return 'Empty planters… (buy a Hydroponics Kit at the station)';
+        const ripe = this.progress.hydro.filter((s) => s >= 1).length;
+        return ripe ? `${KB('use')} Harvest Snack Berries (${ripe} ripe)` : `Berries growing… ${Math.round(Math.min(...this.progress.hydro) * 100)}%`;
+      },
+      action: () => this.harvest(),
+    });
+    I.register({ id: 'cocoa', pos: new THREE.Vector3(3.5, 1.2, -1.4), radius: 1.0, label: () => `${KB('use')} Make cocoa`, action: () => { audio.blip(true); this.ui.toast('You make a warm mug of cocoa. ☕ So cozy.'); } });
+    I.register({ id: 'bed', pos: new THREE.Vector3(-3.1, 0.7, 2.6), radius: 1.4, label: () => `${KB('use')} ${this.ship.autopilot ? `Nap until we reach ${this.ship.autopilot.name}` : this.ship.planet ? 'Sleep until ' + (this.isNightHere() ? 'morning' : 'night') : 'Take a nap'}`, action: () => this.sleep() });
+    I.register({ id: 'photos', pos: new THREE.Vector3(-2.5, 1.8, 4.85), radius: 1.2, label: () => `${KB('use')} Photo wall — catalog`, action: () => this.openScience('catalog') });
+    I.register({
+      id: 'cargo', pos: new THREE.Vector3(0.4, 1.6, 8.5), radius: 1.5, label: () => `${KB('use')} Equipment`,
+      action: () => { this.ui.openPanel('cargo', 'Cargo Hold', [{ id: 'gear', label: 'Equipment' }], 'gear', (_t, b) => gearTab(this, b)); this.panelOpened(); },
+    });
+    I.register({
+      id: 'airlock', pos: new THREE.Vector3(3.8, 1.3, 2.5), radius: 1.3,
+      label: () => {
+        if (this.ship.state === 'docked') return `${KB('use')} Visit the station`;
+        if (this.ship.state !== 'landed') return 'Airlock (land first!)';
+        const need = this.suitNeeded();
+        return need ? `${KB('use')} Go outside · 👕 put on your ${itemById(need).name} first (suit locker)` : `${KB('use')} Go outside`;
+      },
+      action: () => (this.ship.state === 'docked' ? this.openStation() : this.exitShip(false)),
+    });
+    // two redundant light switches: cockpit and airlock
+    const lightLabel = () => `${KB('use')} ${this.interior.lightsOn ? 'Lights off' : 'Lights on'}`;
+    I.register({ id: 'lights-cockpit', pos: new THREE.Vector3(-1.7, 1.3, -5.3), radius: 0.7, label: lightLabel, action: () => this.toggleLights() });
+    I.register({ id: 'lights-airlock', pos: new THREE.Vector3(3.7, 1.3, 4.1), radius: 0.7, label: lightLabel, action: () => this.toggleLights() });
+    I.register({
+      id: 'locker', pos: new THREE.Vector3(2.6, 1.2, 0.7), radius: 1.2,
+      label: () => `${KB('use')} Suit locker · wearing ${this.suitName(this.progress.suit)}`,
+      action: () => this.openLocker(),
+    });
+  }
+
+  private toggleLights() {
+    const on = !this.interior.lightsOn;
+    this.interior.setLights(on);
+    this.progress.lightsOn = on;
+    audio.blip(on);
+  }
+
+  private sitDown() {
+    this.mode = 'pilot';
+    audio.blip(true);
+    if (this.tutorial === 0 && !this.progress.tutorialDone) {
+      this.tutorial = 1;
+      this.ui.toast(`Press ${KB('up')} to undock. Then press ${KB('map')} to open the star chart and pick a planet`, false, 7000);
+    }
+  }
+
+  private harvest() {
+    if (!this.progress.has('hydroKit')) { audio.error(); return; }
+    const ripe = this.progress.hydro.filter((s) => s >= 1).length;
+    if (!ripe) { this.ui.toast('Not ripe yet — give them a little time 🌱'); return; }
+    this.progress.hydro = this.progress.hydro.map((s) => (s >= 1 ? 0 : s));
+    this.progress.bait += ripe * 2;
+    this.interior.setHydro(true, this.progress.hydro);
+    audio.pop();
+    this.ui.toast(`Harvested ${ripe * 2} Snack Berries 🍓 Press ${KB('bait')} on a planet to drop one`);
+  }
+
+  private isNightHere(): boolean {
+    const p = this.ship.planet;
+    if (!p) return false;
+    return p.sunElevation(this.ship.root.position.clone().normalize()) < 0;
+  }
+
+  private sleep() {
+    const p = this.ship.planet;
+    const dest = this.ship.autopilot;
+    this.ui.fade(true);
+    setTimeout(() => {
+      if (dest) {
+        // nap through the journey and wake up on arrival
+        this.ship.completeAutopilot(this.time);
+        this.handleShipEvents();
+        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + 0.3));
+        this.interior.setHydro(this.progress.has('hydroKit'), this.progress.hydro);
+        this.ui.toast(`You wake up refreshed. We've arrived at ${dest.name}! 🌟`, false, 4500);
+      } else if (p) {
+        const local = this.ship.root.position.clone().normalize();
+        // advance this planet's spin until the sun is (almost) at the opposite elevation
+        const night = this.isNightHere();
+        for (let i = 0; i < 400; i++) {
+          p.spinOffset += 0.02;
+          p.update(this.time);
+          const el = p.sunElevation(local);
+          if (night ? el > 0.5 : el < -0.5) break;
+        }
+        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + 0.5));
+        this.interior.setHydro(this.progress.has('hydroKit'), this.progress.hydro);
+        this.ui.toast(night ? 'Good morning! ☀️' : 'The stars are out. 🌙 Some creatures only appear at night…', false, 4500);
+      } else this.ui.toast('You take a cozy nap. 💤');
+      this.ui.fade(false);
+    }, 900);
+  }
+
+  /** The suit this planet needs that you own but aren't wearing (null if you're dressed right, or don't own it). */
+  private suitNeeded(): Exclude<SuitId, 'default'> | null {
+    const req = this.ship.planet?.type.requirement as Exclude<SuitId, 'default'> | undefined;
+    return req && this.progress.has(req) && this.progress.suit !== req ? req : null;
+  }
+
+  suitName(id: SuitId) {
+    return id === 'default' ? 'Explorer Suit' : itemById(id).name;
+  }
+
+  /** Change suits (at the locker, or automatically when hopping out from the pilot seat). */
+  wearSuit(id: SuitId, quiet = false) {
+    if (id !== 'default' && !this.progress.has(id)) return;
+    this.progress.suit = id;
+    this.player.setSuit(id);
+    this.interior.setLocker(this.progress.owned, id);
+    this.progress.save();
+    if (!quiet) { audio.pop(); this.ui.toast(`👕 You change into your ${this.suitName(id)}`); }
+  }
+
+  openLocker() {
+    this.ui.openPanel('locker', 'Suit Locker', [{ id: 'suits', label: 'Suits' }], 'suits', (_t, b) => lockerTab(this, b));
+    this.panelOpened();
+  }
+
+  /** Step outside. From the pilot seat (X) you suit up automatically; through the airlock you have to change at the locker first. */
+  private exitShip(fromCockpit: boolean) {
+    const ship = this.ship;
+    const p = ship.planet;
+    if (ship.state !== 'landed' || !p) {
+      audio.error();
+      this.ui.toast(ship.state === 'docked' ? 'You\'re docked at the station.' : 'Land on a planet first!');
+      return;
+    }
+    const req = p.type.requirement;
+    if (req && !this.progress.has(req)) {
+      audio.error();
+      this.ui.toast(`⚠️ ${p.type.reqMessage}`, false, 5000);
+      return;
+    }
+    const need = this.suitNeeded();
+    if (need && !fromCockpit) {
+      audio.error();
+      this.ui.toast(`⚠️ You'll need your ${itemById(need).name} out there. Put it on at the suit locker first!`, false, 5000);
+      return;
+    }
+    if (need) this.wearSuit(need);
+    ship.root.updateMatrix();
+    const spawn = DOOR_OUTSIDE.clone().applyMatrix4(ship.root.matrix);
+    const dir = spawn.clone().normalize();
+    spawn.copy(dir).multiplyScalar(p.groundRadius(dir) + 0.1);
+    const facing = new THREE.Vector3(1, 0, 0).applyQuaternion(ship.root.quaternion);
+    this.surf.fuelMax = this.progress.has('jetpack2') ? 10 : 5;
+    this.surf.jetPower = this.progress.has('jetpack2') ? 1.4 : 1;
+    this.surf.place(p, spawn, facing);
+    this.mode = 'onfoot';
+    audio.engineOff();
+    audio.whoosh();
+    const tip = `out-${p.index}`;
+    if (!this.progress.tips.has(tip)) {
+      // first steps on a new world
+      this.progress.tips.add(tip);
+      this.ui.toast(`Welcome to ${p.name}! 🌍`, true);
+      setTimeout(() => this.ui.toast('📷 Take pictures of creatures, exotic sights, and special discoveries!', false, 6000), 1500);
+      if (!this.progress.tutorialDone) setTimeout(() => this.ui.toast(`Hold ${K('Right-click')} to frame a shot, ${K('Left-click')} to snap. Bring photos home to sell!`, false, 7000), 4000);
+    }
+  }
+
+  private enterShip() {
+    this.mode = 'interior';
+    this.framing = false;
+    this.inWalk.pos.copy(INT.airlockInside);
+    this.inWalk.yaw = Math.PI / 2;
+    this.inWalk.bodyYaw = Math.PI / 2;
+    this.inWalk.pitch = 0;
+    audio.setJet(0);
+    audio.blip();
+    if (this.progress.roll.length && !this.progress.tips.has('sell')) {
+      this.progress.tips.add('sell');
+      setTimeout(() => this.ui.toast(SELL_TIP, false, 5000), 800);
+    }
+  }
+
+  // ================================================================ on foot
+  private updateOnFoot(dt: number) {
+    const i = this.input;
+    const p = this.surf.planet!;
+    const ship = this.ship;
+    ship.update(dt, this.time, null);
+    this.handleShipEvents();
+    audio.engineOff();
+
+    // colliders: rocks/trunks nearby, landmarks, and the ship hull (which you can stand on)
+    const content = this.sys.contents[p.index];
+    const colliders: Collider[] = content.flora.grid.query(this.surf.pos);
+    for (const lm of content.landmarks) {
+      if (lm.root.position.distanceTo(this.surf.pos) > 120) continue;
+      lm.root.updateMatrix();
+      for (const c of lm.colliders) colliders.push({ kind: 'sphere', c: c.c.clone().applyMatrix4(lm.root.matrix), r: c.r });
+    }
+    if (ship.planet === p) colliders.push(...ship.colliders());
+
+    // camera framing
+    const wasFraming = this.framing;
+    this.framing = i.rmb && !i.uiOpen;
+    if (this.framing && !wasFraming) { this.zoom = 1; audio.blip(); }
+    if (this.framing) {
+      const maxZoom = this.progress.has('zoomLens') ? 6 : 2;
+      if (i.wheel) this.zoom = clamp(this.zoom * (i.wheel < 0 ? 1.15 : 1 / 1.15), 1, maxZoom);
+      if (i.hit('uv')) {
+        if (this.progress.has('uvFilter')) { this.uvFilter = !this.uvFilter; audio.blip(true); }
+        else { audio.error(); this.ui.toast('You need a UV Filter (station shop)'); }
+      }
+      if (i.lmbPressed || i.hit('use')) this.snap();
+    } else if (i.lmbPressed) {
+      this.ui.toast(`Hold ${K('Right-click')} to raise your camera`);
+    }
+
+    this.surf.faceMove = this.thirdPerson;
+    const res = this.surf.update(dt, i, colliders, this.framing);
+    if (res === 'lava') this.ui.toast('🔥 Yeowch! Lava is bouncy here, but hot');
+
+    // bait & recall
+    if (i.hit('bait')) this.dropBait();
+    if (i.hit('autopilot')) {
+      if (!this.progress.has('recall')) this.ui.toast('You need a Recall Beacon (station shop)');
+      else if (ship.state !== 'landed' || ship.planet !== p || ship.root.position.distanceTo(this.surf.pos) > 60) {
+        const off = this.surf.heading.clone().multiplyScalar(-25).add(new THREE.Vector3().crossVectors(this.surf.heading, this.surf.up).multiplyScalar(15));
+        ship.recallTo(p, this.surf.pos.clone().add(off), this.time);
+        audio.whoosh();
+        this.ui.toast('📡 Ship recalled!');
+      } else this.ui.toast('Your ship is right here!');
+    }
+
+    // board ship from anywhere close to the hull
+    let nearShip = false;
+    if (ship.planet === p && ship.state === 'landed' && !this.framing) {
+      nearShip = ship.near(this.surf.pos, 5);
+      if (nearShip && i.hit('use')) { this.enterShip(); return; }
+    }
+    this.ui.prompt(nearShip ? `${KB('use')} Board ship` : null);
+
+    // camera: first person while framing a photo (or in first-person view), otherwise behind the explorer
+    const eye = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    this.surf.eye(eye, q);
+    let showBody = false;
+    if (this.thirdPerson && !this.framing) {
+      if (i.wheel) this.tpDist = clamp(this.tpDist * (i.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
+      const up = this.surf.pos.clone().normalize();
+      const pivot = this.surf.pos.clone().addScaledVector(up, this.surf.eyeH + 0.3);
+      const back = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const D = this.tpDist;
+      // the camera arm: pivot → behind, bent upwards by `lift` at the far end
+      const arm = (t: number, lift: number) => _v2.copy(pivot).addScaledVector(back, t).addScaledVector(up, (lift * t) / D);
+      const clearance = (pt: THREE.Vector3) => { const r = pt.length(); return r - p.groundRadius(pt.divideScalar(r)); };
+      // a hill behind you: swing the camera up over it…
+      let lift = 0;
+      for (let k = 2; k <= 8; k++) {
+        const need = 0.4 - clearance(arm((D * k) / 8, 0));
+        if (need > 0) lift = Math.max(lift, (need * 8) / k);
+      }
+      lift = Math.min(lift, D * 0.9);
+      // …and only pull in if that still isn't enough
+      let d = D;
+      for (let k = 1; k < 8; k++) {
+        const t = (D * k) / 8;
+        if (clearance(arm(t, lift)) < 0.3) { d = Math.max(0.5, t - D / 8); break; }
+      }
+      this.easeCamDist(d, dt);
+      this.camLift += (lift - this.camLift) * damp(lift > this.camLift ? 12 : 3, dt);
+      eye.copy(arm(this.camDist, this.camLift));
+      const r = eye.length();
+      const g = p.groundRadius(_v2.copy(eye).divideScalar(r)) + 0.35;
+      if (r < g) eye.multiplyScalar(g / r);
+      _m.lookAt(eye, pivot, up);
+      q.setFromRotationMatrix(_m);
+      showBody = this.camDist > 0.9;
+    }
+    this.showPlayer(showBody ? 'onfoot' : null, dt);
+    this.camera.position.copy(p.group.localToWorld(eye));
+    this.camera.quaternion.copy(p.group.quaternion).multiply(q);
+    const fov = this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75;
+    if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov += (fov - this.camera.fov) * damp(14, dt); this.camera.updateProjectionMatrix(); }
+    this.camera.updateMatrixWorld();
+    document.getElementById('speedlines')!.style.opacity = '0';
+
+    // live viewfinder evaluation
+    if (this.framing) {
+      this.evalTimer -= dt;
+      if (this.evalTimer <= 0) {
+        this.evalTimer = 0.12;
+        this.lastEval = evaluateShot(this.camera, content.subjects, this.uvOn, this.progress, p, this.sceneryContext());
+      }
+    }
+  }
+
+  /** Third-person camera distance: snaps in when something is in the way, eases back out. */
+  private easeCamDist(want: number, dt: number) {
+    this.camDist = want < this.camDist ? want : this.camDist + (want - this.camDist) * damp(4, dt);
+  }
+
+  /** Put the explorer model in the right frame and animate it (`null` hides it: first person, framing, the pilot seat). */
+  private showPlayer(where: 'interior' | 'onfoot' | null, dt: number) {
+    const m = this.player;
+    const parent = where === 'interior' ? this.interior.root : where === 'onfoot' ? this.surf.planet!.group : null;
+    if (!parent) { m.root.visible = m.shadow.visible = false; return; }
+    if (m.root.parent !== parent) parent.add(m.root, m.shadow);
+    m.root.visible = m.shadow.visible = true;
+    if (where === 'interior') {
+      const w = this.inWalk;
+      m.root.position.set(w.pos.x, 0, w.pos.z);
+      m.root.rotation.set(0, w.bodyYaw, 0);
+      m.shadow.position.set(w.pos.x, 0.05, w.pos.z);
+      m.shadow.scale.setScalar(0.42);
+      m.update(dt, { speed: w.speed, grounded: true, crouched: false, jetting: false, swimming: false });
+    } else {
+      const s = this.surf;
+      const up = _v2.copy(s.pos).normalize();
+      m.root.position.copy(s.pos);
+      _m.lookAt(_v.set(0, 0, 0), s.body, up); // the model faces -Z, so this turns it to face `body`
+      m.root.quaternion.setFromRotationMatrix(_m);
+      const ground = s.planet!.groundRadius(up);
+      const h = s.pos.length() - ground;
+      m.shadow.position.copy(up).multiplyScalar(ground + 0.05);
+      m.shadow.quaternion.setFromUnitVectors(UP, up);
+      m.shadow.scale.setScalar(0.42 * clamp(1 - h / 10, 0.35, 1));
+      m.shadow.visible = !s.swimming;
+      m.update(dt, { speed: s.speed, grounded: s.grounded, crouched: s.crouched, jetting: s.jetting, swimming: s.swimming });
+    }
+  }
+
+  get uvOn() {
+    return this.mode === 'onfoot' && this.framing && this.uvFilter;
+  }
+
+  private snap() {
+    if (this.progress.roll.length >= this.progress.rollMax) {
+      audio.error();
+      this.ui.toast('📷 Camera roll full! Head home to sell your photos', false, 4000);
+      return;
+    }
+    const p = this.surf.planet!;
+    this.capturePending = evaluateShot(this.camera, this.sys.contents[p.index].subjects, this.uvOn, this.progress, p, this.sceneryContext());
+  }
+
+  /** Called right after render so the canvas still holds this frame. */
+  private finishCapture() {
+    const ev = this.capturePending!;
+    this.capturePending = null;
+    const thumb = captureCanvas(this.renderer.domElement, this.uvOn);
+    audio.shutter();
+    this.ui.flash();
+    const p = this.surf.planet!;
+    const photo: Photo = {
+      id: this.progress.nextPhotoId++,
+      subjectId: ev.primary?.id ?? null,
+      subjectName: ev.primary?.name ?? ev.scenery[0]?.name ?? `${p.name} scenery`,
+      kind: ev.primary?.kind ?? 'none',
+      planetName: p.name,
+      stars: ev.stars,
+      tags: ev.tags,
+      value: ev.value,
+      isNew: ev.isNew,
+      thumb,
+      extras: ev.extras,
+      scenery: ev.scenery.map((h) => ({ id: h.id, name: h.name })),
+    };
+    this.progress.roll.push(photo);
+    setTimeout(() => {
+      this.ui.polaroid(photo);
+      const newOnes = [...(ev.primary && !this.progress.catalog[ev.primary.id] && ev.tags.includes('NEW!') ? [ev.primary.name] : []), ...ev.scenery.filter((h) => h.isNew).map((h) => h.name)];
+      if (newOnes.length) { audio.discovery(); this.ui.toast(`✨ New discovery: <b>${newOnes.join(', ')}</b>!`, true); }
+      else if (ev.primary) audio.coin();
+    }, 250);
+    const left = this.progress.rollMax - this.progress.roll.length;
+    if (left === 3) setTimeout(() => this.ui.toast('📷 Only 3 shots left on your roll'), 1200);
+    if (left === 0) setTimeout(() => this.ui.toast(`📷 Roll full! ${SELL_TIP.slice(3)}`, false, 5000), 1200);
+  }
+
+  private dropBait() {
+    if (!this.progress.has('hydroKit') && this.progress.bait <= 0) { this.ui.toast('You have no bait. Grow Snack Berries with a Hydroponics Kit'); audio.error(); return; }
+    if (this.progress.bait <= 0) { this.ui.toast('Out of Snack Berries! Harvest more in the galley 🌱'); audio.error(); return; }
+    const p = this.surf.planet!;
+    const at = this.surf.pos.clone().addScaledVector(this.surf.body, 2.5).normalize();
+    this.sys.contents[p.index].dropBait(at, this.time);
+    this.progress.bait--;
+    audio.pop();
+    this.ui.toast('🍓 Bait dropped. Back away and wait quietly…');
+  }
+
+  // ================================================================ world / atmosphere
+  private updateWorld(dt: number) {
+    // which planet are we "at"?
+    const planet = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
+    if (planet !== this.currentPlanet) {
+      for (const p of this.sys.planets) for (const m of p.fogMaterials) { const want = p === planet; if ((m as THREE.MeshToonMaterial).fog !== want) { (m as THREE.MeshToonMaterial).fog = want; m.needsUpdate = true; } }
+      this.currentPlanet = planet;
+      if (planet) {
+        audio.setMood(planet.type.music.root, planet.type.music.scale);
+        if (!this.visited.has(planet.index)) {
+          this.visited.add(planet.index);
+          const req = planet.type.requirement;
+          const extra = req && !this.progress.has(req) ? ` · 🔒 needs ${itemById(req).name}` : '';
+          this.ui.toast(`🪐 ${planet.name} — ${planet.type.label}${extra}`, true, 4000);
+        }
+      } else audio.setMood(57, [0, 2, 4, 7, 9]);
+    }
+    this.ship.model.hull.visible = this.mode !== 'interior';
+    if (planet) {
+      const content = this.sys.contents[planet.index];
+      const camLocal = planet.group.worldToLocal(this.camera.position.clone());
+      content.focus.copy(this.mode === 'onfoot' ? this.surf.pos : this.ship.root.position);
+      const playerHere = this.mode === 'onfoot' ? this.surf.pos : null;
+      content.update(dt, {
+        player: playerHere,
+        playerSprinting: this.surf.sprinting,
+        playerCrouched: this.surf.crouched,
+        playerFlying: this.surf.jetting,
+        uvOn: this.uvOn,
+        baits: content.baits,
+        time: this.time,
+        chirp: (pitch, wp) => {
+          const d = wp.distanceTo(this.camera.position);
+          audio.chirp(pitch, 0.14 * clamp(1 - d / 70, 0, 1));
+        },
+      }, camLocal);
+    }
+    this.updateAtmosphere(dt);
+    if (this.mode === 'interior' || this.ship.state === 'docked' || this.ship.state === 'landed') this.interior.update(this.time, this.ship.root.matrixWorld);
+  }
+
+  private updateAtmosphere(dt: number) {
+    const cam = this.camera.position;
+    let density = 0;
+    let up = new THREE.Vector3(0, 1, 0);
+    let planet: Planet | null = null;
+    for (const p of this.sys.planets) {
+      const d = cam.distanceTo(p.group.position);
+      p.atmosphere.visible = d > p.R * 1.22;
+      if (d < p.R + SOI_ALT + 150) planet = p;
+    }
+    let night = 0;
+    if (planet) {
+      const rel = cam.clone().sub(planet.group.position);
+      const alt = rel.length() - planet.R;
+      density = 1 - smoothstep(planet.R * 0.05, planet.R * 0.9, alt);
+      up = rel.normalize();
+      this.sys.sky.update(cam, up, density, planet.type.sky);
+      const sunDir = cam.clone().negate().normalize();
+      night = 1 - smoothstep(-0.2, 0.15, sunDir.dot(up));
+      this.sys.sky.horizonColor(this.fogColor);
+      const fog = this.scene.fog as THREE.Fog;
+      fog.color.copy(this.fogColor);
+      fog.far = THREE.MathUtils.lerp(60000, 2800 - 600 * night, density);
+      fog.near = fog.far * 0.2;
+      this.sys.ambient.intensity = THREE.MathUtils.lerp(0.45, planet.type.nightAmbient + 0.15 * (1 - night), density * night) + density * 0.15;
+      this.sys.ambient.color.set(night > 0.5 ? '#9aa8ff' : '#e8e4ff');
+    } else {
+      this.sys.sky.update(cam, up, 0);
+      const fog = this.scene.fog as THREE.Fog;
+      fog.far = 1e9;
+      fog.near = 1e8;
+      this.sys.ambient.intensity = 0.45;
+      this.sys.ambient.color.set('#b8c4ff');
+    }
+    this.lantern.position.copy(cam);
+    this.lantern.intensity += ((this.mode === 'onfoot' ? night * 3 : 0) - this.lantern.intensity) * Math.min(1, dt * 3);
+    this.ui.show('uv-tint', this.uvOn);
+  }
+
+  private render() {
+    const r = this.renderer;
+    r.clear();
+    r.render(this.scene, this.camera);
+    if (this.started && this.mode === 'interior') r.render(this.interior.scene, this.camera);
+  }
+
+  // ================================================================ HUD
+  private updateDetector() {
+    const on = this.mode === 'onfoot' && this.progress.has('detector') && !this.framing;
+    this.ui.show('detector', on);
+    if (!on) return;
+    const p = this.surf.planet!;
+    const content = this.sys.contents[p.index];
+    const pos = this.surf.pos;
+    const up = pos.clone().normalize();
+    const fwd = this.surf.heading;
+    const right = new THREE.Vector3().crossVectors(fwd, up);
+    const blips: Blip[] = [];
+    const rel = new THREE.Vector3();
+    const project = (local: THREE.Vector3, kind: Blip['kind']) => {
+      rel.copy(local).sub(pos);
+      const x = rel.dot(right), z = rel.dot(fwd);
+      if (Detector.sees(x, z)) blips.push({ x, z, kind });
+    };
+    for (const c of content.creatures) {
+      if (!c.active) continue;
+      if (c.state === 'hidden') {
+        if (c.species.special === 'bait') project(c.home.clone().multiplyScalar(p.R), 'burrow');
+        continue;
+      }
+      const kind = c.species.special === 'uv' && !this.uvOn ? 'faint' : this.progress.known(c.species.id) ? 'known' : 'new';
+      project(c.rig.root.position, kind);
+    }
+    for (const f of content.rare) if (f.active) project(f.root.position, this.progress.known(f.id) ? 'flora' : 'new');
+    this.detector.draw(blips, this.hudDt);
+  }
+
+  private updateHud() {
+    this.updateDetector();
+    const ui = this.ui;
+    const pr = this.progress;
+    ui.stats(pr.credits, pr.roll.length, pr.rollMax, pr.bait, pr.has('hydroKit') || pr.bait > 0);
+    const ship = this.ship;
+    const pl = this.mode === 'onfoot' ? this.surf.planet : ship.planet;
+    if (pl) {
+      const local = this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : ship.root.position.clone().normalize();
+      const el = pl.sunElevation(local);
+      const tod = el > 0.25 ? '☀️ Day' : el > 0 ? '🌅 Golden hour' : el > -0.25 ? '🌆 Dusk' : '🌙 Night';
+      ui.location(pl.name, `${pl.type.label} · ${tod}`);
+    } else if (ship.station) ui.location('Home Station', ship.state === 'docked' ? 'Docked' : 'Nearby');
+    else ui.location('Deep space', ship.autopilot ? `En route to ${ship.autopilot.name}` : 'Between worlds');
+
+    ui.show('crosshair', this.mode !== 'pilot' && !this.framing && !this.thirdPerson);
+    ui.show('pilot-info', this.mode === 'pilot');
+    ui.show('viewfinder', this.framing);
+    ui.show('fuel', this.mode === 'onfoot' && this.surf.fuel < this.surf.fuelMax - 0.01);
+    if (this.mode === 'onfoot') document.getElementById('fuel-bar')!.style.width = `${(this.surf.fuel / this.surf.fuelMax) * 100}%`;
+
+    if (this.mode === 'pilot') {
+      ui.text('speed', String(Math.round(ship.speed)));
+      const alt = ship.altitude();
+      ui.show('alt-row', isFinite(alt));
+      if (isFinite(alt)) ui.text('alt', String(Math.max(0, Math.round(alt))));
+      ui.show('ap-row', !!ship.autopilot);
+      if (ship.autopilot) ui.text('ap-target', ship.autopilot.name);
+      let prompt: string | null = null;
+      if (ship.state === 'docked') prompt = `${KB('land')} Station services · ${KB('up')} Undock · ${KB('use')} Get up`;
+      else if (ship.state === 'landed') prompt = `${KB('exit')} Step outside · ${KB('up')} Take off · ${KB('use')} Get up`;
+      else if (ship.canDock()) prompt = `${KB('land')} Dock`;
+      else if (ship.canLand()) prompt = `${KB('land')} Land`;
+      else if (ship.state === 'flying' && ship.planet && ship.altitude() < 200) prompt = 'Slow down near the ground to land';
+      ui.prompt(prompt);
+      // while the autopilot flies, the "get up" hint pulses so people notice they can wander about
+      const getUp = ship.autopilot ? `<span class="pulse-hint">${KB('use')} get up</span>` : `${KB('use')} get up`;
+      ui.hint(`${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
+    } else if (this.mode === 'interior') {
+      ui.prompt(this.focused ? this.focused.label() : null);
+      ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${KB('map')} star chart · ${KB('view')} view`);
+    } else {
+      ui.hint(this.framing
+        ? `${K('Left-click')}/${KB('use')} snap · ${K('Wheel')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`
+        : `${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''} · ${KB('view')} view`);
+    }
+
+    // viewfinder readout
+    if (this.framing) {
+      const ev = this.lastEval;
+      const known = ev?.primary && this.progress.known(ev.primary.id);
+      const any = !!ev && (!!ev.primary || ev.scenery.length > 0);
+      ui.text('vf-name', ev?.primary ? (known ? ev.primary.name : '???') : ev?.scenery.length ? ev.scenery.map((h) => h.label).join(' · ') : '');
+      ui.text('vf-stars', ev?.primary ? '★'.repeat(ev.stars) + '☆'.repeat(3 - ev.stars) : '');
+      ui.text('vf-tags', any ? `${ev!.primary ? ev!.tags.join(' · ') + '  ' : ''}≈ ✦${ev!.value}` : '');
+      ui.text('vf-zoom', `${this.zoom.toFixed(1)}×`);
+      ui.text('vf-filter', this.uvFilter && this.progress.has('uvFilter') ? '🟣 UV' : '');
+      ui.text('vf-film', `📷 ${pr.rollMax - pr.roll.length} left`);
+    }
+
+    // markers
+    const target = this.mode === 'pilot' ? ship.autopilot ?? this.targetLock : null;
+    if (target) {
+      const s = this.project(target.group.position);
+      const d = this.camera.position.distanceTo(target.group.position);
+      ui.marker('target-marker', s.x, s.y, `${target.name} · ${(d / 1000).toFixed(1)} km`);
+    } else ui.marker('target-marker', null, 0, '');
+    if (this.mode === 'onfoot' && ship.planet === this.surf.planet) {
+      const wp = ship.worldPos();
+      const d = wp.distanceTo(this.camera.position);
+      if (d > 25) { const s = this.project(wp); ui.marker('ship-marker', s.x, s.y, `${Math.round(d)} m`); }
+      else ui.marker('ship-marker', null, 0, '');
+    } else ui.marker('ship-marker', null, 0, '');
+
+    if (!this.input.locked && !this.ui.panelOpen) ui.prompt('🖱️ Click to continue');
+
+    // tutorial nudges
+    if (!pr.tutorialDone && this.tutorial === 2 && this.mode === 'pilot' && ship.planet && ship.state === 'flying' && !ship.autopilot) {
+      this.tutorial = 3;
+      this.ui.toast(`Fly down close to the surface, slow down and press ${KB('land')} to land`, false, 6000);
+    }
+  }
+
+  /** Screen position of a world point, clamped to the screen edge when off-screen/behind. */
+  private project(wp: THREE.Vector3): { x: number; y: number } {
+    const v = wp.clone().project(this.camera);
+    const behind = v.z > 1;
+    let x = v.x, y = v.y;
+    if (behind) { x = -x; y = -y; }
+    if (behind || Math.abs(x) > 0.95 || Math.abs(y) > 0.9) {
+      const m = Math.max(Math.abs(x) / 0.95, Math.abs(y) / 0.9);
+      x /= m; y /= m;
+    }
+    return { x: (x * 0.5 + 0.5) * innerWidth, y: (-y * 0.5 + 0.5) * innerHeight };
+  }
+
+  // ================================================================ panels & economy
+  private panelOpened() {
+    this.input.uiOpen = true;
+    this.input.unlock();
+    this.ui.onPanelClose = () => {
+      this.input.uiOpen = false;
+      if (this.started) this.lock();
+    };
+  }
+
+  openPause() {
+    this.paused = true;
+    this.ui.openPanel('pause', 'Paused', [{ id: 'pause', label: 'Menu' }, { id: 'help', label: 'Controls' }, { id: 'catalog', label: 'Catalog' }], 'pause', (t, b) => {
+      if (t === 'pause') pauseTab(this, b);
+      else if (t === 'help') helpTab(b);
+      else catalogTab(this, b);
+    });
+    this.panelOpened();
+    const prev = this.ui.onPanelClose;
+    this.ui.onPanelClose = () => { this.paused = false; prev?.(); };
+  }
+
+  openMap(canEngage: boolean) {
+    this.mapCanEngage = canEngage;
+    this.ui.openPanel('map', 'Star Chart', [{ id: 'map', label: 'System' }], 'map', (_t, b) => mapTab(this, b));
+    this.panelOpened();
+  }
+
+  openScience(tab = 'roll') {
+    this.ui.openPanel('science', 'Science Station', [{ id: 'roll', label: 'Camera Roll' }, { id: 'catalog', label: 'Catalog' }], tab, (t, b) => (t === 'roll' ? rollTab(this, b, false) : catalogTab(this, b)));
+    this.panelOpened();
+  }
+
+  openStation() {
+    const hasPhotos = this.progress.roll.length > 0;
+    this.ui.openPanel('station', 'Home Station', [{ id: 'sell', label: '📷 Sell Photos' }, { id: 'shop', label: '🛍️ Shop' }, { id: 'catalog', label: '📖 Catalog' }], hasPhotos ? 'sell' : 'shop', (t, b) => {
+      if (t === 'sell') rollTab(this, b, true);
+      else if (t === 'shop') shopTab(this, b);
+      else catalogTab(this, b);
+    });
+    this.panelOpened();
+  }
+
+  sellAll() {
+    const pr = this.progress;
+    const sections = catalogSections(this.sys);
+    const complete = (s: CatalogSection) => s.entries.every((e) => pr.catalog[e.id]);
+    const doneBefore = new Set(sections.filter(complete).map((s) => s.key));
+    let total = 0;
+    let discoveries = 0;
+    for (const p of pr.roll) {
+      total += p.value;
+      if (p.subjectId) {
+        const cur = pr.catalog[p.subjectId];
+        if (!cur) discoveries++;
+        if (!cur || p.stars >= cur.stars) pr.catalog[p.subjectId] = { name: p.subjectName, stars: p.stars, thumb: p.thumb, planetName: p.planetName };
+      }
+      for (const sc of p.scenery ?? []) {
+        if (!pr.catalog[sc.id]) { discoveries++; pr.catalog[sc.id] = { name: sc.name, stars: 0, thumb: p.thumb, planetName: p.planetName }; }
+      }
+    }
+    // finishing a section of the catalog (or the whole thing) earns a bonus
+    const newlyDone = sections.filter((s) => !doneBefore.has(s.key) && complete(s));
+    const allDone = newlyDone.length > 0 && sections.every(complete);
+    const bonus = newlyDone.reduce((b, s) => b + sectionReward(s), 0) + (allDone ? FULL_CATALOG_REWARD : 0);
+    pr.credits += total + bonus;
+    pr.totalEarned += total + bonus;
+    pr.roll = [];
+    if (!pr.tutorialDone) {
+      pr.tutorialDone = true;
+      setTimeout(() => this.ui.toast('Check out the 🛍️ Shop for new gear — new tools open up new worlds and creatures!', false, 6000), 1500);
+    }
+    pr.save();
+    this.refreshPhotoWall();
+    audio.chime(5);
+    this.ui.toast(`Sold for ✦ ${total}!${discoveries ? ` ${discoveries} new catalog entr${discoveries > 1 ? 'ies' : 'y'} 📖` : ''}`, true);
+    if (newlyDone.length) setTimeout(() => this.celebrate(newlyDone, allDone, bonus), 600);
+  }
+
+  private celebrate(done: CatalogSection[], all: boolean, bonus: number) {
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    const names = done.map((s) => `<b>${esc(s.title)}</b>`);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    const what = done.every((s) => s.planet)
+      ? 'Every creature, plant, landmark and view, all in your album.'
+      : done.some((s) => s.planet) ? 'Every last discovery, all in your album.' : 'Every planet in the sky, and a portrait of your trusty ship.';
+    const html = all
+      ? `<div class="trophy">🌟</div><h2>Master Explorer!</h2><p>You completed ${list}, and with it the <b>entire catalog</b> of this solar system!</p><p>Nothing here has escaped your lens. Incredible work.</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`
+      : `<div class="trophy">🏆</div><h2>Catalog complete!</h2><p>You completed ${list}!</p><p>${what}</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`;
+    audio.fanfare();
+    this.ui.dialog(html, all ? 'Hooray! 🎉' : 'Yay!');
+  }
+
+  buy(id: ItemId) {
+    const it = itemById(id);
+    if (this.progress.credits < it.price || this.progress.has(id)) return;
+    this.progress.credits -= it.price;
+    this.progress.owned.add(id);
+    if (id === 'hydroKit') this.progress.bait += 3;
+    this.applyGear();
+    this.progress.save();
+    audio.coin();
+    this.ui.toast(`${it.icon} ${it.name} acquired!`, true);
+  }
+
+  private applyGear() {
+    this.interior.setGear(this.progress.owned);
+    this.interior.setLocker(this.progress.owned, this.progress.suit);
+    this.interior.setLights(this.progress.lightsOn);
+    this.interior.setHydro(this.progress.has('hydroKit'), this.progress.hydro);
+    this.ship.engineLevel = this.progress.has('engine3') ? 2 : this.progress.has('engine2') ? 1 : 0;
+    this.player.setSuit(this.progress.suit);
+  }
+
+  private sceneryContext(): SceneryContext {
+    const p = this.surf.planet;
+    const ship = this.ship;
+    const landedHere = !!p && ship.planet === p && ship.state === 'landed';
+    const shipWorld = landedHere ? ship.root.localToWorld(new THREE.Vector3(0, 1.2, 0)) : null;
+    const blockers = landedHere ? [-8, 0, 8].map((z) => ({ c: ship.root.localToWorld(new THREE.Vector3(0, 1.2, z)), r: z ? 5 : 6 })) : [];
+    return { planets: this.sys.planets, shipWorld, blockers };
+  }
+
+  /** Dev helper: every tool, plenty of credits and berries (console: game.debugGiveAll(), or F9 in dev builds). */
+  debugGiveAll() {
+    for (const it of ITEMS) this.progress.owned.add(it.id);
+    this.progress.credits += 5000;
+    this.progress.bait += 20;
+    this.applyGear();
+    this.progress.save();
+    this.ui.toast('🧰 Debug: all tools unlocked, +5000 credits, +20 berries', true);
+  }
+
+  /** Dev helper: drop the ship onto a sunny, grassy spot on planet `idx` (console: game.debugLand(2)). */
+  debugLand(idx: number, night = false) {
+    const p = this.sys.planets[idx];
+    const s = this.ship;
+    s.autopilot = null;
+    s.state = 'flying';
+    s.setFrame(p, this.time);
+    const d = new THREE.Vector3();
+    for (let i = 0; i < 2000; i++) {
+      d.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      const h = p.heightAt(d);
+      const el = p.sunElevation(d);
+      if (p.biomeAt(d.x, d.y, d.z, h) === 'low' && (night ? el < -0.4 : el > 0.4)) break;
+    }
+    s.root.position.copy(d).multiplyScalar(p.groundRadius(d) + 20);
+    _m.lookAt(new THREE.Vector3(), new THREE.Vector3(0, 1, 0).cross(d).normalize(), d);
+    s.root.quaternion.setFromRotationMatrix(_m);
+    s.vel.set(0, 0, 0);
+    s.land();
+    this.mode = 'pilot';
+  }
+
+  private refreshPhotoWall() {
+    const urls = Object.values(this.progress.catalog).slice(-6).map((c) => c.thumb);
+    this.interior.setPhotos(urls);
+  }
+}
+
+/** A fresh seed. Around Halloween, new expeditions always get a system with a spooky world in it. */
+function randomSeed(): string {
+  const d = new Date();
+  const spookySeason = (d.getMonth() === 9 && d.getDate() >= 15) || (d.getMonth() === 10 && d.getDate() <= 7);
+  for (let i = 0; i < 50; i++) {
+    const seed = rollSeed();
+    if (!spookySeason || SolarSystem.planTypes(seed).includes('spooky')) return seed;
+  }
+  return rollSeed();
+}
+
+function rollSeed(): string {
+  const r = new Rng(Date.now() ^ Math.floor(Math.random() * 1e9));
+  const a = ['cozy', 'sleepy', 'bright', 'gentle', 'tiny', 'velvet', 'misty', 'sunny', 'starry', 'fuzzy', 'lucky', 'mellow'];
+  const b = ['comet', 'meadow', 'nebula', 'lantern', 'teacup', 'harbor', 'orchard', 'pebble', 'cloud', 'button', 'marble'];
+  return `${r.pick(a)}-${r.pick(b)}-${r.int(10, 99)}`;
+}
+
+const game = new Game();
+(window as unknown as { game: Game }).game = game;
+game.init();

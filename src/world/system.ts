@@ -1,0 +1,103 @@
+import * as THREE from 'three';
+import { Rng, planetName } from '../core/rng';
+import { Planet } from './planet';
+import { PLANET_TYPES, type PlanetType } from './planetTypes';
+import { PlanetContent } from './planetContent';
+import type { Special } from './creatures';
+import { Station } from './station';
+import { Sky } from './sky';
+import { PlanetFeatures } from './features';
+import { LANDMARK_KINDS, pickLandmarks, type LandmarkKind } from './landmarks';
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+
+/** Planet types for a system, inner to outer: the garden home world second, plus six others (gated worlds tend to sit further out). */
+function pickTypes(rng: Rng): PlanetType['id'][] {
+  const others = rng.shuffle((Object.keys(PLANET_TYPES) as PlanetType['id'][]).filter((t) => t !== 'verdant'));
+  const types: PlanetType['id'][] = others.slice(0, 6);
+  types.sort((a, b) => (PLANET_TYPES[a].requirement ? 1 : 0) - (PLANET_TYPES[b].requirement ? 1 : 0) + rng.range(-0.6, 0.6));
+  types.splice(1, 0, 'verdant');
+  return types;
+}
+
+/** The whole generated solar system. */
+export class SolarSystem {
+  readonly planets: Planet[] = [];
+  readonly contents: PlanetContent[] = [];
+  station!: Station;
+  sky!: Sky;
+  readonly sunLight: THREE.PointLight;
+  readonly ambient: THREE.AmbientLight;
+  readonly rng: Rng;
+
+  constructor(readonly seed: string, readonly scene: THREE.Scene) {
+    this.rng = new Rng('system:' + seed);
+    this.sunLight = new THREE.PointLight('#fff4e0', 3.2, 0, 0);
+    this.ambient = new THREE.AmbientLight('#b8c4ff', 0.55);
+    scene.add(this.sunLight, this.ambient);
+  }
+
+  async build(onProgress: (f: number, label: string) => void) {
+    const rng = this.rng;
+    this.sky = new Sky(this.scene, rng.fork('sky'));
+    const types = pickTypes(rng);
+
+    const ungated = types.filter((t) => t !== 'verdant' && !PLANET_TYPES[t].requirement);
+    const specials = new Map<string, Special>();
+    specials.set('verdant', 'nocturnal');
+    ungated.forEach((t, i) => specials.set(t, (['uv', 'bait', 'nocturnal'] as Special[])[i % 3]));
+    let k = ungated.length;
+    types.forEach((t) => { if (!specials.has(t)) specials.set(t, (['uv', 'bait', 'nocturnal'] as Special[])[(k++ + 1) % 3]); });
+
+    // only ~60% of landmark kinds exist in any one system, so every seed holds surprises
+    const enabled = new Set<LandmarkKind>(rng.shuffle([...LANDMARK_KINDS]).slice(0, Math.ceil(LANDMARK_KINDS.length * 0.6)));
+    enabled.add('haunted'); // the spooky world always gets its haunted house
+    const usedKinds = new Map<LandmarkKind, number>();
+    const usedNames = new Set<string>();
+    for (let i = 0; i < types.length; i++) {
+      const type = PLANET_TYPES[types[i]];
+      const pr = rng.fork('planet' + i);
+      let name = planetName(pr);
+      while (usedNames.has(name)) name = planetName(pr);
+      usedNames.add(name);
+      const radius = 5600 + i * 3800 + pr.range(-400, 400);
+      const period = 2400 * Math.pow(radius / 10000, 1.5);
+      onProgress(i / types.length, `Shaping ${name}…`);
+      await nextFrame();
+      const planet = new Planet(i, name, type, { radius, angle0: pr.range(0, Math.PI * 2), angVel: (Math.PI * 2) / period }, pr);
+      planet.build();
+      this.scene.add(planet.group);
+      this.planets.push(planet);
+      planet.update(0);
+      onProgress((i + 0.5) / types.length, `Populating ${name}…`);
+      await nextFrame();
+      const tier = type.id === 'verdant' ? 1 : type.requirement ? 2 : 1.35;
+      const fr = pr.fork('features');
+      planet.features = new PlanetFeatures(planet, fr, {
+        rings: fr.chance(0.3),
+        moon: fr.chance(0.4),
+        aurora: type.polarCaps && fr.chance(0.6),
+      });
+      const kinds = pickLandmarks(type.id, enabled, pr.fork('lmkinds'), 3, usedKinds);
+      this.contents.push(new PlanetContent(planet, pr.fork('content'), specials.get(type.id)!, tier, kinds));
+    }
+    this.station = new Station(this.planets[1]);
+    this.scene.add(this.station.group);
+    this.update(0, 0);
+    onProgress(1, 'Ready!');
+  }
+
+  get home() { return this.planets[1]; }
+
+  /** Which planet types a seed produces, without building anything (must mirror the start of build()). */
+  static planTypes(seed: string): PlanetType['id'][] {
+    const rng = new Rng('system:' + seed);
+    rng.fork('sky');
+    return pickTypes(rng);
+  }
+
+  update(time: number, dt: number) {
+    for (const p of this.planets) p.update(time);
+    this.station.update(time, dt);
+  }
+}

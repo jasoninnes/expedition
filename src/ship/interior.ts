@@ -1,0 +1,660 @@
+import * as THREE from 'three';
+import { toon, rbox, addOutline, colored, merge, mat } from '../core/gfx';
+import { Rng } from '../core/rng';
+import { SUITS, type ItemId, type SuitId } from '../game/items';
+import { PlayerModel } from '../player/playerModel';
+
+/** Floor-plan collision box; `h` is the height of furniture (walls are full height). */
+export interface Box2 { minX: number; maxX: number; minZ: number; maxZ: number; h?: number }
+
+export interface Interactable {
+  id: string;
+  pos: THREE.Vector3;
+  radius: number;
+  label: () => string;
+  action: () => void;
+}
+
+/** The one soft, pale-yellow colour used for all the trim lighting, and how strongly it shows. */
+const LIGHT = '#fff0c2';
+const LIGHT_OPACITY = 0.55;
+
+/** Interior layout constants (ship-local; floor at y=0, forward = -Z). */
+export const INT = {
+  W: 4, // half-width
+  front: -9,
+  back: 9,
+  ceil: 3.2,
+  seat: new THREE.Vector3(0, 0, -6.9),
+  airlockInside: new THREE.Vector3(2.6, 0, 2.5),
+  start: new THREE.Vector3(0, 0, -3.5),
+};
+
+/** The walkable inside of the ship: rooms, furniture, stations. Lives in its own scene. */
+export class Interior {
+  readonly scene = new THREE.Scene();
+  readonly root = new THREE.Group();
+  readonly walls: Box2[] = [];
+  readonly interactables: Interactable[] = [];
+  private holo: THREE.Mesh;
+  private plants: THREE.Group[] = [];
+  private photoFrames: THREE.Mesh[] = [];
+  private gear = new Map<ItemId, THREE.Object3D>();
+  private screens: THREE.MeshToonMaterial[] = [];
+  readonly windowGlass: THREE.Mesh[] = [];
+  /** Suit locker mannequins, one per suit (shown when owned and not being worn). */
+  private mannequins = new Map<SuitId, PlayerModel>();
+  private blinkers: { m: THREE.Mesh; rate: number; phase: number }[] = [];
+  // main lighting (switched off together), and the trim glow that dims with it
+  private amb!: THREE.AmbientLight;
+  private sun!: THREE.DirectionalLight;
+  private roomLights: THREE.PointLight[] = [];
+  private stripMat!: THREE.MeshToonMaterial;
+  private trimMats: { m: THREE.Material; base: number }[] = [];
+  private toggles: THREE.Object3D[] = [];
+  lightsOn = true;
+
+  constructor() {
+    this.scene.add(this.root);
+    this.root.matrixAutoUpdate = false;
+    this.amb = new THREE.AmbientLight('#ffe8d6', 0.55);
+    this.scene.add(this.amb);
+    this.sun = new THREE.DirectionalLight('#ffffff', 0.5);
+    this.sun.position.set(0.3, 1, 0.2);
+    this.root.add(this.sun, this.sun.target);
+
+    const floor = toon('#d8c8b8');
+    const wallM = toon('#f7f1ea');
+    const trim = toon('#ffb36b');
+    const teal = toon('#5fd0cf');
+    const navy = toon('#3b3f6b');
+    const W = INT.W;
+
+    // floor + ceiling
+    const fl = new THREE.Mesh(rbox(W * 2, 0.2, 18, 0.08), floor);
+    fl.position.set(0, -0.1, 0);
+    this.root.add(fl);
+    const rug = new THREE.Mesh(rbox(2.2, 0.03, 9.6, 0.01), toon('#b9a3d9'));
+    rug.position.set(0, 0.01, 0);
+    this.root.add(rug);
+    const ce = new THREE.Mesh(rbox(W * 2, 0.2, 18, 0.08), wallM);
+    ce.position.set(0, INT.ceil + 0.1, 0);
+    this.root.add(ce);
+    // ceiling light strips
+    this.stripMat = toon('#fff6d8', { emissive: '#fff0c0', emissiveIntensity: 0.8 }).clone();
+    for (const x of [-2.6, 0, 2.6]) {
+      const strip = new THREE.Mesh(rbox(0.3, 0.05, 15, 0.02), this.stripMat);
+      strip.position.set(x, INT.ceil - 0.02, 0);
+      this.root.add(strip);
+    }
+
+    // --- walls (with window and door openings) ---
+    // left outer wall: windows for science (z -4..-1) and stateroom (z 1..4)
+    this.wall('x', -W, -9, 9, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 1.0, b: 4.2, y0: 1.0, y1: 2.5 }], wallM);
+    // right outer wall: galley window, airlock door
+    this.wall('x', W, -9, 9, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 1.6, b: 3.4, y0: 0, y1: 2.6, door: true }], wallM);
+    // front: big windshield above the dash
+    this.wall('z', INT.front, -W, W, [{ a: -3.4, b: 3.4, y0: 0.9, y1: 3.0 }], wallM);
+    this.wall('z', INT.back, -W, W, [], wallM);
+    // corridor walls with doorways
+    this.wall('x', -1.2, -5, 5, [{ a: -3.6, b: -1.4, y0: 0, y1: 2.5 }, { a: 1.4, b: 3.6, y0: 0, y1: 2.5 }], wallM);
+    this.wall('x', 1.2, -5, 5, [{ a: -3.6, b: -1.4, y0: 0, y1: 2.5 }, { a: 1.4, b: 3.6, y0: 0, y1: 2.5 }], wallM);
+    // room dividers
+    this.wall('z', -5, -W, -1.2, [], wallM);
+    this.wall('z', -5, 1.2, W, [], wallM);
+    this.wall('z', 0, -W, -1.2, [], wallM);
+    this.wall('z', 0, 1.2, W, [], wallM);
+    this.wall('z', 5, -W, -1.2, [], wallM);
+    this.wall('z', 5, 1.2, W, [], wallM);
+    // trim around the cockpit opening
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.08, 6, 24, Math.PI), trim);
+    arch.position.set(0, 2.45, -5);
+    this.root.add(arch);
+
+    // glass for windows
+    const glassMat = new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
+    const glass = (w: number, h: number, x: number, y: number, z: number, ry: number) => {
+      const g = new THREE.Mesh(new THREE.PlaneGeometry(w, h), glassMat);
+      g.position.set(x, y, z);
+      g.rotation.y = ry;
+      this.root.add(g);
+      this.windowGlass.push(g);
+    };
+    glass(6.8, 2.1, 0, 1.95, INT.front, 0);
+    glass(3.4, 1.5, -W, 1.75, -2.5, Math.PI / 2);
+    glass(3.2, 1.5, -W, 1.75, 2.6, Math.PI / 2);
+    glass(3.4, 1.5, W, 1.75, -2.5, Math.PI / 2);
+    // window frames
+    for (const [x, z, len] of [[-W, -2.5, 3.4], [-W, 2.6, 3.2], [W, -2.5, 3.4]] as const) {
+      const fr = new THREE.Mesh(rbox(0.3, 0.12, len + 0.2, 0.05), trim);
+      fr.position.set(x * 0.98, 0.98, z);
+      this.root.add(fr);
+      const fr2 = fr.clone();
+      fr2.position.y = 2.52;
+      this.root.add(fr2);
+    }
+
+    // --- cockpit ---
+    const seat = new THREE.Group();
+    const cushion = new THREE.Mesh(rbox(1.0, 0.25, 0.9, 0.1), toon('#ff8fa3'));
+    cushion.position.y = 0.55;
+    const back = new THREE.Mesh(rbox(1.0, 1.1, 0.25, 0.1), toon('#ff8fa3'));
+    back.position.set(0, 1.1, 0.42);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.25, 0.45, 8), navy);
+    stem.position.y = 0.22;
+    seat.add(cushion, back, stem);
+    seat.position.copy(INT.seat);
+    this.root.add(seat);
+    const dash = new THREE.Mesh(rbox(6.4, 0.9, 1.0, 0.25), wallM);
+    dash.position.set(0, 0.45, -8.4);
+    this.root.add(dash);
+    this.solid(-3.2, 3.2, -9, -7.9);
+    for (const [x, c] of [[-1.6, '#6ff0ff'], [0, '#9fffa8'], [1.6, '#ffb3f0']] as const) {
+      const scr = toon(c, { emissive: c, emissiveIntensity: 0.7 });
+      this.screens.push(scr);
+      const s = new THREE.Mesh(rbox(1.2, 0.6, 0.08, 0.04), scr);
+      s.position.set(x, 1.15, -8.15);
+      s.rotation.x = -0.4;
+      this.root.add(s);
+    }
+    for (let i = 0; i < 8; i++) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), toon(['#ff6f91', '#ffd84a', '#5fd0cf'][i % 3], { emissive: ['#ff6f91', '#ffd84a', '#5fd0cf'][i % 3], emissiveIntensity: 0.6 }));
+      b.position.set(-1.4 + i * 0.4, 0.93, -7.95);
+      this.root.add(b);
+    }
+    // little dashboard buddy (a bobble-head!)
+    const buddy = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), toon('#ffd59e'));
+    buddy.position.set(2.6, 1.05, -8.1);
+    this.root.add(buddy);
+
+    // --- science station (left front) ---
+    const desk = new THREE.Mesh(rbox(1.0, 0.9, 3.0, 0.15), wallM);
+    desk.position.set(-3.45, 0.45, -2.5);
+    this.root.add(desk);
+    this.solid(-W, -2.9, -4, -1);
+    const sciScr = toon('#7fe8ff', { emissive: '#4fd6ff', emissiveIntensity: 0.8 });
+    this.screens.push(sciScr);
+    const bigScreen = new THREE.Mesh(rbox(0.08, 0.9, 1.6, 0.04), sciScr);
+    bigScreen.position.set(-3.8, 2.6, -2.5);
+    this.root.add(bigScreen);
+    this.holo = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 2), toon('#8fd3ff', { emissive: '#4fb6ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.8 }));
+    this.holo.position.set(-3.3, 1.5, -2.5);
+    this.root.add(this.holo);
+    const proj = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.1, 16), teal);
+    proj.position.set(-3.3, 0.95, -2.5);
+    this.root.add(proj);
+    const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.25, 0.6, 12), toon('#ff8fa3'));
+    stool.position.set(-2.4, 0.3, -2.5);
+    this.root.add(stool);
+
+    // --- galley (right front) ---
+    const counter = new THREE.Mesh(rbox(0.9, 1.0, 3.6, 0.12), toon('#fff7ee'));
+    counter.position.set(3.5, 0.5, -2.6);
+    this.root.add(counter);
+    this.solid(3.0, W, -4.6, -0.6);
+    const kettle = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), trim);
+    kettle.position.set(3.5, 1.2, -1.4);
+    this.root.add(kettle);
+    for (let i = 0; i < 3; i++) {
+      const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.16, 10), toon(['#ff8fa3', '#9fe8d0', '#ffd59e'][i]));
+      mug.position.set(3.5, 1.08, -3.6 + i * 0.25);
+      this.root.add(mug);
+    }
+    // hydroponics rack along the front divider
+    const rack = new THREE.Mesh(rbox(2.6, 0.3, 0.7, 0.1), toon('#9a6b4f'));
+    rack.position.set(2.6, 0.9, -4.5);
+    this.root.add(rack);
+    const growLight = new THREE.Mesh(rbox(2.6, 0.06, 0.5, 0.03), toon('#ff9ff0', { emissive: '#ff7fe0', emissiveIntensity: 0.9 }));
+    growLight.position.set(2.6, 2.4, -4.5);
+    this.root.add(growLight);
+    this.solid(1.3, W, -5, -4.1);
+    for (let i = 0; i < 4; i++) {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.25, 10), toon('#e8865a'));
+      pot.position.set(1.7 + i * 0.6, 1.17, -4.5);
+      this.root.add(pot);
+      const plant = new THREE.Group();
+      plant.position.set(1.7 + i * 0.6, 1.3, -4.5);
+      const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), toon('#6cc46e'));
+      leaves.position.y = 0.2;
+      plant.add(leaves);
+      for (let k = 0; k < 3; k++) {
+        const berry = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), toon('#ff4f7a'));
+        berry.position.set(Math.cos(k * 2.1) * 0.2, 0.2 + (k % 2) * 0.1, Math.sin(k * 2.1) * 0.2);
+        berry.name = 'berry';
+        plant.add(berry);
+      }
+      plant.visible = false;
+      this.root.add(plant);
+      this.plants.push(plant);
+    }
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 20), toon('#fff7ee'));
+    table.position.set(2.2, 0.8, -2.2);
+    const tleg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.2, 0.8, 8), navy);
+    tleg.position.set(2.2, 0.4, -2.2);
+    this.root.add(table, tleg);
+    this.solid(1.7, 2.7, -2.7, -1.7);
+
+    // --- stateroom (left rear) ---
+    const bed = new THREE.Mesh(rbox(1.6, 0.5, 3.0, 0.2), toon('#ffffff'));
+    bed.position.set(-3.1, 0.35, 2.6);
+    const blanket = new THREE.Mesh(rbox(1.65, 0.12, 2.0, 0.08), toon('#b8c6ff'));
+    blanket.position.set(-3.1, 0.62, 3.0);
+    const pillow = new THREE.Mesh(rbox(1.0, 0.2, 0.55, 0.1), toon('#ffd6e8'));
+    pillow.position.set(-3.1, 0.7, 1.5);
+    this.root.add(bed, blanket, pillow);
+    this.solid(-W, -2.25, 1.0, 4.2);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), toon('#fff1a8', { emissive: '#ffe27a', emissiveIntensity: 1 }));
+    lamp.position.set(-3.7, 1.2, 0.5);
+    this.root.add(lamp);
+    // photo wall on the stateroom's back wall (facing -Z)
+    for (let i = 0; i < 6; i++) {
+      const frame = new THREE.Mesh(rbox(0.75, 0.62, 0.05, 0.02), toon('#ffffff'));
+      const col = i % 3, row = Math.floor(i / 3);
+      frame.position.set(-3.45 + col * 0.95, 1.4 + row * 0.8, 4.88);
+      this.root.add(frame);
+      const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.47), new THREE.MeshBasicMaterial({ color: '#d8d0e8' }));
+      pic.position.set(frame.position.x, frame.position.y + 0.03, 4.85);
+      pic.rotation.y = Math.PI;
+      pic.visible = false;
+      this.root.add(pic);
+      this.photoFrames.push(pic);
+    }
+
+    // --- airlock (right rear) ---
+    const door = new THREE.Mesh(rbox(0.2, 2.6, 1.8, 0.15), toon('#ffb36b'));
+    door.position.set(W - 0.05, 1.3, 2.5);
+    this.root.add(door);
+    const doorWin = new THREE.Mesh(new THREE.CircleGeometry(0.3, 16), toon('#7fe8ff', { emissive: '#4fd6ff', emissiveIntensity: 0.5 }));
+    doorWin.position.set(W - 0.17, 1.8, 2.5);
+    doorWin.rotation.y = -Math.PI / 2;
+    this.root.add(doorWin);
+    this.walls.push({ minX: W - 0.3, maxX: W + 1, minZ: 1.4, maxZ: 3.6 });
+    const stripe1 = new THREE.Mesh(rbox(0.05, 0.1, 1.9, 0.02), toon('#ffd84a', { emissive: '#ffd84a', emissiveIntensity: 0.6 }));
+    stripe1.position.set(W - 0.2, 0.05, 2.5);
+    this.root.add(stripe1);
+    const bench = new THREE.Mesh(rbox(1.4, 0.45, 0.5, 0.1), navy);
+    bench.position.set(2.5, 0.22, 4.6);
+    this.root.add(bench);
+    this.buildLocker(navy, teal);
+
+    // --- cargo hold (rear) ---
+    const crate = (x: number, z: number, s: number, c: string) => {
+      const m = new THREE.Mesh(rbox(s, s, s, 0.08), toon(c));
+      m.position.set(x, s / 2, z);
+      this.root.add(m);
+      this.solid(x - s / 2, x + s / 2, z - s / 2, z + s / 2);
+      return m;
+    };
+    crate(-3.2, 8.2, 1.1, '#d9b38c');
+    crate(-3.2, 7.0, 0.9, '#c9a37c');
+    crate(-2.0, 8.3, 0.8, '#e8c8a0');
+    crate(3.2, 8.2, 1.1, '#d9b38c');
+    const shelf = new THREE.Mesh(rbox(3.0, 0.1, 0.6, 0.03), toon('#9a6b4f'));
+    shelf.position.set(0.4, 1.4, 8.6);
+    const shelf2 = shelf.clone();
+    shelf2.position.y = 2.1;
+    this.root.add(shelf, shelf2);
+    this.solid(-1.1, 1.9, 8.3, 9);
+    // gear displayed on the shelves when owned
+    const gearShelf: [ItemId, THREE.Object3D, number, number][] = [
+      ['zoomLens', this.prop(new THREE.CylinderGeometry(0.12, 0.15, 0.35, 12), '#3b3f6b', Math.PI / 2), -0.7, 1.55],
+      ['uvFilter', this.prop(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 16), '#b06fff', Math.PI / 2, true), -0.1, 1.6],
+      ['film24', this.prop(new THREE.CylinderGeometry(0.1, 0.1, 0.2, 10), '#ffd84a'), 0.5, 1.55],
+      ['film48', this.prop(new THREE.CylinderGeometry(0.13, 0.13, 0.24, 10), '#ff9a3c'), 0.9, 1.57],
+      ['jetpack2', this.prop(new THREE.CapsuleGeometry(0.12, 0.3, 4, 8), '#ff6f91'), 1.4, 1.65],
+      ['engine2', this.prop(new THREE.TorusGeometry(0.16, 0.06, 8, 16), '#5fd0cf'), -0.6, 2.3],
+      ['engine3', this.prop(new THREE.TorusKnotGeometry(0.12, 0.04, 40, 8), '#ff9fe0', 0, true), 1.6, 2.33],
+      ['recall', this.prop(new THREE.ConeGeometry(0.12, 0.35, 10), '#ff6f91', 0, true), 0.2, 2.33],
+      ['hydroKit', this.prop(new THREE.SphereGeometry(0.15, 10, 8), '#6cc46e'), 1.0, 2.3],
+    ];
+    for (const [id, obj, x, y] of gearShelf) {
+      obj.position.set(x, y, 8.6);
+      obj.visible = false;
+      this.root.add(obj);
+      this.gear.set(id, obj);
+    }
+
+    this.decorate();
+
+    // warm room lights
+    for (const [x, z, c] of [[0, -7, '#fff2dd'], [-2.6, -2.5, '#dff6ff'], [2.6, -2.5, '#ffe6d0'], [-2.6, 2.5, '#ffe0f0'], [2.6, 2.5, '#fff2dd'], [0, 7, '#fff2dd']] as const) {
+      const l = new THREE.PointLight(c, 3.5, 7, 1.5);
+      l.position.set(x, 2.8, z);
+      this.root.add(l);
+      this.roomLights.push(l);
+    }
+
+    // running lights: dim amber safety lights in the cockpit and the airlock, always on
+    const fixture = new THREE.MeshBasicMaterial({ color: '#ffb07a' });
+    for (const [x, z] of [[0, -6.6], [3.0, 2.6]] as const) {
+      const l = new THREE.PointLight('#ffb07a', 1.1, 6, 1.6);
+      l.position.set(x, 2.7, z);
+      const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.05, 14), fixture);
+      puck.position.set(x, INT.ceil - 0.03, z);
+      this.root.add(l, puck);
+    }
+
+    // light switches: one in the cockpit (on the divider by the doorway), one beside the airlock door
+    this.lightSwitch(-1.7, 1.3, -5.12, Math.PI);
+    this.lightSwitch(W - 0.11, 1.3, 4.1, -Math.PI / 2);
+  }
+
+  /** A wall plate with a little toggle; facing +Z before rotation. */
+  private lightSwitch(x: number, y: number, z: number, ry: number) {
+    const g = new THREE.Group();
+    const plate = new THREE.Mesh(rbox(0.2, 0.3, 0.04, 0.015), toon('#fffaf2'));
+    addOutline(plate, 0.01);
+    const toggle = new THREE.Mesh(rbox(0.06, 0.12, 0.06, 0.02), toon('#ff8fa3'));
+    toggle.position.z = 0.04;
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.018, 10), new THREE.MeshBasicMaterial({ color: '#ffb07a' }));
+    dot.position.set(0, 0.11, 0.025);
+    g.add(plate, toggle, dot);
+    g.position.set(x, y, z);
+    g.rotation.y = ry;
+    this.root.add(g);
+    this.toggles.push(toggle);
+  }
+
+  /** Main lights on or off. Off leaves only the amber running lights, the screens and a faint trim glow. */
+  setLights(on: boolean) {
+    this.lightsOn = on;
+    this.amb.intensity = on ? 0.55 : 0.08;
+    this.sun.intensity = on ? 0.5 : 0.03;
+    for (const l of this.roomLights) l.intensity = on ? 3.5 : 0;
+    this.stripMat.emissiveIntensity = on ? 0.8 : 0;
+    for (const t of this.trimMats) t.m.opacity = on ? t.base : t.base * 0.25;
+    for (const t of this.toggles) t.rotation.x = on ? -0.45 : 0.45;
+  }
+
+  /** Suit locker against the galley wall in the airlock room: one mannequin per suit. */
+  private buildLocker(navy: THREE.Material, teal: THREE.Material) {
+    const frame = toon('#e9e2f2');
+    const back = new THREE.Mesh(rbox(2.7, 2.7, 0.1, 0.04), toon('#cfc6e0'));
+    back.position.set(2.6, 1.4, 0.16);
+    const top = new THREE.Mesh(rbox(2.8, 0.14, 0.8, 0.05), frame);
+    top.position.set(2.6, 2.8, 0.5);
+    const base = new THREE.Mesh(rbox(2.8, 0.16, 0.8, 0.05), navy);
+    base.position.set(2.6, 0.08, 0.5);
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.6, 8), teal);
+    rail.rotation.z = Math.PI / 2;
+    rail.position.set(2.6, 2.55, 0.45);
+    this.root.add(back, top, base, rail);
+    for (const x of [1.25, 3.95]) {
+      const side = new THREE.Mesh(rbox(0.1, 2.8, 0.8, 0.04), frame);
+      side.position.set(x, 1.4, 0.5);
+      addOutline(side, 0.02);
+      this.root.add(side);
+    }
+    const strip = new THREE.Mesh(rbox(2.6, 0.04, 0.04, 0.01), this.trim(new THREE.MeshBasicMaterial({ color: LIGHT, transparent: true, opacity: LIGHT_OPACITY })));
+    strip.position.set(2.6, 2.72, 0.9);
+    this.root.add(strip);
+    this.solid(1.2, INT.W, 0, 0.9, 2.9);
+    (['default', ...SUITS] as SuitId[]).forEach((id, i) => {
+      const m = new PlayerModel();
+      m.setSuit(id);
+      m.update(0.016, { speed: 0, grounded: true, crouched: false, jetting: false, swimming: false });
+      m.root.scale.setScalar(0.56);
+      m.root.position.set(1.62 + i * 0.49, 0.18, 0.5);
+      m.root.rotation.y = Math.PI;
+      // hanger hook above each slot
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 12, Math.PI), navy);
+      hook.position.set(m.root.position.x, 2.47, 0.45);
+      this.root.add(m.root, hook);
+      this.mannequins.set(id, m);
+    });
+  }
+
+  /** Show the suits you own on the locker's hangers (the one you're wearing is missing, of course). */
+  setLocker(owned: Set<ItemId>, worn: SuitId) {
+    for (const [id, m] of this.mannequins) m.root.visible = id !== worn && (id === 'default' || owned.has(id));
+  }
+
+  /** Sci-fi detailing: panel seams, ceiling ribs, pipes, vents, greebles and soft glowing trim. */
+  private decorate() {
+    const solid: THREE.BufferGeometry[] = [];
+    const glow: THREE.BufferGeometry[] = [];
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const cylX = new THREE.CylinderGeometry(1, 1, 1, 10).rotateX(Math.PI / 2); // along Z
+    const P = (c: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, geo: THREE.BufferGeometry = box) => solid.push(colored(geo, c, mat(x, y, z, sx, sy, sz)));
+    const G = (c: string, x: number, y: number, z: number, sx: number, sy: number, sz: number) => glow.push(colored(box, c, mat(x, y, z, sx, sy, sz)));
+    const W = INT.W;
+
+    // floor panel seams
+    for (let z = -7.5; z <= 7.5; z += 1.5) P('#b3a394', 0, 0.004, z, W * 2, 0.012, 0.035);
+    for (const x of [-2.6, 2.6]) P('#b3a394', x, 0.004, 0, 0.035, 0.012, 18);
+
+    // corridor walls: baseboards, glowing waist line and peach trim, on both faces
+    const segs = [[-5, -3.6], [-1.4, 1.4], [3.6, 5]];
+    for (const sx of [-1, 1]) {
+      for (const [a, b] of segs) {
+        const len = b - a, mid = (a + b) / 2;
+        for (const face of [-1, 1]) {
+          const x = sx * 1.2 + face * 0.11;
+          P('#3b3f6b', x, 0.12, mid, 0.03, 0.22, len);
+          G(LIGHT, x, 1.0, mid, 0.02, 0.035, len);
+          P('#ffb36b', x, 2.55, mid, 0.03, 0.08, len);
+        }
+      }
+      // thin glowing lines tracing the doorway edges on both faces
+      for (const [a, b] of [[-3.6, -1.4], [1.4, 3.6]]) {
+        const c = LIGHT;
+        for (const face of [-1, 1]) {
+          const x = sx * 1.2 + face * 0.105;
+          G(c, x, 1.25, a + 0.02, 0.025, 2.5, 0.025);
+          G(c, x, 1.25, b - 0.02, 0.025, 2.5, 0.025);
+          G(c, x, 2.49, (a + b) / 2, 0.025, 0.025, b - a);
+        }
+      }
+      // floor vents
+      const vx = sx * 1.085;
+      P('#3b3f6b', vx, 0.42, 0, 0.03, 0.42, 0.9);
+      for (let k = 0; k < 5; k++) P('#9aa3c7', vx - sx * 0.01, 0.27 + k * 0.075, 0, 0.03, 0.035, 0.8);
+      // little status panels by the corridor ends
+      for (const z of [-4.3, 4.3]) P('#3b3f6b', vx, 1.5, z, 0.03, 0.55, 0.36);
+    }
+
+    // ceiling ribs with lights at the ends
+    for (const z of [-7, -2.5, 2.5, 7]) {
+      P('#e6ddd2', 0, INT.ceil - 0.07, z, W * 2, 0.14, 0.28);
+      for (const x of [-W + 0.15, W - 0.15]) G(LIGHT, x, INT.ceil - 0.15, z, 0.06, 0.04, 0.2);
+    }
+    // pipes along the ceiling corners, with clamps
+    for (const sx of [-1, 1]) {
+      P('#9aa3c7', sx * 3.72, 2.97, 0, 0.07, 0.07, 17.8, cylX);
+      P('#ffb36b', sx * 3.52, 3.06, 0, 0.045, 0.045, 17.8, cylX);
+      for (let z = -8; z <= 8; z += 1.8) P('#3b3f6b', sx * 3.68, 3.02, z, 0.13, 0.17, 0.08);
+    }
+    // overhead switch panel in the cockpit
+    P('#3b3f6b', 0, INT.ceil - 0.05, -7.5, 2.4, 0.08, 1.0);
+    const rng = new Rng('interior');
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
+      G(LIGHT, -0.95 + i * 0.38, INT.ceil - 0.1, -7.8 + j * 0.3, 0.12, 0.02, 0.08);
+    }
+
+    // greebles on the cargo hold's back wall
+    for (const [x0, x1, y0, y1] of [[-3.8, -1.4, 1.5, 2.9], [2.0, 3.8, 1.4, 2.9]]) {
+      for (let i = 0; i < 14; i++) {
+        const w = rng.range(0.15, 0.6), h = rng.range(0.1, 0.45), d = rng.range(0.04, 0.16);
+        P(rng.pick(['#c9c0d8', '#3b3f6b', '#9aa3c7', '#ffb36b', '#e6ddd2']), rng.range(x0 + w / 2, x1 - w / 2), rng.range(y0 + h / 2, y1 - h / 2), 8.9 - d / 2, w, h, d);
+      }
+      for (let i = 0; i < 4; i++) G(LIGHT, rng.range(x0, x1), rng.range(y0, y1), 8.82, 0.08, 0.05, 0.02);
+    }
+
+    // airlock: glowing door rim and hazard stripes on the floor
+    G(LIGHT, W - 0.14, 1.3, 1.58, 0.04, 2.6, 0.04);
+    G(LIGHT, W - 0.14, 1.3, 3.42, 0.04, 2.6, 0.04);
+    G(LIGHT, W - 0.14, 2.62, 2.5, 0.04, 0.04, 1.88);
+    for (let k = 0; k < 9; k++) P(k % 2 ? '#2a2140' : '#ffd84a', 3.55, 0.006, 1.7 + k * 0.2, 0.6, 0.012, 0.2);
+
+    const sm = new THREE.Mesh(merge(solid), toon('#ffffff', { vertexColors: true }));
+    // glow is kept soft: semi-transparent, so it blends with the walls rather than blazing
+    const gm = new THREE.Mesh(merge(glow), this.trim(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: LIGHT_OPACITY })));
+    this.root.add(sm, gm);
+
+    // blinking status lights
+    const led = new THREE.SphereGeometry(0.03, 8, 6);
+    const ledMat = this.trim(new THREE.MeshBasicMaterial({ color: LIGHT, transparent: true, opacity: 0.75 }));
+    for (const sx of [-1, 1]) for (const z of [-4.3, 4.3]) for (let k = 0; k < 3; k++) {
+      const m = new THREE.Mesh(led, ledMat);
+      m.position.set(sx * 1.065, 1.62 - k * 0.12, z + (k - 1) * 0.06);
+      this.root.add(m);
+      this.blinkers.push({ m, rate: rng.range(0.6, 2.4), phase: rng.range(0, 6) });
+    }
+
+    // static floor light lines along the corridor and into the cockpit
+    const lineMat = this.trim(new THREE.MeshBasicMaterial({ color: LIGHT, transparent: true, opacity: 0.4 }));
+    const floorLine = (x: number, z0: number, z1: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.05, Math.abs(z1 - z0)).rotateX(-Math.PI / 2), lineMat);
+      m.position.set(x, 0.045, (z0 + z1) / 2);
+      this.root.add(m);
+    };
+    for (const x of [-1.04, 1.04]) floorLine(x, 4.9, -4.9);
+    for (const x of [-1.7, 1.7]) floorLine(x, -5.1, -7.7);
+  }
+
+  /** Register a trim-glow material so it dims when the lights go off. */
+  private trim<T extends THREE.Material>(m: T): T {
+    this.trimMats.push({ m, base: m.opacity });
+    return m;
+  }
+
+  private prop(geo: THREE.BufferGeometry, color: string, rx = 0, glow = false): THREE.Mesh {
+    const m = new THREE.Mesh(geo, toon(color, glow ? { emissive: color, emissiveIntensity: 0.5 } : {}));
+    m.rotation.x = rx;
+    addOutline(m, 0.02);
+    return m;
+  }
+
+  private solid(minX: number, maxX: number, minZ: number, maxZ: number, h = 1.2) {
+    this.walls.push({ minX, maxX, minZ, maxZ, h });
+  }
+
+  /** Build a wall along an axis, leaving rectangular openings. Openings that reach the floor are walkable. */
+  private wall(axis: 'x' | 'z', fixed: number, from: number, to: number, openings: { a: number; b: number; y0: number; y1: number; door?: boolean }[], mat: THREE.Material) {
+    const T = 0.2;
+    const H = INT.ceil;
+    const add = (a: number, b: number, y0: number, y1: number) => {
+      if (b - a < 0.01 || y1 - y0 < 0.01) return;
+      const len = b - a;
+      const geo = axis === 'x' ? rbox(T, y1 - y0, len, 0.05) : rbox(len, y1 - y0, T, 0.05);
+      const m = new THREE.Mesh(geo, mat);
+      const mid = (a + b) / 2;
+      if (axis === 'x') m.position.set(fixed, (y0 + y1) / 2, mid);
+      else m.position.set(mid, (y0 + y1) / 2, fixed);
+      this.root.add(m);
+    };
+    const collide = (a: number, b: number) => {
+      if (axis === 'x') this.walls.push({ minX: fixed - T, maxX: fixed + T, minZ: a, maxZ: b });
+      else this.walls.push({ minX: a, maxX: b, minZ: fixed - T, maxZ: fixed + T });
+    };
+    let cur = from;
+    const sorted = [...openings].sort((p, q) => p.a - q.a);
+    for (const o of sorted) {
+      add(cur, o.a, 0, H);
+      collide(cur, o.a);
+      if (!o.door) {
+        add(o.a, o.b, 0, o.y0);
+        add(o.a, o.b, o.y1, H);
+      } else add(o.a, o.b, o.y1, H);
+      if (o.y0 > 0.1) collide(o.a, o.b);
+      cur = o.b;
+    }
+    add(cur, to, 0, H);
+    collide(cur, to);
+  }
+
+  register(i: Interactable) {
+    this.interactables.push(i);
+  }
+
+  setGear(owned: Set<ItemId>) {
+    for (const [id, obj] of this.gear) obj.visible = owned.has(id);
+    if (owned.has('film48')) this.gear.get('film24')!.visible = true;
+  }
+
+  /** stages: 0 = empty, 0..1 growing, 1 = ripe (berries showing). */
+  setHydro(enabled: boolean, stages: number[]) {
+    this.plants.forEach((p, i) => {
+      p.visible = enabled;
+      const s = stages[i] ?? 0;
+      p.scale.setScalar(0.3 + Math.min(1, s) * 0.7);
+      p.children.forEach((c) => { if (c.name === 'berry') c.visible = s >= 1; });
+    });
+  }
+
+  setPhotos(urls: string[]) {
+    this.photoFrames.forEach((f, i) => {
+      const url = urls[i];
+      const mat = f.material as THREE.MeshBasicMaterial;
+      if (!url) { f.visible = false; return; }
+      if (mat.userData.url === url) { f.visible = true; return; }
+      new THREE.TextureLoader().load(url, (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        mat.map = tex;
+        mat.color.set('#ffffff');
+        mat.needsUpdate = true;
+        mat.userData.url = url;
+        f.visible = true;
+      });
+    });
+  }
+
+  update(t: number, shipMatrix: THREE.Matrix4) {
+    this.root.matrix.copy(shipMatrix);
+    this.root.matrixWorldNeedsUpdate = true;
+    this.root.updateMatrixWorld(true);
+    this.holo.rotation.y = t * 0.6;
+    this.holo.position.y = 1.5 + Math.sin(t * 1.5) * 0.05;
+    this.screens.forEach((s, i) => (s.emissiveIntensity = 0.6 + Math.sin(t * 2 + i) * 0.15));
+    for (const b of this.blinkers) b.m.visible = Math.sin(t * b.rate * 3 + b.phase) > -0.2;
+  }
+
+  /** How far a ray (ship-local) can travel before getting within `pad` of a wall, the floor or the ceiling. For the third-person camera. */
+  rayClear(o: THREE.Vector3, d: THREE.Vector3, max: number, pad = 0.25): number {
+    let t = max;
+    if (d.y > 1e-4) t = Math.min(t, (INT.ceil - pad - o.y) / d.y);
+    if (d.y < -1e-4) t = Math.min(t, (0.3 - o.y) / d.y);
+    const exit = (p: number, v: number, lo: number, hi: number) => (v > 1e-6 ? (hi - p) / v : v < -1e-6 ? (lo - p) / v : Infinity);
+    t = Math.min(t, exit(o.x, d.x, -INT.W + pad, INT.W - pad), exit(o.z, d.z, INT.front + pad, INT.back - pad));
+    for (const b of this.walls) {
+      let t0 = -Infinity, t1 = Infinity;
+      for (const [p, v, lo, hi] of [[o.x, d.x, b.minX - pad, b.maxX + pad], [o.z, d.z, b.minZ - pad, b.maxZ + pad]] as const) {
+        if (Math.abs(v) < 1e-6) { if (p < lo || p > hi) { t0 = Infinity; break; } continue; }
+        const a = (lo - p) / v, c = (hi - p) / v;
+        t0 = Math.max(t0, Math.min(a, c));
+        t1 = Math.min(t1, Math.max(a, c));
+      }
+      if (t0 > t1 || t0 < 0 || t0 >= t) continue;
+      // furniture only blocks if the ray is still low enough when it gets there
+      if (b.h !== undefined && o.y + d.y * t0 > b.h + pad) continue;
+      t = t0;
+    }
+    return Math.max(0, t);
+  }
+
+  /** Push a circle (player) out of walls/furniture. */
+  collide(p: THREE.Vector3, r: number) {
+    for (let iter = 0; iter < 2; iter++) {
+      for (const b of this.walls) {
+        const cx = Math.max(b.minX, Math.min(p.x, b.maxX));
+        const cz = Math.max(b.minZ, Math.min(p.z, b.maxZ));
+        const dx = p.x - cx, dz = p.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < r * r) {
+          if (d2 > 1e-8) {
+            const d = Math.sqrt(d2);
+            p.x += (dx / d) * (r - d);
+            p.z += (dz / d) * (r - d);
+          } else {
+            // inside the box: push out along the shallowest axis
+            const pushes = [b.maxX - p.x + r, p.x - b.minX + r, b.maxZ - p.z + r, p.z - b.minZ + r];
+            const m = Math.min(...pushes);
+            if (m === pushes[0]) p.x = b.maxX + r; else if (m === pushes[1]) p.x = b.minX - r; else if (m === pushes[2]) p.z = b.maxZ + r; else p.z = b.minZ - r;
+          }
+        }
+      }
+    }
+    p.x = Math.max(-INT.W + r, Math.min(INT.W - r, p.x));
+    p.z = Math.max(INT.front + r, Math.min(INT.back - r, p.z));
+  }
+}

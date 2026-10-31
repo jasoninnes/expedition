@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Expedition</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="uv-tint" class="hidden"></div>
+    <div id="speedlines"></div>
+
+    <div id="hud" class="hidden">
+      <div id="stats">
+        <div class="pill"><span class="ico">✦</span><span id="credits">0</span></div>
+        <div class="pill"><span class="ico">📷</span><span id="film">0/12</span></div>
+        <div class="pill" id="bait-pill"><span class="ico">🍓</span><span id="bait">0</span></div>
+      </div>
+      <div id="location">
+        <div id="loc-name">—</div>
+        <div id="loc-sub"></div>
+      </div>
+      <div id="crosshair"></div>
+      <div id="prompt" class="hidden"></div>
+      <div id="toasts"></div>
+      <div id="pilot-info" class="hidden">
+        <div><span class="lbl">SPEED</span> <span id="speed">0</span> m/s</div>
+        <div id="alt-row"><span class="lbl">ALT</span> <span id="alt">0</span> m</div>
+        <div id="ap-row" class="hidden"><span class="lbl">AUTOPILOT</span> <span id="ap-target"></span></div>
+      </div>
+      <div id="target-marker" class="hidden"><div class="diamond"></div><div class="tlabel"></div></div>
+      <div id="ship-marker" class="hidden"><div class="ship-ico">🚀</div><div class="tlabel"></div></div>
+      <div id="fuel" class="hidden"><div id="fuel-bar"></div></div>
+      <canvas id="detector" class="hidden" width="300" height="170"></canvas>
+      <div id="controls-hint"></div>
+    </div>
+
+    <div id="viewfinder" class="hidden">
+      <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+      <div class="vf-center"></div>
+      <div id="vf-info"><div id="vf-name"></div><div id="vf-stars"></div><div id="vf-tags"></div></div>
+      <div id="vf-zoom">1.0×</div>
+      <div id="vf-filter"></div>
+      <div id="vf-film"></div>
+    </div>
+    <div id="flash"></div>
+    <div id="polaroid" class="hidden">
+      <img id="pol-img" alt="" />
+      <div id="pol-name"></div>
+      <div id="pol-stars"></div>
+      <div id="pol-tags"></div>
+      <div id="pol-value"></div>
+    </div>
+    <div id="fade"></div>
+
+    <div id="panel" class="hidden">
+      <div id="panel-box">
+        <div id="panel-head">
+          <div id="panel-title"></div>
+          <div id="panel-tabs"></div>
+          <button id="panel-close" title="Close (Esc)">✕</button>
+        </div>
+        <div id="panel-body"></div>
+      </div>
+    </div>
+
+    <div id="dialog" class="hidden"><div id="dialog-box"></div></div>
+
+    <div id="title">
+      <div id="title-inner">
+        <div id="logo">Expedition</div>
+        <div id="tagline">a cozy space photography adventure</div>
+        <div id="load-bar"><div id="load-fill"></div></div>
+        <div id="load-label">Warming up the stars…</div>
+        <div id="title-buttons" class="hidden">
+          <button id="btn-play" class="big">Begin</button>
+          <button id="btn-new" class="ghost">New expedition</button>
+        </div>
+        <div id="seed-label"></div>
+        <div id="music-hint">🔊 click anywhere for music</div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
