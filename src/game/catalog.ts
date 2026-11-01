@@ -1,6 +1,6 @@
 import type { SolarSystem } from '../world/system';
 import type { Planet } from '../world/planet';
-import { sceneryCatalog } from './photo';
+import { sceneryCatalog, spaceCatalog } from './photo';
 import { BALANCE } from './balance';
 
 export interface CatalogItem { id: string; name: string; kind: string; hint: string }
@@ -11,6 +11,9 @@ export interface CatalogSection {
   title: string;
   planet: Planet | null;
   entries: CatalogItem[];
+  /** For sections that aren't a planet: an icon and a one-line description. */
+  icon?: string;
+  blurb?: string;
 }
 
 export function catalogSections(sys: SolarSystem): CatalogSection[] {
@@ -21,7 +24,8 @@ export function catalogSections(sys: SolarSystem): CatalogSection[] {
     planet: c.planet,
     entries: [...c.catalogEntries(), ...scenery.get(c.planet.index)!.map((e) => ({ ...e, kind: 'scenery' }))],
   }));
-  out.push({ key: 'views', title: 'Views & portraits', planet: null, entries: scenery.get('global')!.map((e) => ({ ...e, kind: 'scenery' })) });
+  out.push({ key: 'views', title: 'Views & portraits', planet: null, icon: '🌅', blurb: 'Planets in the sky, your ship', entries: scenery.get('global')!.map((e) => ({ ...e, kind: 'scenery' })) });
+  out.push({ key: 'space', title: 'Space sights', planet: null, icon: '🌌', blurb: 'Worlds, moons, the sun and the station, from space', entries: spaceCatalog(sys.planets).map((e) => ({ ...e, kind: 'space' })) });
   return out;
 }
 

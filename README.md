@@ -34,6 +34,7 @@ Each system has seven planets: the garden home world plus six of the other eight
 - `src/world/`: planet terrain (cube-sphere + noise, biomes, LOD), flora, creatures, landmarks, station, sky, system generation
 - `src/ship/`: ship model, flight/landing/docking/autopilot, walkable interior
 - `src/world/creatureRig.ts`: creature bodies built from body plans (blob, quad, long neck, stacked, tall, segmented, shell, tentacles) and the shared animator with idle acts
+- `src/world/events.ts`: rare events on planets (reported on the star chart, or surprises while exploring) and the event manager; `src/world/spaceEvents.ts`: rare events out in space (surprises turn up ahead of the ship while travelling)
 - `src/ship/pet.ts`: the ship pet: wanders between rooms on a waypoint graph, follows you, naps, gets petted and fed
 - `src/player/walker.ts`: interior and spherical-gravity surface walking + jetpack
 - `src/core/bindings.ts`: remappable key bindings and control options (saved per browser)
@@ -43,7 +44,7 @@ Each system has seven planets: the garden home world plus six of the other eight
 
 Dev helpers (browser console):
 - `game.debugGiveAll()` (or **F9** in dev builds): every tool, +5000 credits, +20 berries
-- `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus, moonbow, butterflies, glowingTide)
+- `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus, moonbow, butterflies, glowingTide). Space events start 1.5 km ahead of the ship: spaceComet, asteroids, supernova, whalePod, worldTurtle, nebula, solarFlare, starJellies, ghostShip, roguePlanet, wormhole, mantas, crystals, lanterns, probe, dandelions
 - `game.balance`: economy knobs (also in `src/game/balance.ts`), e.g. `game.balance.photoReward = 0.3`
 - `game.debugLand(i)`: drop the ship onto planet `i`; `game.debugLand(i, true)` picks a night-side spot
 

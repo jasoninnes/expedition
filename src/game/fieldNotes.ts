@@ -278,10 +278,43 @@ function sceneryNotes(sys: SolarSystem, id: string, found: boolean, pr: Progress
     : { icon: '❔', kind, lead: n[2], facts: [], tipsTitle: '🔎 How to get it', tips: [...n[3], ...suitTip(p, pr)] };
 }
 
+function spaceNotes(sys: SolarSystem, id: string, found: boolean): FieldNotes | null {
+  const window = 'Leave the pilot seat (the autopilot can fly), go to a window and hold right-click.';
+  const pm = id.match(/^SP-(orbit|moon|rings)-(\d+)$/);
+  const kind = 'Space sight';
+  if (pm) {
+    const p = sys.planets[+pm[2]];
+    const moon = p.features?.moonName.replace(' (moon)', '') ?? 'its moon';
+    const n: Record<string, [string, string, string, string[]]> = {
+      orbit: ['🪐', `${p.name}, a whole world, round and bright against the dark.`, `See ${p.name} from space, big and round in the frame.`, [`Fly out from ${p.name} (or arrive on autopilot) and photograph it through a window while it fills a good part of the view.`]],
+      moon: ['🌙', `${p.name} and little ${moon}, keeping each other company.`, `${p.name} and its moon, together in one shot.`, [`Hang back from ${p.name} until ${moon} drifts into the same view.`]],
+      rings: ['💫', `The rings of ${p.name}, a great glittering disc seen from above.`, `${p.name}'s rings from space.`, ['Edge-on, the rings almost vanish: look at them from above or below.']],
+    };
+    const [icon, lore, riddle, tips] = n[pm[1]];
+    return found
+      ? { icon, kind: `${kind} · ${p.name}`, lead: lore, facts: [], tipsTitle: '', tips: [] }
+      : { icon: '❔', kind: `${kind} · ${p.name}`, lead: riddle, facts: [], tipsTitle: '🔎 How to get it', tips: [...tips, window] };
+  }
+  const n: Record<string, [string, string, string, string[]]> = {
+    'SP-station': ['🛰️', 'Home Station: lights on, kettle on, always glad to see you.', 'The station, from outside.', ['Undock and look back at it through a window, while it fills a good part of the view.']],
+    'SP-sun': ['☀️', 'The sun, close enough to feel warm through the glass.', 'Fly close to the sun and photograph it.', ['Head towards the middle of the star chart. The ship will stop you before it gets too hot.']],
+    'SP-sunrise': ['🌄', 'Sunrise, seen from space: a sliver of light over the curve of a world.', 'The sun peeking over the edge of a world, from space.', ['Put a planet between you and the sun, then shift until the sun just peeks over its edge.']],
+    'SP-pair': ['🪐', 'Two worlds, side by side in the dark.', 'Two planets in one shot.', ['Find a spot where a neighbouring world hangs near the planet you\'re visiting.']],
+    'SP-family': ['👪', 'The whole family: four or more worlds in one frame.', 'Four or more planets in one shot.', ['Fly far out, past the outermost orbit, and look back towards the sun with a wide view.']],
+  };
+  const e = n[id];
+  if (!e) return null;
+  return found
+    ? { icon: e[0], kind, lead: e[1], facts: [], tipsTitle: '', tips: [] }
+    : { icon: '❔', kind, lead: e[2], facts: [], tipsTitle: '🔎 How to get it', tips: [...e[3], window] };
+}
+
 function eventNotes(sys: SolarSystem, kind: EventKind, found: boolean): FieldNotes {
   const e = EVENTS[kind];
-  const where = sys.planets.filter((p) => e.types.includes(p.type.id)).map((p) => p.name);
-  const facts: [string, string][] = [['Where', where.join(', ')], ['When', e.night ? 'At night' : e.scope === 'sky' ? 'Any time (look up!)' : 'Any time']];
+  const where = e.scope === 'space'
+    ? (e.where === 'sun' ? 'Out in space, by the sun' : e.where === 'far' ? 'A faraway star system (look from space)' : 'Out in space, between the worlds')
+    : sys.planets.filter((p) => e.types.includes(p.type.id)).map((p) => p.name).join(', ');
+  const facts: [string, string][] = [['Where', where], ['When', e.night ? 'At night' : e.scope === 'sky' ? 'Any time (look up!)' : 'Any time']];
   return found
     ? { icon: e.icon, kind: 'Rare event', lead: e.lore, facts, tipsTitle: '📷 Photo tips', tips: [e.hint, 'Events come and go, so when you hear a report, go!'] }
     : {
@@ -297,15 +330,16 @@ export function pinClue(sys: SolarSystem, id: string, pr: Progress): { icon: str
   const strip = (t: string) => t.replace(/<[^>]+>/g, '');
   const where = n.facts.find(([k]) => k === 'Where' || k === 'When');
   const kind = n.kind.split(' · ');
-  const clue = id.includes('-S-') || id.startsWith('S-') || id.startsWith('E-')
+  const clue = id.includes('-S-') || id.startsWith('S-') || id.startsWith('E-') || id.startsWith('SP-')
     ? strip(n.tips[0] ?? n.lead)
     : [strip(n.lead).replace(/^Somewhere out there lives (an?) /, 'A ').replace(/\. Nobody has photographed it yet!$/, '.'), where ? strip(where[1]) : ''].filter(Boolean).join(' ');
-  return { icon: kind[0] === 'Creature' ? '🐾' : kind[0] === 'Rare plant' ? '🌸' : kind[0] === 'Landmark' ? '⛰️' : kind[0] === 'Rare event' ? '📡' : '🌅', title: n.kind, clue };
+  return { icon: kind[0] === 'Creature' ? '🐾' : kind[0] === 'Rare plant' ? '🌸' : kind[0] === 'Landmark' ? '⛰️' : kind[0] === 'Rare event' ? '📡' : kind[0] === 'Space sight' ? '🌌' : '🌅', title: n.kind, clue };
 }
 
 /** Field notes for a catalog entry: rich details once it's discovered, a fuller hint while it isn't. */
 export function fieldNotes(sys: SolarSystem, id: string, pr: Progress, found = !!pr.catalog[id]): FieldNotes | null {
   if (id.startsWith('E-')) return eventNotes(sys, id.slice(2) as EventKind, found);
+  if (id.startsWith('SP-')) return spaceNotes(sys, id, found);
   if (id.startsWith('S-') || id.includes('-S-')) return sceneryNotes(sys, id, found, pr);
   const [pi, rest] = [+id.split('-')[0], id.split('-').slice(1).join('-')];
   const c = sys.contents[pi];

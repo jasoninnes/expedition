@@ -213,10 +213,10 @@ function catalogHome(g: Game, body: HTMLElement, sections: CatalogSection[]) {
     const thumbs = s.entries.map((e) => entryStatus(g, e.id)).filter(Boolean).slice(-4).map((st) => `<img src="${st!.photo.thumb}"/>`).join('');
     const done = c.found === c.total;
     const tile = el(`<div class="cat-tile${s.key === here ? ' here' : ''}${done ? ' done' : ''}">
-      ${globe(p, 64, '🌅')}
+      ${globe(p, 64, s.icon)}
       <div class="cat-info">
         <div class="cat-name">${esc(s.title)}${done ? ' 🏆' : ''}</div>
-        <div class="meta">${p ? p.type.label : 'Planets in the sky, your ship'}${req && !g.progress.has(req.id) ? ` · 🔒 ${req.name}` : ''}</div>
+        <div class="meta">${p ? p.type.label : s.blurb}${req && !g.progress.has(req.id) ? ` · 🔒 ${req.name}` : ''}</div>
         <div class="progress small"><div class="roll" style="width:${((c.found + c.roll) / c.total) * 100}%"></div><div style="width:${(c.found / c.total) * 100}%"></div></div>
         <div class="meta">${c.found}/${c.total} found${c.roll ? ` · +${c.roll} 📷` : ''}</div>
         <div class="cat-thumbs">${thumbs}</div>
@@ -243,7 +243,7 @@ function catalogNav(g: Game, body: HTMLElement, sections: CatalogSection[], acti
   const here = g.catalogHere();
   const list: { key: string; label: string; planet: Planet | null; icon: string; count: string }[] = sections.map((s) => {
     const c = countFound(g, s);
-    return { key: s.key, label: s.title, planet: s.planet, icon: '🌅', count: `${c.found + c.roll}/${c.total}` };
+    return { key: s.key, label: s.title, planet: s.planet, icon: s.icon ?? '🌅', count: `${c.found + c.roll}/${c.total}` };
   });
   if (sightingIds(g).length) list.push({ key: 'sightings', label: 'Rare sightings', planet: null, icon: '✨', count: String(sightingIds(g).length) });
   for (const it of list) {
@@ -267,8 +267,8 @@ function sectionPage(g: Game, body: HTMLElement, sections: CatalogSection[], s: 
   const c = countFound(g, s);
   const req = p?.type.requirement ? itemById(p.type.requirement) : null;
   const reqTxt = req ? ` · needs ${req.icon} ${req.name}${g.progress.has(req.id) ? ' ✔' : ''}` : '';
-  main.appendChild(el(`<div class="cat-head">${globe(p, 56, '🌅')}<div><div class="cat-title">${esc(s.title)}${c.found === c.total ? ' 🏆' : ''}</div>
-    <div class="meta">${p ? p.type.label : 'Planets seen from other worlds, and your ship'}${reqTxt} · ${c.found}/${c.total} found${c.roll ? ` · +${c.roll} on camera roll` : ''}</div></div></div>`));
+  main.appendChild(el(`<div class="cat-head">${globe(p, 56, s.icon)}<div><div class="cat-title">${esc(s.title)}${c.found === c.total ? ' 🏆' : ''}</div>
+    <div class="meta">${p ? p.type.label : s.blurb}${reqTxt} · ${c.found}/${c.total} found${c.roll ? ` · +${c.roll} on camera roll` : ''}</div></div></div>`));
   const grid = el('<div class="grid"></div>');
   for (const e of s.entries) {
     const st = entryStatus(g, e.id);
@@ -277,7 +277,7 @@ function sectionPage(g: Game, body: HTMLElement, sections: CatalogSection[], s: 
       card = el(`<div class="card${st.provisional ? ' provisional' : ''}"><img src="${st.photo.thumb}"/>${st.provisional ? '<div class="roll-banner">📷 On camera roll</div>' : ''}<div class="name">${esc(st.photo.name)}</div><div class="stars">${stars(st.photo.stars)}</div><div class="meta">${e.kind}${st.provisional ? ' · sell to report' : ''}</div></div>`);
       selectable(card, grid, () => showNotes(g, side, e.id, st.photo, st.provisional));
     } else {
-      const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? '✿' : e.kind === 'scenery' ? '🌅' : '⛰';
+      const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? '✿' : e.kind === 'scenery' ? '🌅' : e.kind === 'space' ? '🌌' : '⛰';
       card = el(`<div class="card locked" data-id="${e.id}"><button class="pin-btn">📌</button><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`);
       selectable(card, grid, () => showNotes(g, side, e.id));
       (card.querySelector('.pin-btn') as HTMLElement).onclick = (ev) => {
@@ -447,12 +447,16 @@ export function mapTab(g: Game, body: HTMLElement) {
     const disc = sec ? sec.entries.filter((e) => g.progress.known(e.id)).length + '/' + sec.entries.length + (sec.entries.every((e) => g.progress.catalog[e.id]) ? ' 🏆' : '') : '';
     const req = !isStation && p.type.requirement ? itemById(p.type.requirement) : null;
     const reqTxt = req ? (g.progress.has(req.id) ? ` · ${req.icon} ✔` : ` · 🔒 needs ${req.name}`) : '';
-    const evs = isStation ? [] : g.events.active.filter((e) => e.announced && e.planet === p);
-    const evTxt = evs.map((e) => `<div class="map-event">📡 ${e.info.icon} ${e.info.name} · ${clock(e.timeLeft(g.time))} left</div>`).join('');
+    const evs = isStation ? [] : g.events.active.filter((e) => e.announced && e.planet === p && !e.info.where);
+    const evTxt = evs.map((e) => `<div class="map-event">📡 ${e.info.icon} ${e.info.name}${e.info.scope === 'space' ? ' (in space nearby)' : ''} · ${clock(e.timeLeft(g.time))} left</div>`).join('');
     const entry = el(`<div class="map-entry"><div class="name">${isStation ? '🏠 Home Station' : '🪐 ' + esc(p.name)}</div><div class="meta">${isStation ? 'Sell photos · shop · requests' : p.type.label + ' · found ' + disc}${reqTxt}</div><div class="meta">${(d / 1000).toFixed(1)} km away</div>${evTxt}</div>`);
     entry.onclick = () => select(t);
     entries.set(t, entry);
     list.appendChild(entry);
+  }
+  // reports from beyond the planets: by the sun, or in a faraway star system
+  for (const e of g.events.active.filter((x) => x.announced && x.info.where)) {
+    list.prepend(el(`<div class="map-entry"><div class="map-event">📡 ${e.info.icon} ${e.info.name} ${e.info.where === 'sun' ? 'by the sun' : '· visible from anywhere in space'} · ${clock(e.timeLeft(g.time))} left</div></div>`));
   }
   select(g.ship.autopilot ?? g.mapSelection);
   const draw = () => {
@@ -482,7 +486,7 @@ export function mapTab(g: Game, body: HTMLElement) {
       c.textAlign = 'center';
       c.fillText(p.name + (p.type.requirement && !g.progress.has(p.type.requirement) ? ' 🔒' : ''), X(pos), Y(pos) - 14 * devicePixelRatio);
       // something's happening here: a pulsing sparkle ring and the event's icon
-      const ev = g.events.active.find((e) => e.announced && e.planet === p);
+      const ev = g.events.active.find((e) => e.announced && e.planet === p && e.info.scope !== 'space');
       if (ev) {
         const pulse = (performance.now() / 900) % 1;
         c.strokeStyle = `rgba(255,216,74,${1 - pulse})`;
@@ -491,6 +495,17 @@ export function mapTab(g: Game, body: HTMLElement) {
         c.font = `${16 * devicePixelRatio}px sans-serif`;
         c.fillText(ev.info.icon, X(pos) + 18 * devicePixelRatio, Y(pos) + 20 * devicePixelRatio);
       }
+    }
+    // reported events out in space, where they really are
+    for (const ev of g.events.active.filter((e) => e.announced && e.info.scope === 'space' && e.info.where !== 'far')) {
+      const at = ev.focusWorld(new THREE.Vector3());
+      const pulse = (performance.now() / 900) % 1;
+      c.strokeStyle = `rgba(184,138,255,${1 - pulse})`;
+      c.lineWidth = 2 * devicePixelRatio;
+      c.beginPath(); c.arc(X(at), Y(at), (6 + pulse * 18) * devicePixelRatio, 0, Math.PI * 2); c.stroke();
+      c.font = `${16 * devicePixelRatio}px sans-serif`;
+      c.textAlign = 'center';
+      c.fillText(ev.info.icon, X(at), Y(at) + 6 * devicePixelRatio);
     }
     const st = g.sys.station.group.position;
     c.fillStyle = '#7ff6ff';

@@ -2,7 +2,7 @@ import type { Photo, Progress } from './progress';
 import type { SolarSystem } from '../world/system';
 import type { Species } from '../world/creatures';
 import { ACT_TAGS } from '../world/creatureRig';
-import { EVENTS, type RareEvent } from '../world/events';
+import { EVENTS, type EventKind, type RareEvent } from '../world/events';
 import { BALANCE } from './balance';
 
 /** A photo request on the station's board: deliver a matching photo (by selling it) for a reward. */
@@ -48,7 +48,8 @@ export function fills(r: Request, p: Photo): boolean {
     case 'posing': return p.tags.includes('Posing!');
     case 'trick': return p.tags.some((t) => TRICKS.has(t));
     case 'anyEvent': return scenery.some((s) => s.id.startsWith('E-'));
-    case 'event': return p.planet === r.planet && scenery.some((s) => s.id === r.event);
+    // (space events can be snapped from anywhere out there)
+    case 'event': return scenery.some((s) => s.id === r.event) && (p.planet === r.planet || EVENTS[r.event!.slice(2) as EventKind]?.scope === 'space');
   }
 }
 
@@ -120,6 +121,7 @@ export function eventRequest(e: RareEvent, pr: Progress): Request {
   const info = EVENTS[e.kind];
   return {
     id: pr.nextRequestId++, kind: 'event', icon: info.icon, urgent: true, eventUid: e.uid,
-    text: `Urgent: the <b>${info.name}</b> on <b>${e.planet.name}</b>, before it's over!`, reward: pay(220), planet: e.planet.index, event: e.id,
+    text: `Urgent: the <b>${info.name}</b> ${info.scope !== 'space' ? `on <b>${e.planet.name}</b>` : info.where === 'sun' ? 'by the sun' : info.where === 'far' ? 'from space' : `in space near <b>${e.planet.name}</b>`}, before it's over!`,
+    reward: pay(220), planet: e.planet.index, event: e.id,
   };
 }

@@ -9,10 +9,11 @@ import { Ship, SOI_ALT } from './ship/ship';
 import { Interior, INT, type Interactable } from './ship/interior';
 import { InteriorWalker, SurfaceWalker } from './player/walker';
 import { Progress, type Photo } from './game/progress';
-import { evaluateShot, captureCanvas, captureFull, clearLine, type ShotEval, type SceneryContext } from './game/photo';
+import { evaluateShot, captureCanvas, captureFull, clearLine, bodyBlocks, type ShotEval, type SceneryContext } from './game/photo';
 import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
 import { pinClue, fieldNotes } from './game/fieldNotes';
-import { EventManager, type CamInfo, type EventKind, type RareEvent } from './world/events';
+import { EventManager, EVENTS, type CamInfo, type EventKind, type RareEvent } from './world/events';
+import './world/spaceEvents'; // registers the space events
 import { fills, refillRequests, eventRequest } from './game/requests';
 import { renderPostcard, POSTCARD_TAG, POSTCARD_LINK } from './ui/postcard';
 import { getPhoto } from './game/photoStore';
@@ -1385,9 +1386,12 @@ export class Game {
     } else ui.marker('ship-marker', null, 0, '');
     // announced events on this planet get a marker (surprise ones don't)
     const here = this.mode === 'onfoot' ? this.surf.planet : this.mode === 'pilot' ? ship.planet : null;
-    const ev = here ? this.events.active.find((e) => e.announced && e.planet === here && (e.dir || e.kind === 'skyWhale')) : null;
-    if (ev && here) {
-      const wp = here.group.localToWorld(ev.focusLocal(new THREE.Vector3()));
+    // reported events here, or (flying) one out in space
+    const ev = this.events.active.find((e) => e.announced && (e.info.scope === 'space'
+      ? this.mode === 'pilot' && e.info.where !== 'far'
+      : e.planet === here && (e.dir || e.kind === 'skyWhale')));
+    if (ev) {
+      const wp = ev.focusWorld(new THREE.Vector3());
       const d = wp.distanceTo(this.camera.position);
       const s = this.project(wp);
       (document.querySelector('#event-marker .ev-ico') as HTMLElement).textContent = ev.info.icon;
@@ -1471,7 +1475,7 @@ export class Game {
   /** The catalog section for the planet you're on (or flying at), if any. */
   catalogHere(): string | null {
     const p = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
-    return p ? `planet-${p.index}` : null;
+    return p ? `planet-${p.index}` : this.ship.state === 'docked' ? null : 'space';
   }
 
   openScience(tab = 'roll') {
@@ -1616,9 +1620,14 @@ export class Game {
     const blockers = landedHere ? [-8, 0, 8].map((z) => ({ c: ship.root.localToWorld(new THREE.Vector3(0, 1.2, z)), r: z ? 5 : 6 })) : [];
     const info = this.camInfo(p);
     // rare events check their own key points against the ground, the ship and the windows
-    const cam = info && p ? { ...info, clear: (w: THREE.Vector3) => clearLine(p, camPos, w, { blockers, sight }) } : null;
-    const events = p && cam ? this.events.seen(this.camera, p, cam).map((e) => ({ id: e.id, name: e.info.name, label: `${e.info.icon} ${e.info.name}`, base: e.info.base })) : [];
-    return { planets: this.sys.planets, shipWorld, blockers, events, sight, pet };
+    const clear = (w: THREE.Vector3) => (p ? clearLine(p, camPos, w, { blockers, sight }) : !sight || sight(w));
+    const cam = info && p ? { ...info, clear } : null;
+    // space events: from anywhere, as long as no planet (or the sun) is in the way
+    const spaceCam: CamInfo = { world: camPos.clone(), local: null, up: new THREE.Vector3(0, 1, 0), night: false, clearSpace: (w) => clear(w) && !bodyBlocks(this.sys.planets, camPos, w) };
+    const seen = [...(p && cam ? this.events.seen(this.camera, p, cam) : []), ...this.events.seenSpace(this.camera, spaceCam)];
+    const events = seen.map((e) => ({ id: e.id, name: e.info.name, label: `${e.info.icon} ${e.info.name}`, base: e.info.base }));
+    const station = { c: this.sys.station.group.position, r: 170 };
+    return { planets: this.sys.planets, shipWorld, blockers, events, sight, pet, station };
   }
 
   /** Dev helper: every tool, plenty of credits and berries (console: game.debugGiveAll(), or F9 in dev builds). */
@@ -1633,6 +1642,12 @@ export class Game {
 
   /** Dev helper: start a rare event here, announced, near you if you're on foot (console: game.debugEvent('fireflies')). */
   debugEvent(kind: EventKind) {
+    if (EVENTS[kind].scope === 'space') {
+      // just ahead of the ship
+      const at = this.ship.worldPos().add(new THREE.Vector3(0, 0, -1500).applyQuaternion(this.ship.worldQuat()));
+      const near = this.sys.planets.reduce((a, b) => (a.group.position.distanceTo(at) < b.group.position.distanceTo(at) ? a : b));
+      return this.events.start(kind, near, this.time, true, EVENTS[kind].where ? undefined : at);
+    }
     const p = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet ?? this.sys.home;
     return this.events.start(kind, p!, this.time, true, this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : undefined);
   }
@@ -1672,13 +1687,29 @@ export class Game {
   private updateEvents(dt: number) {
     const planet = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
     const cam = this.camInfo(planet);
-    this.events.update(dt, this.time, planet && cam ? { planet, cam, playerDir: this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : null } : null, this.camera.position);
+    // aboard and out between the worlds, things sometimes drift across your path
+    const ship = this.ship;
+    const travelling = this.mode !== 'onfoot' && !ship.planet && !ship.station && (ship.state === 'flying' || !!ship.autopilot);
+    let travel: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null;
+    if (travelling) {
+      const pos = ship.worldPos();
+      const vel = ship.vel.clone().applyQuaternion(ship.worldQuat().multiply(ship.root.quaternion.clone().invert()));
+      const dir = vel.lengthSq() > 400 ? vel.normalize() : new THREE.Vector3(0, 0, -1).applyQuaternion(ship.worldQuat());
+      travel = { pos, dir };
+    }
+    this.events.update(dt, this.time, planet && cam ? { planet, cam, playerDir: this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : null } : null, this.camera.position, travel);
   }
 
   private onEventStart(e: RareEvent) {
-    if (!e.announced) return;
+    const space = e.info.scope === 'space';
+    if (!e.announced) {
+      // a surprise out in space: a nudge to go and look, without giving it away
+      if (space && this.mode !== 'onfoot') { audio.chime(2); this.ui.toast('✨ Something is drifting past outside… take a look out of a window!', false, 6000); }
+      return;
+    }
     audio.blip(true);
-    this.ui.toast(`📡 Reports of a ${e.info.icon} <b>${e.info.name}</b> on ${e.planet.name}! (star chart)`, false, 6000);
+    const where = !space ? `on ${e.planet.name}` : e.info.where === 'sun' ? 'near the sun' : e.info.where === 'far' ? 'in a faraway star system: look for it from space' : `in space near ${e.planet.name}`;
+    this.ui.toast(`📡 Reports of a ${e.info.icon} <b>${e.info.name}</b> ${where}! (star chart)`, false, 6000);
     this.progress.requests.push(eventRequest(e, this.progress));
   }
 

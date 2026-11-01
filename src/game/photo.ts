@@ -119,7 +119,12 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
   // aboard, it's a shot of the outside only when windows fill most of the frame; otherwise it's of the cabin
   const outside = !scene.sight || mostlyWindow(camera, camPos, scene.sight);
-  const scenery = planet && outside ? evaluateScenery(camera, planet, progress, scene) : [];
+  const scenery = !outside ? [] : [
+    // views of a planet's sky are from its surface (or low over it); further out, it's space sights
+    ...(planet && camera.getWorldPosition(_c).distanceTo(planet.group.position) < planet.R * 1.5 ? evaluateScenery(camera, planet, progress, scene) : []),
+    ...evaluateSpace(camera, progress, scene),
+    ...eventHits(progress, scene),
+  ];
   const sceneryValue = scenery.reduce((a, h) => a + h.value, 0);
   const sceneryTags = scenery.map((h) => h.label + (h.isNew ? ' NEW!' : ''));
   type Cand = { s: Subject; q: number; size: number };
@@ -214,6 +219,115 @@ export interface SceneryContext {
   sight?: (world: THREE.Vector3) => boolean;
   /** Your pet (world-space sphere), when it's aboard with you and nothing in the cabin hides it. */
   pet?: { name: string; c: THREE.Vector3; r: number };
+  /** The home station (world-space sphere), for space sights. */
+  station?: { c: THREE.Vector3; r: number };
+}
+
+/** Rare events in the shot (on a planet or out in space): bonus sightings, never catalog sections. */
+function eventHits(progress: Progress, ctx: SceneryContext): SceneryHit[] {
+  const hits: SceneryHit[] = [];
+  for (const e of ctx.events ?? []) {
+    if (hits.some((h) => h.id === e.id)) continue;
+    const isNew = !progress.known(e.id);
+    hits.push({ id: e.id, name: e.name, label: e.label, value: Math.round(e.base * (isNew ? 2 : BALANCE.repeatScenery)), isNew });
+  }
+  return hits;
+}
+
+// ---------------------------------------------------------------- space sights
+
+const SUN_R = 1400;
+
+/** The "Space sights" catalog: every planet from orbit (with its moon, and its rings, if it has them), the station, the sun… */
+export function spaceCatalog(planets: Planet[]): { id: string; name: string; hint: string; base: number }[] {
+  const l: { id: string; name: string; hint: string; base: number }[] = [];
+  for (const p of planets) {
+    l.push({ id: `SP-orbit-${p.index}`, name: `${p.name} from orbit`, hint: `See ${p.name} from space, big and round in the frame.`, base: 60 });
+    if (p.features?.moon) l.push({ id: `SP-moon-${p.index}`, name: `${p.name} and ${p.features.moonName.replace(' (moon)', '')}`, hint: `A world and its little moon, together in one shot from space.`, base: 75 });
+    if (p.features?.rings) l.push({ id: `SP-rings-${p.index}`, name: `The rings of ${p.name}, from space`, hint: 'From up here, the rings look completely different.', base: 75 });
+  }
+  l.push(
+    { id: 'SP-station', name: 'Home Station from space', hint: 'Your home away from home, seen from outside.', base: 40 },
+    { id: 'SP-sun', name: 'The sun, up close', hint: 'Fly as close to the sun as you dare (not too close!).', base: 80 },
+    { id: 'SP-sunrise', name: 'Orbital sunrise', hint: 'From space, catch the sun peeking over the edge of a world.', base: 90 },
+    { id: 'SP-pair', name: 'Two worlds', hint: 'Two planets in one shot, from space.', base: 70 },
+    { id: 'SP-family', name: 'Family portrait', hint: 'Four or more planets in one shot. You\'ll need to get far away…', base: 120 },
+  );
+  return l;
+}
+
+/** Does a planet or the sun stand between two world points? (Skipping `except`, the body being photographed.) */
+export function bodyBlocks(planets: Planet[], from: THREE.Vector3, to: THREE.Vector3, except?: Planet): boolean {
+  const seg = _d.copy(to).sub(from);
+  const len = seg.length();
+  seg.divideScalar(len);
+  const test = (c: THREE.Vector3, r: number) => {
+    const t = THREE.MathUtils.clamp(_l.copy(c).sub(from).dot(seg), 0, len);
+    return _l.copy(from).addScaledVector(seg, t).distanceTo(c) < r;
+  };
+  for (const p of planets) if (p !== except && test(p.group.position, p.R + p.maxHeight * 0.5)) return true;
+  return to.lengthSq() > 1 && test(_p.set(0, 0, 0), SUN_R);
+}
+
+/** Space sights in frame: only out in space (well clear of every planet), and only what shows through a window. */
+function evaluateSpace(camera: THREE.PerspectiveCamera, progress: Progress, ctx: SceneryContext): SceneryHit[] {
+  const planets = ctx.planets;
+  const camPos = camera.getWorldPosition(new THREE.Vector3());
+  if (!planets.every((p) => camPos.distanceTo(p.group.position) > p.R * 1.5)) return [];
+  const hits: SceneryHit[] = [];
+  const cat = spaceCatalog(planets);
+  const add = (id: string, label: string) => {
+    const e = cat.find((x) => x.id === id);
+    if (!e || hits.some((h) => h.id === id)) return;
+    const isNew = !progress.known(id);
+    hits.push({ id, name: e.name, label, value: Math.round(e.base * (isNew ? 2 : BALANCE.repeatScenery)), isNew });
+  };
+  const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const size = (c: THREE.Vector3, r: number) => r / (c.distanceTo(camPos) * tanHalf);
+  // a far-off point along the way to `c`, for the window check (the cabin only needs a direction)
+  const visible = (c: THREE.Vector3, except?: Planet) => (!ctx.sight || ctx.sight(c)) && !bodyBlocks(planets, camPos, c, except);
+
+  const inView: Planet[] = [];
+  for (const p of planets) {
+    const c = p.group.position;
+    if (!inFrame(camera, c, 0.95) || size(c, p.R) < 0.008 || !visible(c, p)) continue;
+    inView.push(p);
+    const s = size(c, p.R);
+    if (s >= 0.35) add(`SP-orbit-${p.index}`, `🪐 ${p.name} from orbit`);
+    const f = p.features;
+    if (f?.moon && s >= 0.12) {
+      const mw = f.moon.getWorldPosition(new THREE.Vector3());
+      if (inFrame(camera, mw, 0.95) && visible(mw)) add(`SP-moon-${p.index}`, `🌙 ${p.name} & moon`);
+    }
+    if (f?.rings && s >= 0.2) {
+      // the rings show best from above or below, not edge-on
+      const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(p.group.quaternion);
+      if (Math.abs(_d.copy(camPos).sub(c).normalize().dot(normal)) > 0.25) add(`SP-rings-${p.index}`, '💫 Rings from space');
+    }
+  }
+  if (inView.length >= 2 && inView.filter((p) => size(p.group.position, p.R) >= 0.03).length >= 2) add('SP-pair', '🪐 Two worlds');
+  if (inView.length >= 4) add('SP-family', '👪 Family portrait');
+
+  // the station
+  const st = ctx.station;
+  if (st && inFrame(camera, st.c, 0.9) && size(st.c, st.r) >= 0.25 && visible(st.c)) add('SP-station', '🛰️ Home Station');
+
+  // the sun: up close, and rising over the edge of a world
+  const sun = _w.set(0, 0, 0);
+  if (inFrame(camera, sun, 0.95)) {
+    if (camPos.length() < 6500 && visible(sun)) add('SP-sun', '☀️ The sun, up close');
+    const toSun = camPos.clone().negate().normalize();
+    for (const p of inView) {
+      const toP = p.group.position.clone().sub(camPos);
+      const d = toP.length();
+      if (size(p.group.position, p.R) < 0.2) continue;
+      // the sun sits right at the planet's edge, as seen from here
+      const limb = Math.asin(Math.min(1, p.R / d));
+      const a = toSun.angleTo(toP.normalize());
+      if (a > limb - 0.04 && a < limb + 0.07) { add('SP-sunrise', '🌄 Orbital sunrise'); break; }
+    }
+  }
+  return hits;
 }
 
 /** Catalog entries for scenery shots: per-planet ones, plus global ones (keyed 'global'). */
@@ -311,11 +425,6 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
         if (inFrame(camera, w, 0.9) && !occluded(planet, camPos, w)) { add(`${planet.index}-S-aurora`, '🌌 Aurora'); break aurora; }
       }
     }
-  }
-  for (const e of ctx.events ?? []) {
-    if (hits.some((h) => h.id === e.id)) continue;
-    const isNew = !progress.known(e.id);
-    hits.push({ id: e.id, name: e.name, label: e.label, value: Math.round(e.base * (isNew ? 2 : BALANCE.repeatScenery)), isNew });
   }
   if (ctx.shipWorld) {
     const d = ctx.shipWorld.distanceTo(camPos);

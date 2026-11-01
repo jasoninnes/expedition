@@ -10,7 +10,10 @@ import { Creature, type Species } from './creatures';
 export type EventKind =
   | 'meteors' | 'comet' | 'skyWhale'
   | 'migration' | 'ghostParade' | 'fireflies' | 'petals' | 'bubbles' | 'snowfall' | 'rainbow' | 'dustDevil' | 'spores' | 'lavaFountain' | 'crystalChorus'
-  | 'moonbow' | 'butterflies' | 'glowingTide';
+  | 'moonbow' | 'butterflies' | 'glowingTide'
+  // out in space (see spaceEvents.ts)
+  | 'spaceComet' | 'asteroids' | 'supernova' | 'whalePod' | 'worldTurtle' | 'nebula' | 'solarFlare' | 'starJellies'
+  | 'ghostShip' | 'roguePlanet' | 'wormhole' | 'mantas' | 'crystals' | 'lanterns' | 'probe' | 'dandelions';
 
 type PT = PlanetType['id'];
 const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
@@ -19,8 +22,10 @@ export interface EventInfo {
   name: string;
   icon: string;
   types: PT[];
-  /** Sky events can be seen from anywhere on the planet; ground events happen at one spot. */
-  scope: 'sky' | 'ground';
+  /** Sky events can be seen from anywhere on the planet; ground events happen at one spot; space events float out in space. */
+  scope: 'sky' | 'ground' | 'space';
+  /** Space events: near the sun, or far away in another star system (default: near a planet). */
+  where?: 'sun' | 'far';
   /** Only happens (and only shows) at night. */
   night?: boolean;
   /** Only happens (and only shows) by day. */
@@ -50,7 +55,25 @@ export const EVENTS: Record<EventKind, EventInfo> = {
   butterflies: { name: 'Butterfly Cloud', icon: '🦋', types: ['verdant', 'aqua', 'prism', 'mycel'], scope: 'ground', day: true, base: 85, lore: 'Hundreds of bright little wings, tumbling and looping together in the sunshine.', hint: 'Sunny days on garden-like worlds.' },
   glowingTide: { name: 'Glowing Tide', icon: '🌊', types: ['aqua', 'verdant', 'prism', 'dune'], scope: 'ground', night: true, biomes: ['beach'], base: 110, lore: 'The shallows light up blue with every ripple, as if the sea were full of stars.', hint: 'On the shore, at night.' },
   crystalChorus: { name: 'Crystal Chorus', icon: '🔔', types: ['prism', 'glacia'], scope: 'ground', base: 100, lore: 'The crystals start to hum, sending rings of light rolling across the ground.', hint: 'Crystal and frozen worlds. Listen for the chimes.' },
+
+  spaceComet: { name: 'Great Comet', icon: '🌠', types: ALL, scope: 'space', base: 130, lore: 'A great comet sweeping through the system, its tail streaming kilometres behind it.', hint: 'It keeps moving, so you may have to chase it.' },
+  asteroids: { name: 'Asteroid Drift', icon: '🪨', types: ALL, scope: 'space', base: 100, lore: 'A lazy cloud of tumbling space rocks, drifting by.', hint: 'Fit the whole drift in, or get in close among the rocks.' },
+  supernova: { name: 'Supernova', icon: '💥', types: ALL, scope: 'space', where: 'far', base: 160, lore: 'A star in a faraway system, going out with the brightest bang there is.', hint: 'Visible from anywhere out in space. Look for the new bright star.' },
+  whalePod: { name: 'Star Whale Pod', icon: '🐳', types: ALL, scope: 'space', base: 180, lore: 'A family of enormous star whales, swimming through the dark together and singing.', hint: 'Fit at least two of them in one shot. Listen for their song.' },
+  worldTurtle: { name: 'World Turtle', icon: '🐢', types: ALL, scope: 'space', base: 200, lore: 'An ancient turtle paddling through space with a whole tiny world on its shell. Somebody lives up there!', hint: 'Slow and steady. Get close enough to see the little world on its back.' },
+  nebula: { name: 'Nebula Bloom', icon: '🌌', types: ALL, scope: 'space', base: 120, lore: 'A cloud of glowing gas, blooming in pinks and blues where there was nothing before.', hint: 'Huge, so it\'s easy to spot. Hang back and fit it all in.' },
+  solarFlare: { name: 'Solar Flare', icon: '🔥', types: ALL, scope: 'space', where: 'sun', base: 150, lore: 'A huge loop of fire leaping off the sun and falling back again.', hint: 'Fly towards the sun (carefully!) and watch its edge.' },
+  starJellies: { name: 'Star Jellies', icon: '🪼', types: ALL, scope: 'space', base: 130, lore: 'Glowing jellies pulsing gently through space, trailing ribbons of light.', hint: 'Fit at least three of them in one shot.' },
+  ghostShip: { name: 'Ghost Ship', icon: '⛵', types: ALL, scope: 'space', base: 170, lore: 'An old sailing ship from who-knows-where, drifting along with glowing sails. Spooky, but friendly.', hint: 'It drifts quietly along. Look for the glowing lantern.' },
+  roguePlanet: { name: 'Rogue Planet', icon: '🌑', types: ALL, scope: 'space', base: 160, lore: 'A lonely little world with no sun of its own, wandering between the stars.', hint: 'Dark and hard to spot: look for the glowing cracks in its ice.' },
+  wormhole: { name: 'Wormhole', icon: '🌀', types: ALL, scope: 'space', base: 170, lore: 'A swirling doorway in space. Where does it go? Better not to find out.', hint: 'Look for the swirl of light. Best seen face-on.' },
+  mantas: { name: 'Star Mantas', icon: '🪽', types: ALL, scope: 'space', base: 140, lore: 'A flock of glowing mantas gliding through space on wide, slow wings.', hint: 'They glide in a big circle. Fit at least three in one shot.' },
+  crystals: { name: 'Crystal Drift', icon: '💎', types: ALL, scope: 'space', base: 120, lore: 'Giant crystals tumbling slowly through space, glittering in the sunlight.', hint: 'Catch them with the sun shining through.' },
+  lanterns: { name: 'Lantern Drift', icon: '🏮', types: ALL, scope: 'space', base: 130, lore: 'Thousands of little lanterns, let go at a festival down below, drifting up into space.', hint: 'Look just above the planet\'s atmosphere.' },
+  probe: { name: 'Friendly Probe', icon: '🛰️', types: ALL, scope: 'space', base: 110, lore: 'A curious little probe that came over to say hello. Beep boop!', hint: 'It likes to follow ships around. Look out of the window.' },
+  dandelions: { name: 'Star Dandelions', icon: '🌼', types: ALL, scope: 'space', base: 120, lore: 'Fluffy star-seed puffs drifting along, glowing softly. Make a wish!', hint: 'Fit at least three puffs in one shot.' },
 };
+export const SPACE_KINDS = (Object.keys(EVENTS) as EventKind[]).filter((k) => EVENTS[k].scope === 'space');
 export const EVENT_KINDS = Object.keys(EVENTS) as EventKind[];
 
 /** What the camera is doing this frame. */
@@ -62,7 +85,14 @@ export interface CamInfo {
   night: boolean;
   /** For photos: is the line from the camera to this world point unblocked (ground, ship, cabin walls)? */
   clear?: (world: THREE.Vector3) => boolean;
+  /** For photos of space events: the same, but planets and the sun get in the way too. */
+  clearSpace?: (world: THREE.Vector3) => boolean;
 }
+
+/** Arguments to build a space event: what, its neighbourhood planet, when, reported or not, its offset, the hooks. */
+export type SpaceArgs = [kind: EventKind, planet: Planet, start: number, end: number, announced: boolean, offset: THREE.Vector3, hooks: EventHooks];
+/** Space events register their builders here (from spaceEvents.ts), so this module needn't import them. */
+export const spaceFactories: Partial<Record<EventKind, (...a: SpaceArgs) => RareEvent>> = {};
 
 /** Things an event needs from the game. */
 export interface EventHooks {
@@ -71,18 +101,18 @@ export interface EventHooks {
   sound: (kind: 'whale' | 'chime' | 'rumble', vol: number) => void;
 }
 
-const UP = new THREE.Vector3(0, 1, 0);
+export const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 let uid = 0;
 
-function inFrame(camera: THREE.Camera, world: THREE.Vector3, margin = 1): boolean {
+export function inFrame(camera: THREE.Camera, world: THREE.Vector3, margin = 1): boolean {
   _w.copy(world).project(camera);
   return _w.z < 1 && Math.abs(_w.x) < margin && Math.abs(_w.y) < margin;
 }
 
 /** A cloud of point sprites with per-particle colour (for brightness/blinking). */
-class Swarm {
+export class Swarm {
   readonly points: THREE.Points;
   readonly pos: Float32Array;
   readonly col: Float32Array;
@@ -160,6 +190,7 @@ const rainbowTexture = () => rainbowTex ??= canvasTex(512, 256, (g) => {
 // ================================================================ base
 
 export abstract class RareEvent {
+  // (space events extend this in spaceEvents.ts)
   readonly uid = ++uid;
   readonly info: EventInfo;
   /** Ground events live in a tangent frame at `dir` (local y = up). */
@@ -190,6 +221,14 @@ export abstract class RareEvent {
   focusLocal(out: THREE.Vector3): THREE.Vector3 {
     return this.dir ? out.copy(this.frame.position) : out.set(0, 0, 0);
   }
+
+  /** World position of the event's focus. */
+  focusWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.planet.group.localToWorld(this.focusLocal(out));
+  }
+
+  /** The ship is travelling (at `pos`, heading `dir`): surprises out in space keep pace with it (see spaceEvents.ts). */
+  travelWith(_pos: THREE.Vector3, _dir: THREE.Vector3, _dt: number) {}
 
   tick(dt: number, t: number, cam: CamInfo) {
     const u = (t - this.start) / (this.end - this.start);
@@ -321,10 +360,43 @@ class Comet extends RareEvent {
   dispose() { super.dispose(); this.g.removeFromParent(); }
 }
 
+/** A big friendly whale (about 36 m long, facing +Z): its tail and fins flap. */
+export function buildWhale(r: Rng): { whale: THREE.Group; tail: THREE.Group; fins: THREE.Object3D[] } {
+  const whale = new THREE.Group();
+  const tail = new THREE.Group();
+  const fins: THREE.Object3D[] = [];
+  const body = toon(r.pick(['#9fc8ff', '#b8a8ff', '#9fe8d0', '#ffc2e8']));
+  const belly = toon('#fffaf2');
+  const sph = new THREE.SphereGeometry(1, 24, 16);
+  const m = (mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, outline = 0) => {
+    const e = new THREE.Mesh(sph, mat);
+    e.scale.set(sx, sy, sz);
+    e.position.set(x, y, z);
+    if (outline) addOutline(e, outline);
+    return e;
+  };
+  whale.add(m(body, 7, 6, 18, 0, 0, 0, 0.5), m(belly, 5.5, 3.5, 15, 0, -3, 1.5));
+  const eyeMat = toon('#2a2140');
+  for (const side of [-1, 1]) {
+    whale.add(m(eyeMat, 0.9, 1.1, 0.5, side * 5.2, 1.2, 12.5));
+    whale.add(m(new THREE.MeshBasicMaterial({ color: '#ffffff' }), 0.3, 0.3, 0.2, side * 5.4, 1.6, 12.8));
+    const fin = new THREE.Group();
+    fin.position.set(side * 6, -1.5, 4);
+    fin.add(m(body, 5, 0.5, 2.5, side * 4, 0, 0));
+    whale.add(fin);
+    fins.push(fin);
+  }
+  for (let i = 0; i < 6; i++) whale.add(m(belly, 0.7, 0.7, 0.3, (i % 2 ? 1 : -1) * (1 + i * 0.4), 5.6 - i * 0.2, 6 - i * 3));
+  tail.position.set(0, 0.5, -17);
+  for (const side of [-1, 1]) tail.add(m(body, 6, 0.6, 3, side * 4.5, 0, -2.5));
+  whale.add(tail);
+  return { whale, tail, fins };
+}
+
 class SkyWhale extends RareEvent {
-  private whale = new THREE.Group();
-  private tail = new THREE.Group();
-  private fins: THREE.Object3D[] = [];
+  private whale: THREE.Group;
+  private tail: THREE.Group;
+  private fins: THREE.Object3D[];
   private axis: THREE.Vector3;
   private from: THREE.Vector3;
   private songT = 2;
@@ -333,31 +405,7 @@ class SkyWhale extends RareEvent {
     const r = new Rng(this.uid * 104729);
     this.axis = new THREE.Vector3(...r.dir());
     this.from = new THREE.Vector3(...r.dir()).projectOnPlane(this.axis).normalize();
-    const body = toon(r.pick(['#9fc8ff', '#b8a8ff', '#9fe8d0', '#ffc2e8']));
-    const belly = toon('#fffaf2');
-    const sph = new THREE.SphereGeometry(1, 24, 16);
-    const m = (mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, outline = 0) => {
-      const e = new THREE.Mesh(sph, mat);
-      e.scale.set(sx, sy, sz);
-      e.position.set(x, y, z);
-      if (outline) addOutline(e, outline);
-      return e;
-    };
-    this.whale.add(m(body, 7, 6, 18, 0, 0, 0, 0.5), m(belly, 5.5, 3.5, 15, 0, -3, 1.5));
-    const eyeMat = toon('#2a2140');
-    for (const side of [-1, 1]) {
-      this.whale.add(m(eyeMat, 0.9, 1.1, 0.5, side * 5.2, 1.2, 12.5));
-      this.whale.add(m(new THREE.MeshBasicMaterial({ color: '#ffffff' }), 0.3, 0.3, 0.2, side * 5.4, 1.6, 12.8));
-      const fin = new THREE.Group();
-      fin.position.set(side * 6, -1.5, 4);
-      fin.add(m(body, 5, 0.5, 2.5, side * 4, 0, 0));
-      this.whale.add(fin);
-      this.fins.push(fin);
-    }
-    for (let i = 0; i < 6; i++) this.whale.add(m(belly, 0.7, 0.7, 0.3, (i % 2 ? 1 : -1) * (1 + i * 0.4), 5.6 - i * 0.2, 6 - i * 3));
-    this.tail.position.set(0, 0.5, -17);
-    for (const side of [-1, 1]) this.tail.add(m(body, 6, 0.6, 3, side * 4.5, 0, -2.5));
-    this.whale.add(this.tail);
+    ({ whale: this.whale, tail: this.tail, fins: this.fins } = buildWhale(r));
     this.planet.group.add(this.whale);
   }
   protected update(dt: number, t: number, cam: CamInfo) {
@@ -816,6 +864,7 @@ export class EventManager {
   /** Reports come rarely (one every 5–10 minutes of play) so each one feels special. */
   private nextAnnounce = 300 + Math.random() * 300;
   private nextLocal = 90;
+  private nextSpace = 60;
   onStart: ((e: RareEvent) => void) | null = null;
   onEnd: ((e: RareEvent) => void) | null = null;
 
@@ -859,6 +908,7 @@ export class EventManager {
   start(kind: EventKind, p: Planet, time: number, announced: boolean, near?: THREE.Vector3): RareEvent | null {
     if (!this.possible(kind, p)) return null;
     const info = EVENTS[kind];
+    if (info.scope === 'space') return this.startSpace(kind, p, time, announced, near);
     const dur = announced ? (info.scope === 'sky' ? 240 : 210) : 130;
     let dir: THREE.Vector3 | null = null;
     if (info.scope === 'ground') {
@@ -885,6 +935,7 @@ export class EventManager {
       case 'moonbow': e = new Moonbow(...args); break;
       case 'butterflies': e = new Butterflies(...args); break;
       case 'glowingTide': e = new GlowingTide(...args); break;
+      default: return null;
     }
     this.active.push(e);
     this.onStart?.(e);
@@ -892,10 +943,37 @@ export class EventManager {
   }
 
   /**
-   * @param here the planet the player is at (on foot or in the ship), with camera info; null in deep space
-   * @param onFoot exploring on foot (surprise events only spring up then)
+   * A space event. Reported ones float a few kilometres out from planet `p` (on the side away from the sun), by the sun, or
+   * far away in another star system; surprises turn up at `near` (a world position, just ahead of the ship).
    */
-  update(dt: number, time: number, here: { planet: Planet; cam: CamInfo; playerDir: THREE.Vector3 | null } | null, camWorld: THREE.Vector3) {
+  private startSpace(kind: EventKind, p: Planet, time: number, announced: boolean, near?: THREE.Vector3): RareEvent | null {
+    const make = spaceFactories[kind];
+    if (!make) return null;
+    const info = EVENTS[kind];
+    const dur = announced ? 360 : 150;
+    const rnd = () => new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.3, Math.random() - 0.5).normalize();
+    let offset: THREE.Vector3;
+    if (info.where === 'sun') offset = rnd().multiplyScalar(1400);
+    else if (info.where === 'far') offset = new THREE.Vector3(Math.random() - 0.5, 0.15 + Math.random() * 0.35, Math.random() - 0.5).normalize().multiplyScalar(150000);
+    else if (near) offset = near.clone().sub(p.group.position);
+    else {
+      // out of the planet's neighbourhood but not towards the sun; lanterns rise from just above the atmosphere
+      const out = p.group.position.clone().normalize();
+      let d = rnd();
+      for (let i = 0; i < 20 && d.dot(out) < 0; i++) d = rnd();
+      offset = d.multiplyScalar(kind === 'lanterns' ? p.R * 2.6 : p.R * 5 + 800 + Math.random() * 1600);
+    }
+    const e = make(kind, p, time, time + dur, announced, offset, this.hooks);
+    this.active.push(e);
+    this.onStart?.(e);
+    return e;
+  }
+
+  /**
+   * @param here the planet the player is at (on foot or in the ship), with camera info; null in deep space
+   * @param travel aboard the ship out in space: where it is and which way it's heading (surprise space events turn up ahead)
+   */
+  update(dt: number, time: number, here: { planet: Planet; cam: CamInfo; playerDir: THREE.Vector3 | null } | null, camWorld: THREE.Vector3, travel: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null) {
     // end finished events
     for (let i = this.active.length - 1; i >= 0; i--) {
       const e = this.active[i];
@@ -904,7 +982,9 @@ export class EventManager {
     // reports on the star chart every few minutes
     if (time > this.nextAnnounce && !this.active.some((e) => e.announced)) {
       const p = this.planets[Math.floor(Math.random() * this.planets.length)];
-      const kinds = EVENT_KINDS.filter((k) => this.possible(k, p) && !this.active.some((e) => e.planet === p && e.kind === k));
+      // about two in five reports are of something out in space
+      const space = Math.random() < 0.4;
+      const kinds = EVENT_KINDS.filter((k) => (EVENTS[k].scope === 'space') === space && this.possible(k, p) && !this.active.some((e) => e.kind === k));
       const e = kinds.length ? this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, true) : null;
       // if nothing could start (no suitable spot), try again shortly rather than waiting another 5–10 minutes
       this.nextAnnounce = time + (e ? 300 + Math.random() * 300 : 20);
@@ -920,14 +1000,37 @@ export class EventManager {
         if (kinds.length) this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, false, here.playerDir);
       }
     }
+    // surprises out in space: something drifts across your path (every minute or two, about half the time)
+    if (travel && time > this.nextSpace) {
+      this.nextSpace = time + 80 + Math.random() * 70;
+      const busy = this.active.some((e) => e.info.scope === 'space' && !e.announced);
+      if (!busy && Math.random() < 0.55) {
+        const side = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.4, Math.random() - 0.5).projectOnPlane(travel.dir).normalize();
+        // ahead and off to one side: it keeps pace with the ship and slides back past the windows within a minute or two
+        const at = travel.pos.clone().addScaledVector(travel.dir, 1200 + Math.random() * 1000).addScaledVector(side, 300 + Math.random() * 450);
+        // not inside the sun, nor a planet
+        const clear = at.length() > 3500 && this.planets.every((p) => p.group.position.distanceTo(at) > p.R * 3);
+        const kinds = SPACE_KINDS.filter((k) => !EVENTS[k].where && k !== 'lanterns' && !this.active.some((e) => e.kind === k));
+        if (clear && kinds.length) {
+          const near = this.planets.reduce((a, b) => (a.group.position.distanceTo(at) < b.group.position.distanceTo(at) ? a : b));
+          this.start(kinds[Math.floor(Math.random() * kinds.length)], near, time, false, at)?.travelWith(travel.pos, travel.dir, 0);
+        }
+      }
+    }
     for (const e of this.active) {
-      const cam = here && here.planet === e.planet ? here.cam : { world: camWorld, local: null, up: UP, night: false };
+      if (travel && !e.announced) e.travelWith(travel.pos, travel.dir, dt);
+      const cam = e.info.scope !== 'space' && here && here.planet === e.planet ? here.cam : { world: camWorld, local: null, up: UP, night: false };
       e.tick(dt, time, cam);
     }
   }
 
-  /** Events showing in a photo taken now on planet `p`. */
+  /** Planet events showing in a photo taken now on planet `p`. */
   seen(camera: THREE.Camera, p: Planet, cam: CamInfo): RareEvent[] {
-    return this.active.filter((e) => e.planet === p && e.seen(camera, cam));
+    return this.active.filter((e) => e.planet === p && e.info.scope !== 'space' && e.seen(camera, cam));
+  }
+
+  /** Space events showing in a photo taken now (from anywhere). */
+  seenSpace(camera: THREE.Camera, cam: CamInfo): RareEvent[] {
+    return this.active.filter((e) => e.info.scope === 'space' && e.seen(camera, cam));
   }
 }
