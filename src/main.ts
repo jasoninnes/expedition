@@ -111,6 +111,8 @@ export class Game {
   private wantLock = false;
   private detector = new Detector(document.getElementById('detector') as HTMLCanvasElement);
   private hudDt = 0;
+  /** Seconds spent on foot this session (for the view-toggle tip). */
+  private footTime = 0;
 
   constructor() {
     const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -163,7 +165,6 @@ export class Game {
     // browsers only allow sound after a click or key press, so the title music starts on the first one
     const startMusic = () => {
       audio.start();
-      document.getElementById('music-hint')?.classList.add('hidden');
       removeEventListener('pointerdown', startMusic);
       removeEventListener('keydown', startMusic);
     };
@@ -222,14 +223,14 @@ export class Game {
       this.progress.save();
       this.showBriefing(() => {
         this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
-        setTimeout(() => this.ui.toast(`Walk to the pilot seat at the front and press ${KB('use')}`, false, 6000), 1500);
+        setTimeout(() => this.spine('seat', `Walk to the pilot seat at the front and press ${KB('use')}`), 1500);
       });
       return;
     }
     this.lock();
     if (!this.progress.tutorialDone) {
       this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
-      setTimeout(() => this.ui.toast(`Walk to the pilot seat at the front and press ${KB('use')}`, false, 6000), 1500);
+      if (this.mode === 'interior') setTimeout(() => this.spine('seat', `Walk to the pilot seat at the front and press ${KB('use')}`), 1500);
     } else this.ui.toast('Welcome back, Explorer! 🌟', true);
   }
 
@@ -336,6 +337,7 @@ export class Game {
 
   private toggleView() {
     this.thirdPerson = !this.thirdPerson;
+    this.spineDone('view');
     try { localStorage.setItem(VIEW_KEY, this.thirdPerson ? '3' : '1'); } catch { /* ignore */ }
     this.camDist = 0.5;
     audio.blip();
@@ -407,7 +409,12 @@ export class Game {
         case 'landed':
           audio.thump(0.5);
           this.ui.toast(`Landed on ${this.ship.planet?.name}!`);
-          if (this.mode === 'pilot') setTimeout(() => this.ui.toast(`Press ${KB('exit')} to step outside, or ${KB('use')} to get up`, false, 5000), 800);
+          this.spineDone('chart'); // (flown there by hand: that counts too)
+          this.spineDone('land');
+          if (this.mode === 'pilot') {
+            if (this.spineDue('outside')) setTimeout(() => this.spine('outside', `Press ${KB('exit')} to step outside, or ${KB('use')} to get up`), 800);
+            else setTimeout(() => this.ui.toast(`Press ${KB('exit')} to step outside, or ${KB('use')} to get up`, false, 5000), 800);
+          }
           break;
         case 'docked':
           audio.chime(3);
@@ -518,11 +525,17 @@ export class Game {
       setTimeout(() => this.ui.toast(`Feel free to wander about the ship while we travel (${KB('use')} to get up) ☕`, false, 6000), 2500);
     }
     if (this.ui.panelOpen) this.ui.closePanel();
+    this.spineDone('chart');
     if (this.tutorial < 2 && !this.progress.tutorialDone) this.tutorial = 2;
   }
 
   // ================================================================ interior
   private leaveSeat() {
+    if (this.ui.guideActive('outside') && this.ship.state === 'landed') {
+      // got up instead of stepping straight out: show them the way
+      this.ui.guideDone('outside');
+      this.spine('airlock', `Head to the airlock 🚪 at the back right and press ${KB('use')} to go outside`);
+    }
     this.mode = 'interior';
     this.inWalk.pos.set(0, 0, INT.seat.z + 1.4);
     this.inWalk.yaw = Math.PI;
@@ -567,11 +580,6 @@ export class Game {
     document.getElementById('speedlines')!.style.opacity = '0';
     this.evaluateFrame(dt);
     if (this.framing) { this.focused = null; return; }
-    // the first time you gaze out of a window at a world, a hint that the camera works from in here too
-    if (this.ship.planet && !this.progress.tips.has('window') && this.time % 0.5 < dt && this.lookingOut()) {
-      this.progress.tips.add('window');
-      this.ui.toast(`📷 Something good outside? Hold ${K('Right-click')} to take photos through the windows`, false, 6000);
-    }
 
     // interactable in focus (in third person: whatever is ahead of the explorer in the camera's heading)
     const fwdLocal = new THREE.Vector3(0, 0, -1).applyQuaternion(look);
@@ -741,10 +749,28 @@ export class Game {
   private sitDown() {
     this.mode = 'pilot';
     audio.blip(true);
+    this.spineDone('seat');
     if (this.tutorial === 0 && !this.progress.tutorialDone) {
       this.tutorial = 1;
-      this.ui.toast(`Press ${KB('up')} to undock. Then press ${KB('map')} to open the star chart and pick a planet`, false, 7000);
+      if (this.ship.state === 'docked') this.spine('chart', `Press ${KB('up')} to undock. Then press ${KB('map')} to open the star chart and pick a planet`);
     }
+  }
+
+  // ---------------------------------------------------------------- tutorial spine
+  /** Should this tutorial-spine step still be shown? (Once per expedition; most only while the tutorial is on.) */
+  private spineDue(id: string, newcomersOnly = true): boolean {
+    return !this.progress.tips.has(`g-${id}`) && (!newcomersOnly || !this.progress.tutorialDone);
+  }
+
+  /** A key first-time step: its message stays up, pulsing softly, until you do it. */
+  private spine(id: string, msg: string, newcomersOnly = true) {
+    if (this.spineDue(id, newcomersOnly)) this.ui.guide(id, msg);
+  }
+
+  /** You did it: that step's message goes, and won't come back. */
+  private spineDone(id: string) {
+    this.progress.tips.add(`g-${id}`);
+    this.ui.guideDone(id);
   }
 
   private harvest() {
@@ -850,6 +876,8 @@ export class Game {
     this.surf.jetPower = this.progress.has('jetpack2') ? 1.4 : 1;
     this.surf.place(p, spawn, facing);
     this.mode = 'onfoot';
+    this.spineDone('outside');
+    this.spineDone('airlock');
     audio.engineOff();
     audio.whoosh();
     const tip = `out-${p.index}`;
@@ -858,7 +886,7 @@ export class Game {
       this.progress.tips.add(tip);
       this.ui.toast(`Welcome to ${p.name}! 🌍`, true);
       setTimeout(() => this.ui.toast('📷 Take pictures of creatures, exotic sights, and special discoveries!', false, 6000), 1500);
-      if (!this.progress.tutorialDone) setTimeout(() => this.ui.toast(`Hold ${K('Right-click')} to frame a shot, ${K('Left-click')} to snap. Bring photos home to sell!`, false, 7000), 4000);
+      setTimeout(() => this.spine('frame', `Hold ${K('Right-click')} to frame a shot, ${K('Left-click')} to snap. Bring photos home to sell!`), 4000);
     }
   }
 
@@ -880,6 +908,8 @@ export class Game {
   // ================================================================ on foot
   private updateOnFoot(dt: number) {
     const i = this.input;
+    this.footTime += dt;
+    if (this.footTime > 30) this.spine('view', `You can toggle third person and first person view (${KB('view')})`, false);
     const p = this.surf.planet!;
     const ship = this.ship;
     ship.update(dt, this.time, null);
@@ -1062,6 +1092,7 @@ export class Game {
       return;
     }
     this.capturePending = this.shoot();
+    this.spineDone('frame');
   }
 
   /** Called right after render so the canvas still holds this frame. */
@@ -1364,7 +1395,7 @@ export class Game {
     // tutorial nudges
     if (!pr.tutorialDone && this.tutorial === 2 && this.mode === 'pilot' && ship.planet && ship.state === 'flying' && !ship.autopilot) {
       this.tutorial = 3;
-      this.ui.toast(`Fly down close to the surface, slow down and press ${KB('land')} to land`, false, 6000);
+      this.spine('land', `Fly down close to the surface, slow down and press ${KB('land')} to land`);
     }
   }
 
@@ -1550,12 +1581,6 @@ export class Game {
     this.player.setSuit(this.progress.suit);
   }
 
-  /** Is the camera (aboard) looking straight out of a window? */
-  private lookingOut(): boolean {
-    this.interior.follow(this.ship.root.matrixWorld);
-    return this.interior.viewRays()(this.camera.position, this.camera.getWorldDirection(_v3), 30) === Infinity;
-  }
-
   private sceneryContext(): SceneryContext {
     const p = this.photoPlanet();
     const ship = this.ship;
@@ -1739,6 +1764,20 @@ export class Game {
     if (filled.length) setTimeout(() => this.ui.toast(`📋 That photo fills a request! Sell it at the station for ✦ ${filled.reduce((a, r) => a + r.reward, 0)}`, false, 4500), 900);
     const done = this.progress.pins.filter((id) => ids.has(id));
     if (done.length) this.ui.completePins(done, () => { this.progress.pins = this.progress.pins.filter((id) => !done.includes(id)); this.renderPins(); });
+    // that was the last thing left to find here
+    const p = photo.planet;
+    if (photo.isNew && p !== undefined && !this.progress.tips.has(`all-${p}`) && this.planetAllSnapped(p)) {
+      this.progress.tips.add(`all-${p}`);
+      setTimeout(() => { audio.fanfare(); this.ui.toast("That's the last discovery for this planet! Head home to sell your photos! 🏠", true, 6000); }, 1800);
+    }
+  }
+
+  /** Is every catalog entry for this planet either in the catalog or waiting on the camera roll? */
+  private planetAllSnapped(index: number): boolean {
+    const sec = catalogSections(this.sys).find((s) => s.planet?.index === index);
+    if (!sec) return false;
+    const snapped = new Set(this.progress.roll.flatMap((ph) => [ph.subjectId, ...(ph.scenery ?? []).map((x) => x.id)]));
+    return sec.entries.every((e) => !!this.progress.catalog[e.id] || snapped.has(e.id));
   }
 
   /** Fill the cabin photo wall: pinned frames stay put, the rest follow the preset (most recent or highest rated). */

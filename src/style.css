@@ -25,10 +25,17 @@ button { font-family: inherit; cursor: pointer; }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: rgba(255,255,255,0.85); box-shadow: 0 0 0 2px rgba(42,33,64,0.35); }
 #prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); background: var(--glass); border-radius: 14px; padding: 8px 16px; font-weight: 600; font-size: 17px; box-shadow: var(--shadow); white-space: nowrap; }
 .key { display: inline-block; background: var(--ink); color: var(--cream); border-radius: 6px; padding: 0 7px; margin: 0 2px; font-size: 14px; line-height: 22px; min-width: 22px; text-align: center; }
-#toasts { position: absolute; left: 50%; top: 80px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#toast-layer { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 30; pointer-events: none; }
+#toasts, #guides { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#guides:empty { display: none; }
 .toast { background: var(--glass); border-radius: 14px; padding: 8px 18px; font-weight: 500; font-size: 16px; box-shadow: var(--shadow); animation: toastIn 0.35s cubic-bezier(.2,1.6,.4,1); max-width: 70vw; text-align: center; }
 .toast.big { font-size: 22px; font-weight: 700; background: linear-gradient(135deg, #fff2c8, #ffd6e8); }
 .toast.out { animation: toastOut 0.4s forwards; }
+/* tutorial-spine messages stay up until you do the thing, glowing softly */
+.toast.guide { border: 2px solid #ffd27a; animation: toastIn 0.35s cubic-bezier(.2,1.6,.4,1), guidePulse 2.4s ease-in-out 0.35s infinite; }
+.toast.guide.out { animation: toastOut 0.4s forwards; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+@keyframes guidePulse { 50% { box-shadow: 0 0 0 5px rgba(255, 210, 122, 0.35), 0 0 22px rgba(255, 210, 122, 0.6); transform: scale(1.03); } }
 @keyframes toastIn { from { transform: translateY(-14px) scale(0.8); opacity: 0; } }
 @keyframes toastOut { to { transform: translateY(-10px); opacity: 0; } }
 #pilot-info { position: absolute; left: 16px; bottom: 16px; background: var(--glass); border-radius: 16px; padding: 10px 16px; box-shadow: var(--shadow); font-weight: 600; font-size: 16px; line-height: 1.5; min-width: 180px; }
@@ -137,8 +144,6 @@ h3 { margin: 18px 0 10px; }
 button.big { font-size: 26px; font-weight: 700; padding: 12px 54px; border-radius: 999px; border: 0; background: linear-gradient(135deg, #ff9fb8, #ffb36b); color: #fff; box-shadow: 0 6px 0 rgba(42,33,64,0.5); }
 button.big:hover { filter: brightness(1.08); }
 button.ghost { background: transparent; color: var(--cream); border: 2px solid rgba(255,255,255,0.4); border-radius: 999px; padding: 6px 18px; font-size: 15px; }
-#music-hint { margin-top: 8px; font-size: 13px; opacity: 0.6; animation: pulse 2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: 0.25; } }
 #seed-label { margin-top: 18px; font-size: 13px; opacity: 0.5; }
 .map-side { width: 270px; display: flex; flex-direction: column; gap: 10px; }
 .map-side .map-list { width: auto; flex: 1; }

@@ -27,7 +27,6 @@
       </div>
       <div id="crosshair"></div>
       <div id="prompt" class="hidden"></div>
-      <div id="toasts"></div>
       <div id="pilot-info" class="hidden">
         <div><span class="lbl">SPEED</span> <span id="speed">0</span> m/s</div>
         <div id="alt-row"><span class="lbl">ALT</span> <span id="alt">0</span> m</div>
@@ -74,6 +73,9 @@
 
     <div id="dialog" class="hidden"><div id="dialog-box"></div></div>
 
+    <!-- messages sit above everything, menus and dialogs included -->
+    <div id="toast-layer"><div id="guides"></div><div id="toasts"></div></div>
+
     <div id="title">
       <div id="title-inner">
         <div id="logo">Expedition</div>
@@ -85,7 +87,6 @@
           <button id="btn-new" class="ghost">New expedition</button>
         </div>
         <div id="seed-label"></div>
-        <div id="music-hint">🔊 click anywhere for music</div>
       </div>
     </div>
 

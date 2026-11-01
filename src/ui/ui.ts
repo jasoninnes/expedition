@@ -10,6 +10,8 @@ export const KB = (a: Action) => K(controls.label(a));
 /** Thin DOM layer for the HUD, toasts, viewfinder, polaroid and modal panels. */
 export class UI {
   private toastEl = $('toasts');
+  private guideEl = $('guides');
+  private guides = new Map<string, HTMLElement>();
   private promptEl = $('prompt');
   private polTimer = 0;
   panelOpen: string | null = null;
@@ -36,6 +38,30 @@ export class UI {
     this.toastEl.appendChild(el);
     while (this.toastEl.children.length > 4) this.toastEl.firstChild!.remove();
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
+  }
+
+  /** A tutorial-spine message: stays up, pulsing softly, until guideDone(id). */
+  guide(id: string, msg: string) {
+    let el = this.guides.get(id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'toast guide';
+      this.guideEl.appendChild(el);
+      this.guides.set(id, el);
+    }
+    el.innerHTML = msg;
+  }
+
+  guideActive(id: string): boolean {
+    return this.guides.has(id);
+  }
+
+  guideDone(id: string) {
+    const el = this.guides.get(id);
+    if (!el) return;
+    this.guides.delete(id);
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 400);
   }
 
   prompt(html: string | null) {
