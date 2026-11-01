@@ -185,6 +185,8 @@ export class Game {
     this.ship.engineLevel = this.progress.has('engine3') ? 2 : this.progress.has('engine2') ? 1 : 0;
     this.ship.placeDocked(0);
     this.interior = new Interior();
+    // the science station's hologram cycles through your camera roll and catalog photos
+    this.interior.holoSource = () => [...new Set([...this.progress.roll.map((p) => p.thumb), ...Object.values(this.progress.catalog).map((e) => e.thumb)].filter(Boolean))];
     this.registerStations();
     this.restorePet();
     this.renderPins();
@@ -522,7 +524,7 @@ export class Game {
   // ================================================================ interior
   private leaveSeat() {
     this.mode = 'interior';
-    this.inWalk.pos.set(0, 0, -5.6);
+    this.inWalk.pos.set(0, 0, INT.seat.z + 1.4);
     this.inWalk.yaw = Math.PI;
     this.inWalk.bodyYaw = Math.PI;
     this.inWalk.pitch = -0.1;
@@ -542,6 +544,8 @@ export class Game {
     if (this.thirdPerson && !this.framing && this.input.wheel) this.tpDist = clamp(this.tpDist * (this.input.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
     w.update(dt, this.input, this.interior, this.framing);
     if (this.pet) { this.pet.update(dt, this.time, w.pos); this.pet.focusPoint(this.petFocus); }
+    // standing at the science station, its hologram shows your photos
+    this.interior.holoFocus(Math.hypot(w.pos.x + 3.3, w.pos.z + 2.5) < 2.6, w.eyeLocal(_v3));
     // camera: first person at the eye, or behind the explorer (pulled in front of walls)
     this.ship.root.updateMatrixWorld(true);
     const look = w.lookQuatLocal(new THREE.Quaternion());
@@ -592,8 +596,8 @@ export class Game {
 
   private registerStations() {
     const I = this.interior;
-    I.register({ id: 'seat', pos: new THREE.Vector3(0, 1, -6.9), radius: 1.2, label: () => `${KB('use')} Take the controls`, action: () => this.sitDown() });
-    I.register({ id: 'chart', pos: new THREE.Vector3(0, 1.1, -8.2), radius: 1.0, label: () => `${KB('use')} Star chart`, action: () => this.openMap(true) });
+    I.register({ id: 'seat', pos: new THREE.Vector3(0, 1, INT.seat.z), radius: 1.2, label: () => `${KB('use')} Take the controls`, action: () => this.sitDown() });
+    I.register({ id: 'chart', pos: new THREE.Vector3(0, 1.1, -9.9), radius: 1.0, label: () => `${KB('use')} Star chart`, action: () => this.openMap(true) });
     I.register({ id: 'science', pos: new THREE.Vector3(-3.3, 1.5, -2.5), radius: 1.2, label: () => `${KB('use')} Science station — photos & catalog`, action: () => this.openScience() });
     I.register({
       id: 'hydro', pos: new THREE.Vector3(2.6, 1.3, -4.5), radius: 1.3,
@@ -1697,13 +1701,16 @@ export class Game {
     const pr = this.progress;
     // a request that's gone (delivered, or its event ended) takes its pin with it
     pr.pins = pr.pins.filter((id) => !id.startsWith('R-') || pr.requests.some((r) => `R-${r.id}` === id));
-    this.ui.setPins(pr.pins.map((id) => {
+    const pins = pr.pins.map((id) => {
       if (id.startsWith('R-')) {
         const r = pr.requests.find((x) => `R-${x.id}` === id)!;
         return { id, icon: r.icon, title: `Request · ✦ ${r.reward}`, clue: r.text.replace(/<[^>]+>/g, '') };
       }
       return { id, ...pinClue(this.sys, id, pr)! };
-    }).filter((p) => p.clue));
+    }).filter((p) => p.clue);
+    this.ui.setPins(pins);
+    // …and on the cards above the science station's window
+    this.interior.setPins(pins);
   }
 
   unpinAll() {

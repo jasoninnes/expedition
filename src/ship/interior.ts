@@ -17,17 +17,25 @@ export interface Interactable {
   enabled?: () => boolean;
 }
 
+/** A pinned hint as shown on the science room's cards. */
+export interface PinCard { icon: string; title: string; clue: string }
+
 /** The one soft, pale-yellow colour used for all the trim lighting, and how strongly it shows. */
 const LIGHT = '#fff0c2';
+/** How deep the cockpit's curved console is. */
+const DASH = 0.9;
 const LIGHT_OPACITY = 0.55;
 
 /** Interior layout constants (ship-local; floor at y=0, forward = -Z). */
 export const INT = {
   W: 4, // half-width
-  front: -9,
+  /** The cockpit's rounded nose: a half-ellipse (half-width W, depth noseB) in front of z = noseZ. */
+  noseZ: -7.5,
+  noseB: 3.5,
+  front: -11, // tip of the nose
   back: 9,
   ceil: 3.2,
-  seat: new THREE.Vector3(0, 0, -6.9),
+  seat: new THREE.Vector3(0, 0, -8.4),
   airlockInside: new THREE.Vector3(2.6, 0, 2.5),
   start: new THREE.Vector3(0, 0, -3.5),
   /** Bio Reconstructor pod (science room corner) and the aquarium that comes with it. */
@@ -61,6 +69,23 @@ export class Interior {
   private podGlow: THREE.MeshToonMaterial[] = [];
   private podPulseUntil = 0;
   private labSolids: Box2[] = [];
+  /** Cards above the science window showing the pinned hints. */
+  private pinCards: { ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture }[] = [];
+  private lastPins: PinCard[] = [];
+  // the science station's hologram: a globe, or (when you're close) your photos, one after another
+  private holoCard!: THREE.Mesh;
+  private holoMat!: THREE.ShaderMaterial;
+  private holoBeam!: THREE.Mesh;
+  private holoTex = new Map<string, THREE.Texture>();
+  private holoUrl: string | null = null;
+  private holoNear = false;
+  private holoMix = 0;
+  private holoNext = 0;
+  private holoSwapT = -9;
+  private holoT = 0;
+  private holoEye = new THREE.Vector3();
+  /** Thumbnails the hologram can show (your camera roll and catalog). */
+  holoSource: (() => string[]) | null = null;
   lightsOn = true;
 
   constructor() {
@@ -80,14 +105,16 @@ export class Interior {
     const W = INT.W;
 
     // floor + ceiling
-    const fl = new THREE.Mesh(rbox(W * 2, 0.2, 18, 0.08), floor);
-    fl.position.set(0, -0.1, 0);
+    const flatLen = INT.back - INT.noseZ + 0.1;
+    const flatMid = (INT.back + INT.noseZ - 0.1) / 2;
+    const fl = new THREE.Mesh(rbox(W * 2, 0.2, flatLen, 0.08), floor);
+    fl.position.set(0, -0.1, flatMid);
     this.root.add(fl);
     const rug = new THREE.Mesh(rbox(2.2, 0.03, 9.6, 0.01), toon('#b9a3d9'));
     rug.position.set(0, 0.01, 0);
     this.root.add(rug);
-    const ce = new THREE.Mesh(rbox(W * 2, 0.2, 18, 0.08), wallM);
-    ce.position.set(0, INT.ceil + 0.1, 0);
+    const ce = new THREE.Mesh(rbox(W * 2, 0.2, flatLen, 0.08), wallM);
+    ce.position.set(0, INT.ceil + 0.1, flatMid);
     this.root.add(ce);
     // ceiling light strips
     this.stripMat = toon('#fff6d8', { emissive: '#fff0c0', emissiveIntensity: 0.8 }).clone();
@@ -99,11 +126,9 @@ export class Interior {
 
     // --- walls (with window and door openings) ---
     // left outer wall: windows for science (z -4..-1) and stateroom (z 1..4)
-    this.wall('x', -W, -9, 9, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 1.0, b: 4.2, y0: 1.0, y1: 2.5 }], wallM);
-    // right outer wall: galley window, airlock door
-    this.wall('x', W, -9, 9, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 1.6, b: 3.4, y0: 0, y1: 2.6, door: true }], wallM);
-    // front: big windshield above the dash
-    this.wall('z', INT.front, -W, W, [{ a: -3.4, b: 3.4, y0: 0.9, y1: 3.0 }], wallM);
+    this.wall('x', -W, INT.noseZ, INT.back, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 1.0, b: 4.2, y0: 1.0, y1: 2.5 }], wallM);
+    // right outer wall: galley window, and the little gap behind the airlock hatch's porthole
+    this.wall('x', W, INT.noseZ, INT.back, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 2.27, b: 2.73, y0: 1.37, y1: 1.83 }], wallM);
     this.wall('z', INT.back, -W, W, [], wallM);
     // corridor walls with doorways
     this.wall('x', -1.2, -5, 5, [{ a: -3.6, b: -1.4, y0: 0, y1: 2.5 }, { a: 1.4, b: 3.6, y0: 0, y1: 2.5 }], wallM);
@@ -129,7 +154,6 @@ export class Interior {
       this.root.add(g);
       this.windowGlass.push(g);
     };
-    glass(6.8, 2.1, 0, 1.95, INT.front, 0);
     glass(3.4, 1.5, -W, 1.75, -2.5, Math.PI / 2);
     glass(3.2, 1.5, -W, 1.75, 2.6, Math.PI / 2);
     glass(3.4, 1.5, W, 1.75, -2.5, Math.PI / 2);
@@ -143,7 +167,8 @@ export class Interior {
       this.root.add(fr2);
     }
 
-    // --- cockpit ---
+    // --- cockpit: a rounded nose with a big wraparound window, like the bubble canopy outside ---
+    this.buildNose(wallM, floor, trim, glassMat);
     const seat = new THREE.Group();
     const cushion = new THREE.Mesh(rbox(1.0, 0.25, 0.9, 0.1), toon('#ff8fa3'));
     cushion.position.y = 0.55;
@@ -154,26 +179,25 @@ export class Interior {
     seat.add(cushion, back, stem);
     seat.position.copy(INT.seat);
     this.root.add(seat);
-    const dash = new THREE.Mesh(rbox(6.4, 0.9, 1.0, 0.25), wallM);
-    dash.position.set(0, 0.45, -8.4);
-    this.root.add(dash);
-    this.solid(-3.2, 3.2, -9, -7.9);
-    for (const [x, c] of [[-1.6, '#6ff0ff'], [0, '#9fffa8'], [1.6, '#ffb3f0']] as const) {
+    // the console curves round under the window; screens on it turn to face the pilot
+    const onDash = (f: number, inset: number, y: number) => new THREE.Vector3((W - inset) * Math.cos(f), y, INT.noseZ - (INT.noseB - inset) * Math.sin(f));
+    for (const [f, c] of [[Math.PI / 2 + 0.5, '#6ff0ff'], [Math.PI / 2, '#9fffa8'], [Math.PI / 2 - 0.5, '#ffb3f0']] as const) {
       const scr = toon(c, { emissive: c, emissiveIntensity: 0.7 });
       this.screens.push(scr);
       const s = new THREE.Mesh(rbox(1.2, 0.6, 0.08, 0.04), scr);
-      s.position.set(x, 1.15, -8.15);
-      s.rotation.x = -0.4;
+      s.position.copy(onDash(f, 0.5, 1.15));
+      s.rotation.set(-0.4, Math.atan2(INT.seat.x - s.position.x, INT.seat.z - s.position.z), 0, 'YXZ');
       this.root.add(s);
     }
     for (let i = 0; i < 8; i++) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), toon(['#ff6f91', '#ffd84a', '#5fd0cf'][i % 3], { emissive: ['#ff6f91', '#ffd84a', '#5fd0cf'][i % 3], emissiveIntensity: 0.6 }));
-      b.position.set(-1.4 + i * 0.4, 0.93, -7.95);
+      const c = ['#ff6f91', '#ffd84a', '#5fd0cf'][i % 3];
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), toon(c, { emissive: c, emissiveIntensity: 0.6 }));
+      b.position.copy(onDash(Math.PI / 2 - 0.7 + i * 0.2, 0.95, 0.93));
       this.root.add(b);
     }
     // little dashboard buddy (a bobble-head!)
     const buddy = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), toon('#ffd59e'));
-    buddy.position.set(2.6, 1.05, -8.1);
+    buddy.position.copy(onDash(0.55, 0.45, 1.05));
     this.root.add(buddy);
 
     // --- science station (left front) ---
@@ -181,20 +205,14 @@ export class Interior {
     desk.position.set(-3.45, 0.45, -2.5);
     this.root.add(desk);
     this.solid(-W, -2.9, -4, -1);
-    const sciScr = toon('#7fe8ff', { emissive: '#4fd6ff', emissiveIntensity: 0.8 });
-    this.screens.push(sciScr);
-    const bigScreen = new THREE.Mesh(rbox(0.08, 0.9, 1.6, 0.04), sciScr);
-    bigScreen.position.set(-3.8, 2.6, -2.5);
-    this.root.add(bigScreen);
+    this.buildPinCards(trim);
     this.holo = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 2), toon('#8fd3ff', { emissive: '#4fb6ff', emissiveIntensity: 0.6, transparent: true, opacity: 0.8 }));
     this.holo.position.set(-3.3, 1.5, -2.5);
     this.root.add(this.holo);
     const proj = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.1, 16), teal);
     proj.position.set(-3.3, 0.95, -2.5);
     this.root.add(proj);
-    const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.25, 0.6, 12), toon('#ff8fa3'));
-    stool.position.set(-2.4, 0.3, -2.5);
-    this.root.add(stool);
+    this.buildPhotoHolo();
 
     // --- galley (right front) ---
     const counter = new THREE.Mesh(rbox(0.9, 1.0, 3.6, 0.12), toon('#fff7ee'));
@@ -270,13 +288,7 @@ export class Interior {
     }
 
     // --- airlock (right rear) ---
-    const door = new THREE.Mesh(rbox(0.2, 2.6, 1.8, 0.15), toon('#ffb36b'));
-    door.position.set(W - 0.05, 1.3, 2.5);
-    this.root.add(door);
-    const doorWin = new THREE.Mesh(new THREE.CircleGeometry(0.3, 16), toon('#7fe8ff', { emissive: '#4fd6ff', emissiveIntensity: 0.5 }));
-    doorWin.position.set(W - 0.17, 1.8, 2.5);
-    doorWin.rotation.y = -Math.PI / 2;
-    this.root.add(doorWin);
+    this.buildHatch(navy, glassMat);
     this.walls.push({ minX: W - 0.3, maxX: W + 1, minZ: 1.4, maxZ: 3.6 });
     const stripe1 = new THREE.Mesh(rbox(0.05, 0.1, 1.9, 0.02), toon('#ffd84a', { emissive: '#ffd84a', emissiveIntensity: 0.6 }));
     stripe1.position.set(W - 0.2, 0.05, 2.5);
@@ -327,7 +339,7 @@ export class Interior {
     this.buildBioLab(navy);
 
     // warm room lights
-    for (const [x, z, c] of [[0, -7, '#fff2dd'], [-2.6, -2.5, '#dff6ff'], [2.6, -2.5, '#ffe6d0'], [-2.6, 2.5, '#ffe0f0'], [2.6, 2.5, '#fff2dd'], [0, 7, '#fff2dd']] as const) {
+    for (const [x, z, c] of [[0, -8.3, '#fff2dd'], [-2.6, -2.5, '#dff6ff'], [2.6, -2.5, '#ffe6d0'], [-2.6, 2.5, '#ffe0f0'], [2.6, 2.5, '#fff2dd'], [0, 7, '#fff2dd']] as const) {
       const l = new THREE.PointLight(c, 3.5, 7, 1.5);
       l.position.set(x, 2.8, z);
       this.root.add(l);
@@ -540,15 +552,17 @@ export class Interior {
     }
     // pipes along the ceiling corners, with clamps
     for (const sx of [-1, 1]) {
-      P('#9aa3c7', sx * 3.72, 2.97, 0, 0.07, 0.07, 17.8, cylX);
-      P('#ffb36b', sx * 3.52, 3.06, 0, 0.045, 0.045, 17.8, cylX);
-      for (let z = -8; z <= 8; z += 1.8) P('#3b3f6b', sx * 3.68, 3.02, z, 0.13, 0.17, 0.08);
+      // (they stop where the nose curves in)
+      const len = INT.back - INT.noseZ - 0.2, mid = (INT.back + INT.noseZ) / 2;
+      P('#9aa3c7', sx * 3.72, 2.97, mid, 0.07, 0.07, len, cylX);
+      P('#ffb36b', sx * 3.52, 3.06, mid, 0.045, 0.045, len, cylX);
+      for (let z = -7; z <= 8; z += 1.8) P('#3b3f6b', sx * 3.68, 3.02, z, 0.13, 0.17, 0.08);
     }
     // overhead switch panel in the cockpit
-    P('#3b3f6b', 0, INT.ceil - 0.05, -7.5, 2.4, 0.08, 1.0);
+    P('#3b3f6b', 0, INT.ceil - 0.05, -8.6, 2.4, 0.08, 1.0);
     const rng = new Rng('interior');
     for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
-      G(LIGHT, -0.95 + i * 0.38, INT.ceil - 0.1, -7.8 + j * 0.3, 0.12, 0.02, 0.08);
+      G(LIGHT, -0.95 + i * 0.38, INT.ceil - 0.1, -8.9 + j * 0.3, 0.12, 0.02, 0.08);
     }
 
     // greebles on the cargo hold's back wall
@@ -560,10 +574,7 @@ export class Interior {
       for (let i = 0; i < 4; i++) G(LIGHT, rng.range(x0, x1), rng.range(y0, y1), 8.82, 0.08, 0.05, 0.02);
     }
 
-    // airlock: glowing door rim and hazard stripes on the floor
-    G(LIGHT, W - 0.14, 1.3, 1.58, 0.04, 2.6, 0.04);
-    G(LIGHT, W - 0.14, 1.3, 3.42, 0.04, 2.6, 0.04);
-    G(LIGHT, W - 0.14, 2.62, 2.5, 0.04, 0.04, 1.88);
+    // airlock: hazard stripes on the floor
     for (let k = 0; k < 9; k++) P(k % 2 ? '#2a2140' : '#ffd84a', 3.55, 0.006, 1.7 + k * 0.2, 0.6, 0.012, 0.2);
 
     const sm = new THREE.Mesh(merge(solid), toon('#ffffff', { vertexColors: true }));
@@ -589,7 +600,7 @@ export class Interior {
       this.root.add(m);
     };
     for (const x of [-1.04, 1.04]) floorLine(x, 4.9, -4.9);
-    for (const x of [-1.7, 1.7]) floorLine(x, -5.1, -7.7);
+    for (const x of [-1.7, 1.7]) floorLine(x, -5.1, -9.4);
   }
 
   /** Register a trim-glow material so it dims when the lights go off. */
@@ -643,6 +654,250 @@ export class Interior {
     collide(cur, to);
   }
 
+  /** The cockpit's nose: curved walls with a wraparound window band, half-round floor and ceiling, and the curved console. */
+  private buildNose(wallM: THREE.Material, floorM: THREE.Material, trim: THREE.Material, glassMat: THREE.Material) {
+    const W = INT.W, Z = INT.noseZ, B = INT.noseB, H = INT.ceil;
+    const SILL = 0.85, TOP = 3.0;
+    // a slice of the half-ellipse (front half of a cylinder, squashed to the nose's shape)
+    const shell = (h: number, y: number, m: THREE.Material, open = true, k = 1) => {
+      const g = new THREE.CylinderGeometry(1, 1, h, 64, 1, open, Math.PI / 2, Math.PI);
+      g.scale(W * k, 1, B * k);
+      const mesh = new THREE.Mesh(g, m);
+      mesh.position.set(0, y + h / 2, Z);
+      this.root.add(mesh);
+      return mesh;
+    };
+    const wallDS = toon('#f7f1ea', { side: THREE.DoubleSide });
+    shell(SILL, 0, wallDS);
+    shell(H - TOP, TOP, wallDS);
+    this.windowGlass.push(shell(TOP - SILL, SILL, glassMat, true, 0.995));
+    shell(0.2, -0.2, floorM, false);
+    shell(0.2, H, wallM, false);
+    // trim along the sill and the top of the window, and a few slim struts
+    const along = (y: number, k: number) => new THREE.CatmullRomCurve3(Array.from({ length: 33 }, (_, i) => {
+      const f = (i / 32) * Math.PI;
+      return new THREE.Vector3(W * k * Math.cos(f), y, Z - B * k * Math.sin(f));
+    }));
+    for (const y of [SILL, TOP]) this.root.add(new THREE.Mesh(new THREE.TubeGeometry(along(y, 0.985), 64, 0.06, 6), trim));
+    for (const f of [Math.PI / 4, (3 * Math.PI) / 4]) {
+      const strut = new THREE.Mesh(rbox(0.1, TOP - SILL, 0.1, 0.03), trim);
+      strut.position.set(W * 0.985 * Math.cos(f), (SILL + TOP) / 2, Z - B * 0.985 * Math.sin(f));
+      this.root.add(strut);
+    }
+    // the console: a curved band hugging the window
+    const sh = new THREE.Shape();
+    const N = 48;
+    for (let i = 0; i <= N; i++) {
+      const f = (i / N) * Math.PI;
+      const x = (W - 0.1) * Math.cos(f), y = (B - 0.1) * Math.sin(f);
+      if (i) sh.lineTo(x, y); else sh.moveTo(x, y);
+    }
+    for (let i = N; i >= 0; i--) {
+      const f = (i / N) * Math.PI;
+      sh.lineTo((W - DASH) * Math.cos(f), (B - DASH) * Math.sin(f));
+    }
+    const dg = new THREE.ExtrudeGeometry(sh, { depth: 0.8, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 4 });
+    dg.rotateX(-Math.PI / 2);
+    const dash = new THREE.Mesh(dg, wallM);
+    dash.position.set(0, 0.05, Z);
+    this.root.add(dash);
+    // its square ends, where it meets the side walls
+    this.solid(W - DASH - 0.05, W, Z - 1, Z);
+    this.solid(-W, -W + DASH + 0.05, Z - 1, Z);
+  }
+
+  /** A round airlock hatch on the right wall: clamps round the rim, a handle, and a porthole you can see out of. */
+  private buildHatch(navy: THREE.Material, glassMat: THREE.Material) {
+    const g = new THREE.Group();
+    // the hatch faces into the room: local x runs along the wall (+Z), local z points in (-X)
+    g.position.set(INT.W - 0.1, 1.25, 2.5);
+    g.rotation.y = -Math.PI / 2;
+    const orange = toon('#ffb36b');
+    const R = 1.0, PORT = 0.35, PR = 0.2;
+    const disc = new THREE.Shape();
+    disc.absarc(0, 0, R, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.absarc(0, PORT, PR, 0, Math.PI * 2, true);
+    disc.holes.push(hole);
+    const door = new THREE.Mesh(new THREE.ExtrudeGeometry(disc, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2, curveSegments: 48 }), orange);
+    door.position.z = 0.02;
+    addOutline(door, 0.015);
+    // a darker collar round the opening, and the clamps that hold the hatch shut
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(R + 0.07, 0.08, 8, 48), navy);
+    collar.position.z = 0.05;
+    g.add(door, collar);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const clamp = new THREE.Mesh(rbox(0.16, 0.28, 0.12, 0.04), toon('#9aa3c7'));
+      clamp.position.set(Math.cos(a) * (R + 0.02), Math.sin(a) * (R + 0.02), 0.17);
+      clamp.rotation.z = a - Math.PI / 2;
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.04, 8).rotateX(Math.PI / 2), navy);
+      bolt.position.set(0, -0.06, 0.07);
+      clamp.add(bolt);
+      g.add(clamp);
+    }
+    // the handle: a chunky bar on two posts, just below the middle
+    const bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.5, 4, 8).rotateZ(Math.PI / 2), navy);
+    bar.position.set(0, -0.2, 0.3);
+    g.add(bar);
+    for (const x of [-0.24, 0.24]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 8).rotateX(Math.PI / 2), navy);
+      post.position.set(x, -0.2, 0.22);
+      g.add(post);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.06, 20).rotateX(Math.PI / 2), toon('#ffd84a'));
+    hub.position.set(0, -0.2, 0.17);
+    g.add(hub);
+    // the porthole: a rim and a pane of glass, with the real outside beyond
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(PR + 0.02, 0.045, 8, 32), navy);
+    rim.position.set(0, PORT, 0.16);
+    const pane = new THREE.Mesh(new THREE.CircleGeometry(PR, 32), glassMat);
+    pane.position.set(0, PORT, 0.08);
+    this.windowGlass.push(pane);
+    g.add(rim, pane);
+    // a soft glow round the hatch (dims with the lights)
+    const glow = new THREE.Mesh(new THREE.TorusGeometry(R + 0.19, 0.025, 6, 64), this.trim(new THREE.MeshBasicMaterial({ color: LIGHT, transparent: true, opacity: LIGHT_OPACITY })));
+    glow.position.z = 0.03;
+    g.add(glow);
+    this.root.add(g);
+  }
+
+  /** Three cards hanging above the science window, showing whatever hints you've pinned in the catalog. */
+  private buildPinCards(trim: THREE.Material) {
+    const rodMat = toon('#9aa3c7');
+    // first pin on the left as you face the window
+    for (const z of [-1.55, -2.5, -3.45]) {
+      const g = new THREE.Group();
+      g.position.set(-3.42, 2.74, z);
+      g.rotation.set(0.18, Math.PI / 2, 0, 'YXZ');
+      const back = new THREE.Mesh(rbox(0.86, 0.56, 0.04, 0.03), trim);
+      back.position.z = -0.025;
+      addOutline(back, 0.01);
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 320;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), new THREE.MeshBasicMaterial({ map: tex }));
+      g.add(back, face);
+      for (const x of [-0.3, 0.3]) {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 6), rodMat);
+        rod.position.set(x, 0.5, -0.03);
+        g.add(rod);
+      }
+      this.root.add(g);
+      this.pinCards.push({ ctx: canvas.getContext('2d')!, tex });
+    }
+    this.setPins([]);
+    // the cards use the game's font: draw them again once it has loaded
+    document.fonts?.ready.then(() => this.setPins(this.lastPins));
+  }
+
+  /** Show the pinned hints (up to three) on the science room's cards; empty cards invite you to pin some. */
+  setPins(pins: PinCard[]) {
+    this.lastPins = pins;
+    this.pinCards.forEach((card, i) => {
+      drawPinCard(card.ctx, pins[i] ?? null);
+      card.tex.needsUpdate = true;
+    });
+  }
+
+  /** The science station's photo hologram: a flickering picture over the projector, with a beam of light under it. */
+  private buildPhotoHolo() {
+    this.holoMat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, time: { value: 0 }, fade: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `
+        uniform sampler2D map; uniform float time; uniform float fade; varying vec2 vUv;
+        float box(float a, float b) {
+          return smoothstep(a, b, vUv.x) * smoothstep(a, b, 1.0 - vUv.x) * smoothstep(a, b, vUv.y) * smoothstep(a, b, 1.0 - vUv.y);
+        }
+        void main() {
+          vec3 c = texture2D(map, vUv).rgb;
+          float l = dot(c, vec3(0.299, 0.587, 0.114));
+          // the photo, washed a little towards hologram-blue, with scanlines and a flicker
+          vec3 holo = mix(c, vec3(0.3, 0.85, 1.0) * (0.3 + l), 0.35);
+          holo *= 0.82 + 0.18 * sin(vUv.y * 240.0 - time * 7.0);
+          holo *= 0.92 + 0.08 * sin(time * 41.0) * sin(time * 7.3);
+          // a bright rim round the picture
+          float inner = box(0.025, 0.06), outer = box(0.0, 0.012);
+          float rim = clamp(outer - inner, 0.0, 1.0);
+          holo = mix(holo, vec3(0.6, 0.97, 1.0), rim);
+          gl_FragColor = vec4(holo, fade * (inner * 0.82 + rim * 0.9));
+          #include <colorspace_fragment>
+        }`,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.holoMat.opacity = 0.3; // see-through, as far as line-of-sight checks go
+    this.holoCard = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.holoMat);
+    this.holoCard.position.set(-3.3, 1.58, -2.5);
+    this.holoCard.visible = false;
+    const beamMat = new THREE.MeshBasicMaterial({ color: '#7ff6ff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.holoBeam = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.3, 24, 1, true).rotateX(Math.PI), beamMat);
+    this.holoBeam.position.set(-3.3, 1.12, -2.5);
+    this.holoBeam.visible = false;
+    this.root.add(this.holoCard, this.holoBeam);
+  }
+
+  /** Tell the hologram whether you're standing at the science station (and where your eyes are, ship-local). Every frame aboard. */
+  holoFocus(near: boolean, eyeLocal: THREE.Vector3) {
+    this.holoNear = near;
+    this.holoEye.copy(eyeLocal);
+  }
+
+  /** Pick another photo for the hologram (not the one showing, if there's a choice). */
+  private nextHoloPhoto() {
+    const urls = this.holoSource?.() ?? [];
+    if (!urls.length) { this.holoUrl = null; return; }
+    const pool = urls.length > 1 ? urls.filter((u) => u !== this.holoUrl) : urls;
+    const url = pool[Math.floor(Math.random() * pool.length)];
+    const show = (tex: THREE.Texture) => {
+      this.holoUrl = url;
+      this.holoMat.uniforms.map.value = tex;
+      const img = tex.image as { width: number; height: number };
+      const aspect = img.width / img.height;
+      const h = Math.min(0.62, 1.0 / aspect);
+      this.holoCard.userData.w = h * aspect;
+      this.holoCard.scale.set(h * aspect, h, 1);
+      this.holoSwapT = this.holoT;
+    };
+    const cached = this.holoTex.get(url);
+    if (cached) { show(cached); return; }
+    new THREE.TextureLoader().load(url, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      if (this.holoTex.size > 40) { const [k, old] = this.holoTex.entries().next().value!; old.dispose(); this.holoTex.delete(k); }
+      this.holoTex.set(url, tex);
+      if (this.holoNear) show(tex);
+    });
+  }
+
+  private updatePhotoHolo(t: number) {
+    const dt = Math.min(0.1, Math.max(0, t - this.holoT));
+    this.holoT = t;
+    if (this.holoNear && t >= this.holoNext) { this.holoNext = t + 2.5; this.nextHoloPhoto(); }
+    if (!this.holoNear) this.holoNext = 0;
+    const want = this.holoNear && this.holoUrl ? 1 : 0;
+    this.holoMix += (want - this.holoMix) * Math.min(1, dt * 5);
+    const m = this.holoMix;
+    // the globe shrinks away as the photos come in
+    this.holo.scale.setScalar(Math.max(0.001, 1 - m));
+    this.holo.visible = m < 0.99;
+    this.holoCard.visible = this.holoBeam.visible = m > 0.01;
+    if (!this.holoCard.visible) return;
+    // each new photo flickers in, stretched thin for a moment
+    const since = t - this.holoSwapT;
+    const pop = Math.min(1, since / 0.3);
+    this.holoMat.uniforms.time.value = t;
+    this.holoMat.uniforms.fade.value = m * pop * (since < 0.3 && Math.sin(since * 90) > 0.3 ? 0.4 : 1);
+    this.holoCard.position.y = 1.58 + Math.sin(t * 1.5) * 0.03;
+    this.holoCard.rotation.y = Math.atan2(this.holoEye.x - this.holoCard.position.x, this.holoEye.z - this.holoCard.position.z);
+    this.holoCard.scale.x = (this.holoCard.userData.w ?? 0.8) * (0.3 + 0.7 * pop);
+    (this.holoBeam.material as THREE.MeshBasicMaterial).opacity = m * 0.14;
+  }
+
   register(i: Interactable) {
     this.interactables.push(i);
   }
@@ -684,6 +939,7 @@ export class Interior {
     this.follow(shipMatrix);
     this.holo.rotation.y = t * 0.6;
     this.holo.position.y = 1.5 + Math.sin(t * 1.5) * 0.05;
+    this.updatePhotoHolo(t);
     this.screens.forEach((s, i) => (s.emissiveIntensity = 0.6 + Math.sin(t * 2 + i) * 0.15));
     const pulse = Math.max(0, this.podPulseUntil - performance.now() / 1000);
     for (const m of this.podGlow) m.emissiveIntensity = 0.5 + Math.sin(t * 2) * 0.15 + (pulse > 0 ? 1.5 + Math.sin(t * 25) * 0.8 : 0);
@@ -697,6 +953,17 @@ export class Interior {
     if (d.y < -1e-4) t = Math.min(t, (0.3 - o.y) / d.y);
     const exit = (p: number, v: number, lo: number, hi: number) => (v > 1e-6 ? (hi - p) / v : v < -1e-6 ? (lo - p) / v : Infinity);
     t = Math.min(t, exit(o.x, d.x, -INT.W + pad, INT.W - pad), exit(o.z, d.z, INT.front + pad, INT.back - pad));
+    // the rounded nose: where the ray leaves the half-ellipse, if it leaves through the curved part
+    const A = INT.W - pad, B = INT.noseB - pad;
+    const ox = o.x / A, oz = (o.z - INT.noseZ) / B, dx = d.x / A, dz = d.z / B;
+    const qa = dx * dx + dz * dz;
+    if (qa > 1e-9) {
+      const qb = ox * dx + oz * dz, disc = qb * qb - qa * (ox * ox + oz * oz - 1);
+      if (disc >= 0) {
+        const te = (-qb + Math.sqrt(disc)) / qa;
+        if (te > 0 && o.z + d.z * te < INT.noseZ) t = Math.min(t, te);
+      }
+    }
     for (const b of this.walls) {
       if (b.off) continue;
       let t0 = -Infinity, t1 = Infinity;
@@ -796,5 +1063,80 @@ export class Interior {
     }
     p.x = Math.max(-INT.W + r, Math.min(INT.W - r, p.x));
     p.z = Math.max(INT.front + r, Math.min(INT.back - r, p.z));
+    // in the nose, stay behind the curved console
+    if (p.z < INT.noseZ) {
+      const A = INT.W - DASH - r, B = INT.noseB - DASH - r;
+      const k = Math.hypot(p.x / A, (p.z - INT.noseZ) / B);
+      if (k > 1) { p.x /= k; p.z = INT.noseZ + (p.z - INT.noseZ) / k; }
+    }
   }
+}
+
+/** Draw one pinned-hint card (or an empty one inviting you to pin a hint). */
+function drawPinCard(g: CanvasRenderingContext2D, pin: PinCard | null) {
+  const W = g.canvas.width, H = g.canvas.height;
+  g.clearRect(0, 0, W, H);
+  const round = (x: number, y: number, w: number, h: number, r: number) => {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+  };
+  const font = (px: number, weight = 500) => `${weight} ${px}px Fredoka, "Trebuchet MS", sans-serif`;
+  if (!pin) {
+    g.fillStyle = '#efe9f5';
+    g.fillRect(0, 0, W, H);
+    round(18, 18, W - 36, H - 36, 22);
+    g.setLineDash([16, 12]);
+    g.lineWidth = 5;
+    g.strokeStyle = '#c9bedb';
+    g.stroke();
+    g.setLineDash([]);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = font(64);
+    g.fillText('📌', W / 2, H / 2 - 52);
+    g.fillStyle = '#8a80a3';
+    g.font = font(36, 600);
+    g.fillText('Pin a hint', W / 2, H / 2 + 22);
+    g.font = font(28);
+    g.fillText('from the Catalog', W / 2, H / 2 + 64);
+    return;
+  }
+  g.fillStyle = '#fffaf2';
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = '#ffe2c4';
+  g.fillRect(0, 0, W, 78);
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  g.font = font(46);
+  g.fillText(pin.icon, 22, 41);
+  g.fillStyle = '#3b3f6b';
+  g.font = font(32, 600);
+  g.fillText(clip(g, pin.title.split(' · ')[0] === 'Request' ? pin.title : pin.title.split(' · ')[0], W - 160), 88, 41);
+  g.font = font(40);
+  g.textAlign = 'right';
+  g.fillText('📌', W - 18, 41);
+  // the clue, wrapped
+  g.textAlign = 'left';
+  g.textBaseline = 'top';
+  g.fillStyle = '#5a5470';
+  g.font = font(32);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of pin.clue.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (g.measureText(next).width > W - 44 && line) { lines.push(line); line = word; }
+    else line = next;
+  }
+  if (line) lines.push(line);
+  const MAX = 5;
+  if (lines.length > MAX) { lines.length = MAX; lines[MAX - 1] = clip(g, lines[MAX - 1] + '…', W - 44, true); }
+  lines.forEach((l, i) => g.fillText(l, 22, 96 + i * 42));
+}
+
+/** Shorten text to fit a width, ending in an ellipsis. */
+function clip(g: CanvasRenderingContext2D, text: string, width: number, force = false): string {
+  if (g.measureText(text).width <= width && !force) return text;
+  let t = text.replace(/…$/, '');
+  while (t.length > 1 && g.measureText(t + '…').width > width) t = t.slice(0, -1);
+  return t + '…';
 }
