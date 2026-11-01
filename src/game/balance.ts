@@ -4,7 +4,13 @@
  */
 export const BALANCE = {
   /** Multiplies every photo's sale value: creatures, plants, landmarks, views and rare events. */
-  photoReward: 0.5,
+  photoReward: 0.3,
+  /** Value of a better photo (more stars) of something you've already photographed, relative to a first photo. */
+  betterShot: 0.5,
+  /** Value of a repeat photo of the same thing (no more stars): 0 makes repeats worthless, so one critter can't be farmed. */
+  duplicate: 0,
+  /** Value of a repeat photo of a view or rare event you've already got. */
+  repeatScenery: 0,
   /** Multiplies the bonus for completing a catalog section (and the whole catalog). */
   catalogReward: 1,
   /** Multiplies request board payouts. */

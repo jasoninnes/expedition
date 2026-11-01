@@ -73,7 +73,7 @@ export class Game {
   /** Autopilot can only be engaged from the pilot seat or the star chart station beside it. */
   mapCanEngage = false;
   /** Third-person camera on foot and inside the ship (V toggles; framing a photo is always first person). */
-  thirdPerson = true;
+  thirdPerson = false;
   readonly player = new PlayerModel();
   /** Economy knobs, exposed for live tuning from the console (game.balance.photoReward = 0.3). */
   readonly balance = BALANCE;
@@ -132,7 +132,8 @@ export class Game {
     if (saved && (!urlSeed || urlSeed === saved.seed)) this.progress = saved;
     else this.progress = new Progress(urlSeed || randomSeed());
 
-    try { this.thirdPerson = localStorage.getItem(VIEW_KEY) !== '1'; } catch { /* ignore */ }
+    // first person to begin with; the V toggle is remembered
+    try { this.thirdPerson = localStorage.getItem(VIEW_KEY) === '3'; } catch { /* ignore */ }
 
     // The browser itself releases pointer lock on Esc (the key may never reach us), so losing the lock opens the pause menu.
     document.addEventListener('pointerlockchange', () => {
@@ -321,6 +322,10 @@ export class Game {
       this.engageMapSelection();
     }
     if (i.hit('view') && this.mode !== 'pilot') this.toggleView();
+    if (i.hitAny('roll')) {
+      if (this.ui.panelOpen === 'roll') this.ui.closePanel();
+      else if (!this.ui.panelOpen) this.openRoll();
+    }
   }
 
   private toggleView() {
@@ -1239,11 +1244,11 @@ export class Game {
       ui.hint(`${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
     } else if (this.mode === 'interior') {
       ui.prompt(this.focused ? this.focused.label() : null);
-      ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${KB('map')} star chart · ${KB('view')} view`);
+      ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${KB('map')} star chart · ${KB('roll')} photos · ${KB('view')} view`);
     } else {
       ui.hint(this.framing
         ? `${K('Left-click')}/${KB('use')} snap · ${K('Wheel')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`
-        : `${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''}${pr.has('whistle') ? ` · ${KB('whistle')} whistle` : ''} · ${KB('view')} view`);
+        : `${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''}${pr.has('whistle') ? ` · ${KB('whistle')} whistle` : ''} · ${KB('roll')} photos · ${KB('view')} view`);
     }
 
     // viewfinder readout
@@ -1333,20 +1338,25 @@ export class Game {
     document.getElementById('panel-help')!.onclick = () => this.showBriefing();
   }
 
+  /** Pause menu: system things only (the catalog lives at the science station and the Home Station). */
   openPause() {
-    this.catalogPage = this.catalogHere();
     this.paused = true;
-    this.ui.openPanel('pause', 'Paused', [{ id: 'pause', label: 'Menu' }, { id: 'help', label: 'Controls' }, { id: 'catalog', label: 'Catalog' }], 'pause', (t, b) => {
+    this.ui.openPanel('pause', 'Paused', [{ id: 'pause', label: 'Menu' }, { id: 'help', label: 'Controls' }], 'pause', (t, b) => {
       if (t === 'pause') pauseTab(this, b);
-      else if (t === 'help') helpTab(b);
-      else catalogTab(this, b);
+      else helpTab(b);
     });
     this.panelOpened();
     const prev = this.ui.onPanelClose;
     this.ui.onPanelClose = () => { this.paused = false; prev?.(); };
   }
 
-  openMap(canEngage: boolean) {
+  /** Quick look at the camera roll, anywhere (a hotkey): photos with their tags and value. */
+  openRoll() {
+    this.ui.openPanel('roll', 'Camera Roll', [{ id: 'roll', label: `📷 ${this.progress.roll.length}/${this.progress.rollMax}` }], 'roll', (_t, b) => rollTab(this, b, false));
+    this.panelOpened();
+  }
+
+    openMap(canEngage: boolean) {
     this.mapCanEngage = canEngage;
     this.ui.openPanel('map', 'Star Chart', [{ id: 'map', label: 'System' }], 'map', (_t, b) => mapTab(this, b));
     this.panelOpened();
@@ -1410,6 +1420,7 @@ export class Game {
     const paid = done.reduce((a, r) => a + r.reward, 0);
     pr.requests = pr.requests.filter((r) => !done.includes(r));
     refillRequests(this.sys, pr);
+    this.renderPins();
     pr.credits += total + bonus + paid;
     pr.totalEarned += total + bonus + paid;
     pr.roll = [];
@@ -1542,6 +1553,7 @@ export class Game {
 
   private onEventEnd(e: RareEvent) {
     this.progress.requests = this.progress.requests.filter((r) => r.eventUid !== e.uid || r.ready);
+    this.renderPins();
   }
 
   /** Turn a photo into a shareable postcard: preview, then download, copy or share. */
@@ -1582,9 +1594,25 @@ export class Game {
     if (share) share.onclick = () => navigator.share({ files: [file], title: `Greetings from ${p.planetName}!`, text: `${POSTCARD_TAG} ${POSTCARD_LINK}` }).catch(() => {});
   }
 
-  /** Show the pinned clues on the HUD. */
+  /** Show the pinned clues (catalog entries and requests) on the HUD. */
   renderPins() {
-    this.ui.setPins(this.progress.pins.map((id) => ({ id, ...pinClue(this.sys, id, this.progress)! })).filter((p) => p.clue));
+    const pr = this.progress;
+    // a request that's gone (delivered, or its event ended) takes its pin with it
+    pr.pins = pr.pins.filter((id) => !id.startsWith('R-') || pr.requests.some((r) => `R-${r.id}` === id));
+    this.ui.setPins(pr.pins.map((id) => {
+      if (id.startsWith('R-')) {
+        const r = pr.requests.find((x) => `R-${x.id}` === id)!;
+        return { id, icon: r.icon, title: `Request · ✦ ${r.reward}`, clue: r.text.replace(/<[^>]+>/g, '') };
+      }
+      return { id, ...pinClue(this.sys, id, pr)! };
+    }).filter((p) => p.clue));
+  }
+
+  unpinAll() {
+    this.progress.pins = [];
+    audio.blip();
+    this.progress.save();
+    this.renderPins();
   }
 
   /** Pin or unpin a catalog entry's clue (up to three at once). */
@@ -1600,10 +1628,10 @@ export class Game {
 
   /** Every new photo: tick off pinned clues it captures, and cheer if it fills a request. */
   private onPhotoTaken(photo: Photo) {
-    const filled = this.progress.requests.filter((r) => !r.ready && fills(r, photo));
-    for (const r of filled) r.ready = true;
-    if (filled.length) setTimeout(() => this.ui.toast(`📋 That photo fills a request! Sell it at the station for ✦ ${filled.reduce((a, r) => a + r.reward, 0)}`, false, 4500), 900);
     const ids = new Set([photo.subjectId, ...(photo.subjects ?? []), ...(photo.scenery ?? []).map((s) => s.id)].filter(Boolean) as string[]);
+    const filled = this.progress.requests.filter((r) => !r.ready && fills(r, photo));
+    for (const r of filled) { r.ready = true; ids.add(`R-${r.id}`); }
+    if (filled.length) setTimeout(() => this.ui.toast(`📋 That photo fills a request! Sell it at the station for ✦ ${filled.reduce((a, r) => a + r.reward, 0)}`, false, 4500), 900);
     const done = this.progress.pins.filter((id) => ids.has(id));
     if (done.length) this.ui.completePins(done, () => { this.progress.pins = this.progress.pins.filter((id) => !done.includes(id)); this.renderPins(); });
   }

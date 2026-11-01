@@ -13,7 +13,7 @@ Open http://localhost:5173 and click **Begin**. `?seed=anything` in the URL gene
 
 ## Controls
 
-These are the defaults. Every keyboard control can be remapped on the Controls tab of the pause menu (Esc), which also switches crouch between hold and toggle. Hints and messages always show your current keys.
+These are the defaults. Every keyboard control can be remapped on the Controls tab of the pause menu (Esc), which also switches crouch between hold and toggle and sets mouse sensitivity. Hints and messages always show your current keys.
 
 | | |
 |---|---|
@@ -22,7 +22,7 @@ These are the defaults. Every keyboard control can be remapped on the Controls t
 | **On foot** | WASD · Shift sprint · C crouch · Space jump, hold for jetpack · E board ship · B drop bait · R recall ship |
 | **Camera** | Hold right-click to frame · left-click or E to snap · wheel to zoom · F for the UV filter |
 | **View** | V first/third person (on foot and inside the ship; remembered) · wheel camera distance · framing a photo is always first person |
-| **Other** | N music · Esc closes the open window, or pauses when none is open |
+| **Other** | Tab camera roll · N music · Esc closes the open window, or pauses when none is open |
 
 ## Worlds and suits
 

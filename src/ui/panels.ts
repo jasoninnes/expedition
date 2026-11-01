@@ -36,6 +36,7 @@ function showNotes(g: Game, side: HTMLElement, id: string, photo?: PostcardPhoto
   const got = photo ?? g.progress.catalog[id];
   const notes = fieldNotes(g.sys, id, g.progress, !!got);
   side.innerHTML = '';
+  side.dataset.id = id;
   if (!notes) { side.appendChild(el(`<div class="fn-empty">No field notes for this one.</div>`)); return; }
   const facts = notes.facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   const tips = notes.tips.length ? `<h4>${notes.tipsTitle}</h4><ul>${notes.tips.map((t) => `<li>${t}</li>`).join('')}</ul>` : '';
@@ -51,17 +52,30 @@ function showNotes(g: Game, side: HTMLElement, id: string, photo?: PostcardPhoto
   </div>`));
   const actions = el('<div class="fn-actions"></div>');
   if (!got) {
+    // pinning is how you take a bit of the catalog with you, so the button sits up top
     const pinned = g.progress.pins.includes(id);
-    const b = el(`<button class="btn ${pinned ? '' : 'pink'}">${pinned ? '📌 Unpin clue' : '📌 Pin clue to screen'}</button>`) as HTMLButtonElement;
-    b.onclick = () => { g.togglePin(id); showNotes(g, side, id, photo); };
+    const b = el(`<button class="btn ${pinned ? '' : 'pink'}">${pinned ? '📌 Unpin this clue' : '📌 Pin this clue to your screen'}</button>`) as HTMLButtonElement;
+    b.onclick = () => { g.togglePin(id); syncPinMarks(g, side.closest('.cat-page') ?? side.parentElement!); showNotes(g, side, id, photo); };
     actions.appendChild(b);
+    side.prepend(actions);
   } else {
     const b = el(`<button class="btn teal">💌 Make a postcard</button>`) as HTMLButtonElement;
     b.onclick = () => g.makePostcard(id, photo);
     actions.appendChild(b);
+    side.appendChild(actions);
   }
-  side.appendChild(actions);
   side.scrollTop = 0;
+}
+
+/** Update every card's pinned look (and its pin button) to match the current pins. */
+function syncPinMarks(g: Game, root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('.card[data-id]').forEach((c) => {
+    const on = g.progress.pins.includes(c.dataset.id!);
+    c.classList.toggle('pinned-clue', on);
+    const b = c.querySelector<HTMLElement>('.pin-btn');
+    if (b) b.title = on ? 'Unpin this clue' : 'Pin this clue to your screen';
+  });
+  root.querySelectorAll<HTMLElement>('.unpin-all').forEach((b) => setUnpinAll(g, b));
 }
 
 /** Make a card selectable: clicking it highlights it and shows its notes. */
@@ -95,12 +109,22 @@ export function rollTab(g: Game, body: HTMLElement, canSell: boolean) {
   main.appendChild(head);
   const grid = el('<div class="grid"></div>');
   for (const p of roll) {
-    const card = el(`<div class="card"><img src="${p.thumb}"/><div class="val">✦ ${p.value}</div><div class="name">${esc(p.subjectName)}</div><div class="stars">${stars(p.stars)}</div><div class="meta">${esc(p.tags.join(' · ') || p.planetName)}</div></div>`);
+    const forRequest = g.progress.requests.some((r) => fills(r, p));
+    const card = el(`<div class="card"><img src="${p.thumb}"/><div class="val${p.value ? '' : ' zero'}">✦ ${p.value}</div><div class="name">${esc(p.subjectName)}</div><div class="stars">${stars(p.stars)}</div>
+      <div class="tags">${p.tags.map((t) => `<span class="tag ${tagClass(t)}">${esc(t)}</span>`).join('')}${forRequest ? '<span class="tag req">📋 Request</span>' : ''}</div><div class="meta">${esc(p.planetName)}</div></div>`);
     const id = p.subjectId ?? p.scenery?.[0]?.id;
     if (id) selectable(card, grid, () => showNotes(g, side, id, { thumb: p.thumb, name: p.subjectName, stars: p.stars, planetName: p.planetName, photoId: p.id }));
     grid.appendChild(card);
   }
   main.appendChild(grid);
+}
+
+/** Colour-code the little scoring tags on a photo. */
+function tagClass(t: string): string {
+  if (t.includes('NEW!')) return 'new';
+  if (t === 'Duplicate') return 'dup';
+  if (t === 'Better shot!') return 'better';
+  return 'beh';
 }
 
 /** A catalog entry as the player knows it: reported (sold, in the catalog) or provisional (only on the camera roll so far). */
@@ -136,6 +160,20 @@ export function catalogTab(g: Game, body: HTMLElement) {
   else catalogHome(g, body, sections);
 }
 
+/** "Unpin all" (hidden while nothing is pinned; syncPinMarks keeps its count up to date). */
+function unpinAllButton(g: Game, body: HTMLElement): HTMLElement {
+  const b = el(`<button class="btn unpin-all"></button>`) as HTMLButtonElement;
+  b.onclick = () => { g.unpinAll(); body.innerHTML = ''; catalogTab(g, body); };
+  setUnpinAll(g, b);
+  return b;
+}
+
+function setUnpinAll(g: Game, b: HTMLElement) {
+  const n = g.progress.pins.length;
+  b.textContent = `📌 Unpin all (${n})`;
+  b.classList.toggle('hidden', !n);
+}
+
 function openPage(g: Game, body: HTMLElement, key: string | null) {
   g.catalogPage = key;
   audio.blip();
@@ -163,7 +201,9 @@ function catalogHome(g: Game, body: HTMLElement, sections: CatalogSection[]) {
   const counts = sections.map((s) => { const c = countFound(g, s); found += c.found; roll += c.roll; total += c.total; return c; });
   const pct = total ? Math.round((found / total) * 100) : 0;
   const pctRoll = total ? Math.round(((found + roll) / total) * 100) : 0;
-  body.appendChild(el(`<div class="bar-row"><b>Discovered ${found} / ${total}</b>${roll ? `<span class="meta">+${roll} on camera roll</span>` : ''}<div class="progress"><div class="roll" style="width:${pctRoll}%"></div><div style="width:${pct}%"></div></div><b>${pct}%</b></div>`));
+  const bar = el(`<div class="bar-row"><b>Discovered ${found} / ${total}</b>${roll ? `<span class="meta">+${roll} on camera roll</span>` : ''}<div class="progress"><div class="roll" style="width:${pctRoll}%"></div><div style="width:${pct}%"></div></div><b>${pct}%</b></div>`);
+  bar.appendChild(unpinAllButton(g, body));
+  body.appendChild(bar);
   const here = g.catalogHere();
   const grid = el('<div class="cat-tiles"></div>');
   sections.forEach((s, i) => {
@@ -211,6 +251,7 @@ function catalogNav(g: Game, body: HTMLElement, sections: CatalogSection[], acti
     chip.onclick = () => openPage(g, body, it.key);
     chips.appendChild(chip);
   }
+  nav.appendChild(unpinAllButton(g, body));
   // keep the active chip in view
   requestAnimationFrame(() => chips.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
   return nav;
@@ -237,12 +278,19 @@ function sectionPage(g: Game, body: HTMLElement, sections: CatalogSection[], s: 
       selectable(card, grid, () => showNotes(g, side, e.id, st.photo, st.provisional));
     } else {
       const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? '✿' : e.kind === 'scenery' ? '🌅' : '⛰';
-      card = el(`<div class="card locked${g.progress.pins.includes(e.id) ? ' pinned-clue' : ''}"><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`);
+      card = el(`<div class="card locked" data-id="${e.id}"><button class="pin-btn">📌</button><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`);
       selectable(card, grid, () => showNotes(g, side, e.id));
+      (card.querySelector('.pin-btn') as HTMLElement).onclick = (ev) => {
+        ev.stopPropagation();
+        g.togglePin(e.id);
+        syncPinMarks(g, page);
+        if (side.dataset.id === e.id) showNotes(g, side, e.id);
+      };
     }
     grid.appendChild(card);
   }
   main.appendChild(grid);
+  syncPinMarks(g, page);
 }
 
 function sightingsPage(g: Game, body: HTMLElement, sections: CatalogSection[]) {
@@ -264,7 +312,9 @@ function sightingsPage(g: Game, body: HTMLElement, sections: CatalogSection[]) {
 }
 
 export function shopTab(g: Game, body: HTMLElement) {
-  body.appendChild(el(`<div class="bar-row"><div style="font-size:18px;font-weight:600">You have <b>✦ ${g.progress.credits}</b></div></div>`));
+  // the balance stays pinned to the top, right-aligned above the prices
+  body.style.height = '';
+  body.appendChild(el(`<div class="shop-head"><div class="meta">Upgrades & supplies</div><div class="shop-balance">You have <b>✦ ${g.progress.credits.toLocaleString()}</b></div></div>`));
   for (const it of ITEMS) {
     const owned = !it.berries && g.progress.has(it.id);
     const locked = it.requires && !g.progress.has(it.requires);
@@ -339,13 +389,20 @@ export function helpTab(body: HTMLElement, note = '') {
     }
     cols.appendChild(sec);
   }
-  cols.appendChild(el(`<div class="ctl-sec"><h4>Mouse</h4>
+  const mouse = el(`<div class="ctl-sec"><h4>Mouse</h4>
+    <div class="ctl-row"><span class="ctl-label">Sensitivity</span><input class="sens" type="range" min="0.2" max="3" step="0.05"/><span class="sens-val"></span></div>
     <div class="ctl-row"><span class="ctl-label">Look · steer</span>${K('Mouse')}</div>
     <div class="ctl-row"><span class="ctl-label">Frame a photo (hold)</span>${K('Right-click')}</div>
     <div class="ctl-row"><span class="ctl-label">Snap (or ${KB('use')})</span>${K('Left-click')}</div>
     <div class="ctl-row"><span class="ctl-label">Zoom · camera distance</span>${K('Wheel')}</div>
     <div class="ctl-row"><span class="ctl-label">Close window · pause</span>${K('Esc')}</div>
-  </div>`));
+  </div>`);
+  const sens = mouse.querySelector('.sens') as HTMLInputElement;
+  const sensVal = mouse.querySelector('.sens-val') as HTMLElement;
+  sens.value = String(controls.sensitivity);
+  sensVal.textContent = `${controls.sensitivity.toFixed(2)}×`;
+  sens.oninput = () => { controls.sensitivity = +sens.value; sensVal.textContent = `${controls.sensitivity.toFixed(2)}×`; controls.save(); };
+  cols.appendChild(mouse);
   cols.appendChild(el(`<div class="ctl-sec ctl-tips"><h4>Tips</h4>
     Bigger, centred, facing-you shots earn more stars. Sleeping, snacking, splashing or happy critters earn bonuses!<br/>
     Sunsets, other planets, moons, rings and your ship are worth snapping too.<br/>
@@ -521,7 +578,15 @@ export function requestsTab(g: Game, body: HTMLElement, atStation: boolean) {
     const ev = r.eventUid ? g.events.active.find((e) => e.uid === r.eventUid) : null;
     const status = ready ? `<div class="status ready">✔ You have this shot${atStation ? '. Sell your photos to deliver it!' : '. Sell it at the station!'}</div>`
       : ev ? `<div class="status">⏳ ${clock(ev.timeLeft(g.time))} left · ${esc(ev.planet.name)}</div>` : '';
-    body.appendChild(el(`<div class="req${r.urgent ? ' urgent' : ''}"><div class="icon">${r.icon}</div><div class="info">${r.text}${status}</div><div class="reward">✦ ${r.reward}</div></div>`));
+    const pid = `R-${r.id}`;
+    const pinned = pr.pins.includes(pid);
+    const row = el(`<div class="req${r.urgent ? ' urgent' : ''}${pinned ? ' pinned' : ''}"><div class="icon">${r.icon}</div><div class="info">${r.text}${status}</div><div class="reward">✦ ${r.reward}</div></div>`);
+    if (!ready) {
+      const b = el(`<button class="btn req-pin ${pinned ? 'pink' : ''}" title="${pinned ? 'Unpin' : 'Pin to your screen'}">📌${pinned ? ' Pinned' : ''}</button>`) as HTMLButtonElement;
+      b.onclick = () => { g.togglePin(pid); body.innerHTML = ''; requestsTab(g, body, atStation); };
+      row.appendChild(b);
+    }
+    body.appendChild(row);
   }
 }
 

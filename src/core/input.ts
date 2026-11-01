@@ -27,8 +27,8 @@ export class Input {
     window.addEventListener('blur', () => this.down.clear());
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      this.mouseDX += e.movementX;
-      this.mouseDY += e.movementY;
+      this.mouseDX += e.movementX * controls.sensitivity;
+      this.mouseDY += e.movementY * controls.sensitivity;
     });
     document.addEventListener('mousedown', (e) => {
       if (!this.locked) return;

@@ -27,7 +27,7 @@ export interface ShotEval {
 }
 
 /** A photo's sale value after the economy multiplier (see balance.ts). */
-const pay = (v: number) => Math.max(1, Math.round(v * BALANCE.photoReward));
+const pay = (v: number) => Math.max(0, Math.round(v * BALANCE.photoReward));
 
 const STAR_MULT = [0, 1, 1.6, 2.5];
 const _c = new THREE.Vector3();
@@ -104,11 +104,11 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   if (extras) { tags.push(`+${extras} co-star${extras > 1 ? 's' : ''}`); mult *= 1 + extras * 0.15; }
   const isNew = !progress.known(primary.id);
   if (isNew) { tags.unshift('NEW!'); mult *= 2; }
-  else if (stars > progress.bestStars(primary.id)) tags.unshift('Better shot!');
-  else { tags.push('Duplicate'); mult *= 0.35; }
+  else if (stars > progress.bestStars(primary.id)) { tags.unshift('Better shot!'); mult *= BALANCE.betterShot; }
+  else { tags.push('Duplicate'); mult *= BALANCE.duplicate; }
   tags.push(...sceneryTags);
   return {
-    scenery, primary, quality: best.q, stars, value: pay(Math.max(1, Math.round(primary.base * mult)) + sceneryValue), tags,
+    scenery, primary, quality: best.q, stars, value: pay(Math.round(primary.base * mult) + sceneryValue), tags,
     isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))],
   };
 }
@@ -191,7 +191,7 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
     const e = list.find((x) => x.id === id);
     if (!e) return;
     const isNew = !progress.known(id);
-    hits.push({ id, name: e.name, label, value: Math.round(e.base * (isNew ? 2 : 0.4)), isNew });
+    hits.push({ id, name: e.name, label, value: Math.round(e.base * (isNew ? 2 : BALANCE.repeatScenery)), isNew });
   };
   const camPos = camera.getWorldPosition(new THREE.Vector3());
   const camLocal = planet.group.worldToLocal(camPos.clone());
@@ -251,7 +251,7 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
   for (const e of ctx.events ?? []) {
     if (hits.some((h) => h.id === e.id)) continue;
     const isNew = !progress.known(e.id);
-    hits.push({ id: e.id, name: e.name, label: e.label, value: Math.round(e.base * (isNew ? 2 : 0.6)), isNew });
+    hits.push({ id: e.id, name: e.name, label: e.label, value: Math.round(e.base * (isNew ? 2 : BALANCE.repeatScenery)), isNew });
   }
   if (ctx.shipWorld) {
     const d = ctx.shipWorld.distanceTo(camPos);

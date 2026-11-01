@@ -289,3 +289,24 @@ button.ghost { background: transparent; color: var(--cream); border: 2px solid r
 .roll-banner { position: absolute; top: 18px; left: 10px; right: 10px; background: rgba(255,111,145,0.92); color: #fff; font-weight: 700; font-size: 12px; text-align: center; padding: 3px 0; letter-spacing: 0.3px; }
 .card.pinned-clue { outline: 3px dashed var(--pink); outline-offset: 2px; }
 .fn-roll { margin-top: 8px; background: #ffe3ec; color: #b0405e; border-radius: 10px; padding: 6px 10px; font-size: 13px; font-weight: 600; }
+
+/* ---------- shop header, pins, roll tags, sensitivity ---------- */
+.shop-head { position: sticky; top: -20px; z-index: 2; display: flex; align-items: center; justify-content: space-between; margin: -20px -22px 14px; padding: 14px 22px; background: rgba(255,250,242,0.96); backdrop-filter: blur(4px); border-bottom: 2px solid rgba(42,33,64,0.06); }
+.shop-balance { font-size: 18px; font-weight: 600; }
+.shop-balance b { background: var(--peach); color: #fff; border-radius: 999px; padding: 3px 12px; margin-left: 4px; }
+.pin-btn { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(42,33,64,0.25); font-size: 15px; cursor: pointer; opacity: 0; transition: opacity 0.12s, transform 0.12s; z-index: 1; }
+.card:hover .pin-btn { opacity: 0.85; }
+.pin-btn:hover { transform: scale(1.15); opacity: 1 !important; }
+.card.pinned-clue .pin-btn { opacity: 1; background: var(--pink); }
+.unpin-all { flex-shrink: 0; font-size: 13px; padding: 6px 12px; margin-left: auto; }
+.req.pinned { outline: 3px dashed var(--pink); outline-offset: 2px; }
+.req-pin { flex-shrink: 0; padding: 6px 12px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 3px; }
+.tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: #fff3c4; color: #8a6a10; }
+.tag.new { background: #ffe3ec; color: #c0405e; }
+.tag.dup { background: #ece6f6; color: #8a84a8; }
+.tag.better { background: #dff6f3; color: #2a8a80; }
+.tag.req { background: #e3f3ff; color: #2a6aa0; }
+.card .val.zero { background: #b8b0cc; }
+.sens { flex: 1; accent-color: var(--pink); }
+.sens-val { width: 48px; text-align: right; font-weight: 700; }

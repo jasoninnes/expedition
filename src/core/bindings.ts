@@ -2,7 +2,7 @@
 
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'up' | 'down' | 'boost'
-  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle';
+  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll';
 
 /** Every action, grouped and described for the controls screen. */
 export const ACTIONS: { id: Action; label: string; group: string }[] = [
@@ -22,13 +22,14 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
   { id: 'uv', label: 'UV filter (while framing)', group: 'Actions' },
   { id: 'whistle', label: 'Critter whistle (with the whistle)', group: 'Actions' },
   { id: 'map', label: 'Star chart', group: 'Other' },
+  { id: 'roll', label: 'Camera roll (quick look)', group: 'Other' },
   { id: 'view', label: 'First / third-person view', group: 'Other' },
   { id: 'music', label: 'Music on / off', group: 'Other' },
 ];
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'Space', down: 'KeyC', boost: 'ShiftLeft',
-  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG',
+  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab',
 };
 
 /** Keys that can't be bound: Escape always closes windows / pauses, and system modifier keys. */
@@ -45,6 +46,8 @@ class Controls {
   keys: Record<Action, string> = { ...DEFAULT_KEYS };
   /** C (or whatever crouch is bound to) toggles crouching instead of being held. */
   crouchToggle = false;
+  /** Mouse look/steer speed multiplier. */
+  sensitivity = 1;
   /** Labels from the player's real keyboard layout, where the browser can tell us (so AZERTY shows A for KeyQ). */
   private layout: Map<string, string> | null = null;
 
@@ -53,13 +56,14 @@ class Controls {
       const d = JSON.parse(localStorage.getItem(STORE) ?? 'null');
       if (d?.keys) for (const a of Object.keys(DEFAULT_KEYS) as Action[]) if (typeof d.keys[a] === 'string') this.keys[a] = d.keys[a];
       this.crouchToggle = !!d?.crouchToggle;
+      if (typeof d?.sensitivity === 'number') this.sensitivity = d.sensitivity;
     } catch { /* ignore */ }
     const kb = (navigator as unknown as { keyboard?: { getLayoutMap?: () => Promise<Map<string, string>> } }).keyboard;
     kb?.getLayoutMap?.().then((m) => (this.layout = m)).catch(() => {});
   }
 
   save() {
-    try { localStorage.setItem(STORE, JSON.stringify({ keys: this.keys, crouchToggle: this.crouchToggle })); } catch { /* ignore */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ keys: this.keys, crouchToggle: this.crouchToggle, sensitivity: this.sensitivity })); } catch { /* ignore */ }
   }
 
   /** Bind an action to a key. If another action had that key, it takes this action's old key (a swap). */
@@ -74,6 +78,7 @@ class Controls {
   reset() {
     this.keys = { ...DEFAULT_KEYS };
     this.crouchToggle = false;
+    this.sensitivity = 1;
     this.save();
   }
 
