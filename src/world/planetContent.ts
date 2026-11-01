@@ -32,6 +32,7 @@ export class PlanetContent {
       for (let g = 0; g < sp.groups; g++) {
         const center = findLand(planet, r, sp.biomes);
         const n = r.int(sp.groupSize[0], sp.groupSize[1]);
+        let first: Creature | null = null;
         for (let k = 0; k < n; k++) {
           const off = new THREE.Vector3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)).multiplyScalar(12 / planet.R);
           const home = center.clone().add(off).normalize();
@@ -40,6 +41,15 @@ export class PlanetContent {
           c.mount(planet.group);
           c.setActive(false);
           this.creatures.push(c);
+          first ??= c;
+        }
+        // some herds bring a little one along
+        const babyOk = (sp.behavior === 'grazer' || sp.behavior === 'curious') && sp.special === 'none' && (sp.gait === 'walk' || sp.gait === 'hop');
+        if (first && babyOk && r.chance(0.35)) {
+          const baby = new Creature(sp, first.home, r, { parent: first });
+          baby.mount(planet.group);
+          baby.setActive(false);
+          this.creatures.push(baby);
         }
       }
     }
@@ -122,5 +132,34 @@ export class PlanetContent {
       if (f.active) f.update(dt, ctx.time);
     }
     for (const l of this.landmarks) l.update(dt, ctx.time);
+    this.socialise(dt, ctx);
+  }
+
+  private socialTimer = 0;
+  /** Now and then, two nearby critters strike up a chat or a game of chase. */
+  private socialise(dt: number, ctx: CreatureContext) {
+    this.socialTimer -= dt;
+    if (this.socialTimer > 0) return;
+    this.socialTimer = 1.2;
+    const free = this.creatures.filter((c) => c.canSocialise());
+    if (free.length < 2) return;
+    const a = free[Math.floor(Math.random() * free.length)];
+    const R = this.planet.R;
+    const b = free.find((c) => c !== a && c.dir.angleTo(a.dir) * R < 8 && (c.species === a.species || Math.random() < 0.5));
+    if (!b || Math.random() < 0.4) return;
+    const kind = a.species === b.species && Math.random() < 0.55 ? 'chase' : 'chat';
+    a.startSocial(b, kind, true, ctx.time);
+    b.startSocial(a, kind, false, ctx.time);
+  }
+
+  /** Visiting creatures (rare events: migrations, parades) join the planet for a while. */
+  addVisitors(list: Creature[]) {
+    for (const c of list) { c.mount(this.planet.group); c.setActive(false); this.creatures.push(c); }
+  }
+
+  removeVisitors(list: Creature[]) {
+    const gone = new Set(list);
+    for (const c of list) c.unmount();
+    for (let i = this.creatures.length - 1; i >= 0; i--) if (gone.has(this.creatures[i])) this.creatures.splice(i, 1);
   }
 }

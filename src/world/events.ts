@@ -1,0 +1,856 @@
+import * as THREE from 'three';
+import { glowTexture, toon, addOutline } from '../core/gfx';
+import { Rng } from '../core/rng';
+import type { Planet } from './planet';
+import type { PlanetType } from './planetTypes';
+import type { PlanetContent } from './planetContent';
+import { Creature, type Species } from './creatures';
+
+/** Rare events: spectacles that turn up on planets for a few minutes. Some are announced on the star chart, some just happen. */
+export type EventKind =
+  | 'meteors' | 'comet' | 'skyWhale' | 'eclipse'
+  | 'migration' | 'ghostParade' | 'fireflies' | 'petals' | 'bubbles' | 'snowfall' | 'rainbow' | 'dustDevil' | 'spores' | 'lavaFountain' | 'crystalChorus';
+
+type PT = PlanetType['id'];
+const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
+
+export interface EventInfo {
+  name: string;
+  icon: string;
+  types: PT[];
+  /** Sky events can be seen from anywhere on the planet; ground events happen at one spot. */
+  scope: 'sky' | 'ground';
+  /** Only happens (and only shows) at night. */
+  night?: boolean;
+  base: number;
+  lore: string;
+  hint: string;
+}
+
+export const EVENTS: Record<EventKind, EventInfo> = {
+  meteors: { name: 'Meteor Shower', icon: '☄️', types: ALL, scope: 'sky', night: true, base: 90, lore: 'Streaks of light raining across the night sky. Make a wish!', hint: 'Happens at night. Look up!' },
+  comet: { name: 'Comet', icon: '💫', types: ALL, scope: 'sky', base: 80, lore: 'A visiting comet, its glowing tail stretched across the sky.', hint: 'Look up from the surface while it passes overhead.' },
+  skyWhale: { name: 'Sky Whale', icon: '🐋', types: ['verdant', 'aqua', 'prism', 'mycel', 'dune', 'glacia'], scope: 'sky', base: 150, lore: 'A gentle giant that swims through the sky, singing as it goes.', hint: 'It glides right around the planet, high above the ground. Listen for its song.' },
+  eclipse: { name: 'Eclipse', icon: '🌑', types: ALL, scope: 'sky', base: 110, lore: 'A moon slides across the sun, and day turns to dusk for a little while.', hint: 'Be on the daytime side while it happens, and frame the sun.' },
+  migration: { name: 'Great Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
+  ghostParade: { name: 'Ghost Parade', icon: '👻', types: ['spooky'], scope: 'ground', night: true, base: 130, lore: 'A procession of little ghosts floating through the night, giggling.', hint: 'Spooky worlds, at night. Fit at least four ghosts in one shot.' },
+  fireflies: { name: 'Firefly Swarm', icon: '✨', types: ['verdant', 'aqua', 'mycel', 'spooky', 'prism'], scope: 'ground', night: true, base: 85, lore: 'Thousands of tiny glowing lights drifting low over the ground.', hint: 'Only at night, on gentle worlds.' },
+  petals: { name: 'Petal Storm', icon: '🌸', types: ['verdant', 'prism', 'aqua'], scope: 'ground', base: 80, lore: 'A warm wind lifts a whirl of petals high into the air.', hint: 'Garden-like worlds.' },
+  bubbles: { name: 'Bubble Bloom', icon: '🫧', types: ['aqua', 'verdant', 'prism'], scope: 'ground', base: 85, lore: 'Giant shimmering bubbles rise from the ground and float away.', hint: 'Watery and garden worlds.' },
+  snowfall: { name: 'First Snow', icon: '❄️', types: ['glacia', 'verdant', 'spooky', 'prism'], scope: 'ground', base: 70, lore: 'Soft, fat snowflakes drifting quietly down.', hint: 'Cold and gentle worlds.' },
+  rainbow: { name: 'Rainbow Shower', icon: '🌈', types: ['verdant', 'aqua', 'dune', 'prism'], scope: 'ground', base: 95, lore: 'A warm rain shower, and then a perfect rainbow.', hint: 'Wait for the rain to stop, then look for the rainbow.' },
+  dustDevil: { name: 'Dust Devil', icon: '🌪️', types: ['dune', 'rad', 'ember'], scope: 'ground', base: 90, lore: 'A spinning column of sand, dancing its way across the land.', hint: 'Dusty worlds. It wanders about, so follow it.' },
+  spores: { name: 'Spore Bloom', icon: '🍄', types: ['mycel', 'rad', 'spooky'], scope: 'ground', base: 85, lore: 'Clouds of glowing spores puff up out of the ground and drift skyward.', hint: 'Fungal, radioactive and spooky worlds.' },
+  lavaFountain: { name: 'Lava Fountain', icon: '🌋', types: ['ember'], scope: 'ground', base: 110, lore: 'A vent bursts open and flings glowing lava high into the air.', hint: 'Volcanic worlds only.' },
+  crystalChorus: { name: 'Crystal Chorus', icon: '🔔', types: ['prism', 'glacia'], scope: 'ground', base: 100, lore: 'The crystals start to hum, sending rings of light rolling across the ground.', hint: 'Crystal and frozen worlds. Listen for the chimes.' },
+};
+export const EVENT_KINDS = Object.keys(EVENTS) as EventKind[];
+
+/** Which events can happen anywhere in this system (for the catalog). */
+export function systemEventKinds(planets: Planet[]): EventKind[] {
+  const types = new Set(planets.map((p) => p.type.id));
+  return EVENT_KINDS.filter((k) => EVENTS[k].types.some((t) => types.has(t)));
+}
+
+/** What the camera is doing this frame. */
+export interface CamInfo {
+  world: THREE.Vector3;
+  /** Planet-local position and up (radial), when the camera is at this event's planet. */
+  local: THREE.Vector3 | null;
+  up: THREE.Vector3;
+  night: boolean;
+}
+
+/** Things an event needs from the game. */
+export interface EventHooks {
+  scene: THREE.Scene;
+  contentOf: (p: Planet) => PlanetContent;
+  sound: (kind: 'whale' | 'chime' | 'rumble', vol: number) => void;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+let uid = 0;
+
+function inFrame(camera: THREE.Camera, world: THREE.Vector3, margin = 1): boolean {
+  _w.copy(world).project(camera);
+  return _w.z < 1 && Math.abs(_w.x) < margin && Math.abs(_w.y) < margin;
+}
+
+/** A cloud of point sprites with per-particle colour (for brightness/blinking). */
+class Swarm {
+  readonly points: THREE.Points;
+  readonly pos: Float32Array;
+  readonly col: Float32Array;
+  readonly data: Float32Array;
+  readonly mat: THREE.PointsMaterial;
+  constructor(readonly n: number, size: number, opts: { additive?: boolean; map?: THREE.Texture; opacity?: number } = {}) {
+    const g = new THREE.BufferGeometry();
+    this.pos = new Float32Array(n * 3);
+    this.col = new Float32Array(n * 3).fill(1);
+    this.data = new Float32Array(n * 4);
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    this.mat = new THREE.PointsMaterial({
+      size, map: opts.map ?? glowTexture(), vertexColors: true, transparent: true, depthWrite: false,
+      opacity: opts.opacity ?? 1, blending: opts.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending,
+    });
+    this.points = new THREE.Points(g, this.mat);
+    this.points.frustumCulled = false;
+  }
+  setColor(i: number, c: THREE.Color, k = 1) { this.col[i * 3] = c.r * k; this.col[i * 3 + 1] = c.g * k; this.col[i * 3 + 2] = c.b * k; }
+  flush() {
+    this.points.geometry.attributes.position.needsUpdate = true;
+    this.points.geometry.attributes.color.needsUpdate = true;
+  }
+}
+
+function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+let petalTex: THREE.Texture | null = null;
+const petalTexture = () => petalTex ??= canvasTex(32, 32, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(16, 16, 14, 8, 0.6, 0, Math.PI * 2); g.fill(); });
+let bubbleTex: THREE.Texture | null = null;
+const bubbleTexture = () => bubbleTex ??= canvasTex(128, 128, (g) => {
+  const grd = g.createRadialGradient(64, 64, 40, 64, 64, 62);
+  grd.addColorStop(0, 'rgba(255,255,255,0.05)');
+  grd.addColorStop(0.75, 'rgba(200,240,255,0.25)');
+  grd.addColorStop(0.92, 'rgba(255,200,255,0.8)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = 'rgba(255,255,255,0.9)';
+  g.beginPath(); g.ellipse(44, 40, 14, 8, -0.7, 0, Math.PI * 2); g.fill();
+});
+let rainbowTex: THREE.Texture | null = null;
+const rainbowTexture = () => rainbowTex ??= canvasTex(512, 256, (g) => {
+  const cols = ['#ff5f6d', '#ffa64d', '#ffe35a', '#7fe08a', '#5fc8f0', '#8a7fff', '#c88aff'];
+  const r0 = 250, w = 16;
+  cols.forEach((c, i) => {
+    g.strokeStyle = c;
+    g.globalAlpha = 0.75;
+    g.lineWidth = w;
+    g.beginPath();
+    g.arc(256, 256, r0 - i * w, Math.PI, 0);
+    g.stroke();
+  });
+});
+
+// ================================================================ base
+
+export abstract class RareEvent {
+  readonly uid = ++uid;
+  readonly info: EventInfo;
+  /** Ground events live in a tangent frame at `dir` (local y = up). */
+  readonly frame = new THREE.Group();
+  /** Fade in/out factor (0..1), updated each frame. */
+  protected fade = 0;
+
+  constructor(readonly kind: EventKind, readonly planet: Planet, readonly start: number, readonly end: number, readonly announced: boolean, public dir: THREE.Vector3 | null, protected hooks: EventHooks) {
+    this.info = EVENTS[kind];
+    if (dir) {
+      this.frame.position.copy(dir).multiplyScalar(planet.groundRadius(dir));
+      this.frame.quaternion.setFromUnitVectors(UP, dir);
+      planet.group.add(this.frame);
+    }
+  }
+
+  get id() { return `E-${this.kind}`; }
+  timeLeft(t: number) { return Math.max(0, this.end - t); }
+
+  /** Height of the ground (in frame-local y) under frame-local (x, z). */
+  protected groundY(x: number, z: number): number {
+    const p = _v.set(x, 0, z).applyQuaternion(this.frame.quaternion).add(this.frame.position);
+    const d = p.clone().normalize();
+    return d.multiplyScalar(this.planet.groundRadius(d)).sub(this.frame.position).dot(this.dir!);
+  }
+
+  /** Planet-local position of the event's focus (for markers and distance checks). */
+  focusLocal(out: THREE.Vector3): THREE.Vector3 {
+    return this.dir ? out.copy(this.frame.position) : out.set(0, 0, 0);
+  }
+
+  tick(dt: number, t: number, cam: CamInfo) {
+    const u = (t - this.start) / (this.end - this.start);
+    this.fade = THREE.MathUtils.smoothstep(u, 0, 0.06) * (1 - THREE.MathUtils.smoothstep(u, 0.92, 1));
+    const here = !!cam.local;
+    this.frame.visible = here && (!this.dir || cam.local!.distanceTo(this.frame.position) < 1500);
+    if (here) this.update(dt, t, cam, u);
+    else this.offstage();
+  }
+
+  /** The player isn't at this planet: hide anything that follows the camera. */
+  protected offstage() {}
+
+  protected abstract update(dt: number, t: number, cam: CamInfo, u: number): void;
+  /** Would a photo taken right now include this event? */
+  abstract seen(camera: THREE.Camera, cam: CamInfo): boolean;
+
+  /** A ground event is in the photo if its focus is close, in frame, and (if it's a night event) it's dark. */
+  protected seenAround(camera: THREE.Camera, cam: CamInfo, local: THREE.Vector3, range: number): boolean {
+    if (!cam.local || (this.info.night && !cam.night) || this.fade < 0.5) return false;
+    if (cam.local.distanceTo(local) > range) return false;
+    return inFrame(camera, this.planet.group.localToWorld(local.clone()), 1.05);
+  }
+
+  dispose() {
+    this.frame.removeFromParent();
+  }
+}
+
+// ================================================================ sky events
+
+class Meteors extends RareEvent {
+  private streaks: { m: THREE.Mesh; head: THREE.Sprite; vel: THREE.Vector3; life: number }[] = [];
+  private sky = new THREE.Group();
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.planet.group.add(this.sky);
+    // a tapering tail behind the head: wide end at the origin, thin end 45 m back along -Y
+    const tail = new THREE.ConeGeometry(0.9, 45, 6, 1, true);
+    tail.rotateX(Math.PI);
+    tail.translate(0, -22.5, 0);
+    const mat = new THREE.MeshBasicMaterial({ color: '#fff3c4', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const hmat = new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffffff', blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(tail, mat);
+      const head = new THREE.Sprite(hmat);
+      head.scale.setScalar(7);
+      m.visible = head.visible = false;
+      this.sky.add(m, head);
+      this.streaks.push({ m, head, vel: new THREE.Vector3(), life: 0 });
+    }
+  }
+  protected update(dt: number, _t: number, cam: CamInfo) {
+    // the shower is drawn in a sky dome that follows the camera
+    this.sky.position.copy(cam.local!);
+    this.sky.quaternion.setFromUnitVectors(UP, cam.up);
+    this.sky.visible = cam.night && this.fade > 0;
+    for (const s of this.streaks) {
+      s.life -= dt;
+      if (s.life <= 0) {
+        if (Math.random() > dt * 3 * this.fade) { s.m.visible = s.head.visible = false; continue; }
+        const a = Math.random() * Math.PI * 2;
+        s.head.position.set((Math.random() - 0.5) * 600, 220 + Math.random() * 120, (Math.random() - 0.5) * 600);
+        s.vel.set(Math.cos(a) * 140, -45 - Math.random() * 30, Math.sin(a) * 140);
+        s.life = 0.9 + Math.random() * 0.6;
+        s.m.quaternion.setFromUnitVectors(UP, s.vel.clone().normalize());
+        s.m.visible = s.head.visible = true;
+      }
+      s.head.position.addScaledVector(s.vel, dt);
+      s.m.position.copy(s.head.position);
+    }
+  }
+  protected offstage() { this.sky.visible = false; }
+  seen(camera: THREE.Camera, cam: CamInfo) {
+    if (!cam.local || !cam.night || this.fade < 0.5) return false;
+    const fwd = _v.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    return fwd.dot(this.planet.group.localToWorld(cam.up.clone().add(cam.local)).sub(cam.world).normalize()) > 0.2;
+  }
+  dispose() { super.dispose(); this.sky.removeFromParent(); }
+}
+
+class Comet extends RareEvent {
+  private g = new THREE.Group();
+  private offset: THREE.Vector3;
+  private head: THREE.Sprite;
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    const R = this.planet.R;
+    const r = new Rng(this.uid * 7919);
+    this.offset = new THREE.Vector3(...r.dir()).setLength(R * 7);
+    this.head = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#bff4ff', blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    this.head.scale.setScalar(R * 0.45);
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffffff', blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    core.scale.setScalar(R * 0.12);
+    this.g.add(this.head, core);
+    for (const [len, rad, op] of [[R * 3.2, R * 0.32, 0.22], [R * 5, R * 0.5, 0.1]] as const) {
+      const cone = new THREE.ConeGeometry(rad, len, 16, 1, true);
+      cone.translate(0, -len / 2, 0);
+      const tail = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: '#9fe7ff', transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      tail.name = 'tail';
+      this.g.add(tail);
+    }
+    this.hooks.scene.add(this.g);
+  }
+  tick(dt: number, t: number, cam: CamInfo) {
+    super.tick(dt, t, cam);
+    // lives in space near the planet, its tail streaming away from the sun
+    this.g.position.copy(this.planet.group.position).add(this.offset);
+    const away = this.g.position.clone().normalize();
+    for (const c of this.g.children) if (c.name === 'tail') c.quaternion.setFromUnitVectors(UP, away.clone().negate());
+    this.g.visible = this.fade > 0;
+    this.g.scale.setScalar(Math.max(0.01, this.fade));
+  }
+  protected update() {}
+  seen(camera: THREE.Camera, cam: CamInfo) {
+    if (!cam.local || this.fade < 0.5) return false;
+    const upW = cam.up.clone().applyQuaternion(this.planet.group.quaternion);
+    return inFrame(camera, this.g.position, 0.95) && this.g.position.clone().sub(cam.world).normalize().dot(upW) > 0;
+  }
+  dispose() { super.dispose(); this.g.removeFromParent(); }
+}
+
+class SkyWhale extends RareEvent {
+  private whale = new THREE.Group();
+  private tail = new THREE.Group();
+  private fins: THREE.Object3D[] = [];
+  private axis: THREE.Vector3;
+  private from: THREE.Vector3;
+  private songT = 2;
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    const r = new Rng(this.uid * 104729);
+    this.axis = new THREE.Vector3(...r.dir());
+    this.from = new THREE.Vector3(...r.dir()).projectOnPlane(this.axis).normalize();
+    const body = toon(r.pick(['#9fc8ff', '#b8a8ff', '#9fe8d0', '#ffc2e8']));
+    const belly = toon('#fffaf2');
+    const sph = new THREE.SphereGeometry(1, 24, 16);
+    const m = (mat: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number, outline = 0) => {
+      const e = new THREE.Mesh(sph, mat);
+      e.scale.set(sx, sy, sz);
+      e.position.set(x, y, z);
+      if (outline) addOutline(e, outline);
+      return e;
+    };
+    this.whale.add(m(body, 7, 6, 18, 0, 0, 0, 0.5), m(belly, 5.5, 3.5, 15, 0, -3, 1.5));
+    const eyeMat = toon('#2a2140');
+    for (const side of [-1, 1]) {
+      this.whale.add(m(eyeMat, 0.9, 1.1, 0.5, side * 5.2, 1.2, 12.5));
+      this.whale.add(m(new THREE.MeshBasicMaterial({ color: '#ffffff' }), 0.3, 0.3, 0.2, side * 5.4, 1.6, 12.8));
+      const fin = new THREE.Group();
+      fin.position.set(side * 6, -1.5, 4);
+      fin.add(m(body, 5, 0.5, 2.5, side * 4, 0, 0));
+      this.whale.add(fin);
+      this.fins.push(fin);
+    }
+    for (let i = 0; i < 6; i++) this.whale.add(m(belly, 0.7, 0.7, 0.3, (i % 2 ? 1 : -1) * (1 + i * 0.4), 5.6 - i * 0.2, 6 - i * 3));
+    this.tail.position.set(0, 0.5, -17);
+    for (const side of [-1, 1]) this.tail.add(m(body, 6, 0.6, 3, side * 4.5, 0, -2.5));
+    this.whale.add(this.tail);
+    this.planet.group.add(this.whale);
+  }
+  protected update(dt: number, t: number, cam: CamInfo) {
+    const R = this.planet.R;
+    const a = (t - this.start) * (14 / (R + 200));
+    const pos = this.from.clone().applyAxisAngle(this.axis, a).multiplyScalar(R + 200);
+    const ahead = this.from.clone().applyAxisAngle(this.axis, a + 0.01).multiplyScalar(R + 200);
+    const m = new THREE.Matrix4().lookAt(ahead, pos, pos.clone().normalize());
+    this.whale.position.copy(pos);
+    this.whale.quaternion.setFromRotationMatrix(m);
+    this.whale.visible = this.fade > 0;
+    this.whale.scale.setScalar(Math.max(0.01, this.fade));
+    this.tail.rotation.x = Math.sin(t * 0.9) * 0.3;
+    this.fins.forEach((f, i) => (f.rotation.z = (i ? -1 : 1) * Math.sin(t * 0.9 + 1) * 0.25));
+    this.songT -= dt;
+    if (this.songT <= 0) {
+      this.songT = 7 + Math.random() * 5;
+      const d = cam.local!.distanceTo(pos);
+      if (d < 700) this.hooks.sound('whale', 0.25 * (1 - d / 700));
+    }
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) {
+    if (!cam.local || this.fade < 0.5) return false;
+    const w = this.whale.getWorldPosition(new THREE.Vector3());
+    const d = w.distanceTo(cam.world);
+    return d < 1100 && inFrame(camera, w, 1) && this.whale.position.clone().sub(cam.local).dot(cam.up) > 0;
+  }
+  focusLocal(out: THREE.Vector3) { return out.copy(this.whale.position); }
+  dispose() { super.dispose(); this.whale.removeFromParent(); }
+}
+
+class Eclipse extends RareEvent {
+  private disc: THREE.Mesh;
+  /** How much of the sun is covered right now (0..1). */
+  cover = 0;
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: '#141026', fog: false }));
+    this.hooks.scene.add(this.disc);
+  }
+  tick(dt: number, t: number, cam: CamInfo) {
+    super.tick(dt, t, cam);
+    // line the moon up with the sun as seen from the camera (from the planet's centre when we're elsewhere), or parallax would put it off to one side
+    const p = cam.local ? cam.world : this.planet.group.position;
+    const dist = p.length();
+    const D = this.planet.R * 5;
+    const r = (1400 / dist) * D * 1.12;
+    const toSun = p.clone().negate().normalize();
+    const side = new THREE.Vector3(0, 1, 0).cross(toSun).normalize();
+    const u = (t - this.start) / (this.end - this.start);
+    const off = (u - 0.5) * 2 * r * 2.6;
+    this.disc.position.copy(p).addScaledVector(toSun, D).addScaledVector(side, off);
+    this.disc.lookAt(p);
+    this.disc.scale.setScalar(r);
+    this.cover = Math.max(0, 1 - Math.abs(off) / (r * 2));
+  }
+  protected update() {}
+  seen(camera: THREE.Camera, cam: CamInfo) {
+    return !!cam.local && !cam.night && this.cover > 0.5 && inFrame(camera, this.disc.position, 0.95);
+  }
+  dispose() { super.dispose(); this.disc.removeFromParent(); }
+}
+
+// ================================================================ ground events
+
+/** A herd (or a ghost parade) passing through. */
+class Migration extends RareEvent {
+  private herd: Creature[] = [];
+  constructor(species: Species, ...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    const p = this.planet;
+    const R = p.R;
+    const d = this.dir!;
+    const routeDir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).projectOnPlane(d).normalize();
+    const side = routeDir.clone().cross(d).normalize();
+    const to = d.clone().addScaledVector(routeDir, 260 / R).normalize();
+    const r = new Rng(this.uid * 31337);
+    for (let i = 0; i < 16; i++) {
+      const home = d.clone().addScaledVector(routeDir, (-60 - i * 4.5) / R).addScaledVector(side, r.range(-6, 6) / R).normalize();
+      if (species.gait !== 'float' && p.isLiquidAt(home)) continue;
+      const c = new Creature(species, home, r, { migrant: true });
+      c.setRoute(to);
+      this.herd.push(c);
+    }
+    this.hooks.contentOf(p).addVisitors(this.herd);
+  }
+  protected update() {}
+  focusLocal(out: THREE.Vector3) {
+    out.set(0, 0, 0);
+    let n = 0;
+    for (const c of this.herd) { out.add(c.dir); n++; }
+    if (!n) return out.copy(this.frame.position);
+    out.normalize();
+    return out.multiplyScalar(this.planet.groundRadius(out));
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) {
+    if (!cam.local || (this.info.night && !cam.night)) return false;
+    let n = 0;
+    for (const c of this.herd) {
+      if (!c.active || c.rig.root.position.distanceTo(cam.local) > 160) continue;
+      if (inFrame(camera, c.rig.root.getWorldPosition(_v), 1)) n++;
+    }
+    return n >= 4;
+  }
+  dispose() { super.dispose(); this.hooks.contentOf(this.planet).removeVisitors(this.herd); }
+}
+
+class Fireflies extends RareEvent {
+  private s = new Swarm(240, 0.5);
+  private c = new THREE.Color('#d8ff8a');
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    for (let i = 0; i < this.s.n; i++) {
+      const a2 = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 28;
+      const x = Math.cos(a2) * r, z = Math.sin(a2) * r;
+      this.s.data.set([x, this.groundY(x, z) + 0.5 + Math.random() * 3.5, z, Math.random() * 10], i * 4);
+    }
+  }
+  protected update(_dt: number, t: number, cam: CamInfo) {
+    const s = this.s;
+    const k = cam.night ? this.fade : 0;
+    for (let i = 0; i < s.n; i++) {
+      const [x, y, z, ph] = s.data.subarray(i * 4, i * 4 + 4);
+      s.pos.set([x + Math.sin(t * 0.5 + ph) * 1.6, y + Math.sin(t * 0.9 + ph * 2) * 0.6, z + Math.cos(t * 0.4 + ph) * 1.6], i * 3);
+      s.setColor(i, this.c, k * Math.max(0, Math.sin(t * 2.2 + ph * 3)) ** 2);
+    }
+    s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position, 110); }
+}
+
+class Petals extends RareEvent {
+  private s = new Swarm(280, 0.45, { additive: false, map: petalTexture() });
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    const cols = ['#ffb3c7', '#ffffff', '#ffd6e8', '#ff8fb1'].map((c) => new THREE.Color(c));
+    for (let i = 0; i < this.s.n; i++) {
+      this.s.data.set([(Math.random() - 0.5) * 60, Math.random() * 16, (Math.random() - 0.5) * 60, Math.random() * 10], i * 4);
+      this.s.setColor(i, cols[i % cols.length]);
+    }
+  }
+  protected update(dt: number, t: number) {
+    const s = this.s;
+    s.mat.opacity = this.fade;
+    for (let i = 0; i < s.n; i++) {
+      const o = i * 4;
+      const d = s.data;
+      d[o] += (3 + Math.sin(t * 0.7 + d[o + 3]) * 1.5) * dt;
+      d[o + 1] += (Math.sin(t * 1.3 + d[o + 3]) * 0.8 - 0.4) * dt;
+      d[o + 2] += Math.cos(t * 0.6 + d[o + 3]) * 1.2 * dt;
+      if (d[o] > 30) d[o] -= 60;
+      if (d[o + 1] < 0) d[o + 1] += 16;
+      s.pos.set([d[o], d[o + 1] + this.groundY(0, 0), d[o + 2]], i * 3);
+    }
+    s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position, 110); }
+}
+
+class Bubbles extends RareEvent {
+  private bubbles: { s: THREE.Sprite; x: number; z: number; y: number; v: number; ph: number }[] = [];
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    const mat = new THREE.SpriteMaterial({ map: bubbleTexture(), transparent: true, depthWrite: false });
+    for (let i = 0; i < 45; i++) {
+      const s = new THREE.Sprite(mat);
+      s.scale.setScalar(1 + Math.random() * 2.5);
+      this.frame.add(s);
+      this.bubbles.push({ s, x: (Math.random() - 0.5) * 50, z: (Math.random() - 0.5) * 50, y: Math.random() * 40, v: 1.2 + Math.random() * 2, ph: Math.random() * 6 });
+    }
+  }
+  protected update(dt: number, t: number) {
+    (this.bubbles[0].s.material as THREE.SpriteMaterial).opacity = this.fade;
+    for (const b of this.bubbles) {
+      b.y += b.v * dt;
+      if (b.y > 45) { b.y = 0; b.x = (Math.random() - 0.5) * 50; b.z = (Math.random() - 0.5) * 50; }
+      b.s.position.set(b.x + Math.sin(t + b.ph) * 1.2, this.groundY(b.x, b.z) + b.y + 1, b.z + Math.cos(t * 0.8 + b.ph));
+    }
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().add(this.dir!.clone().multiplyScalar(12)), 120); }
+}
+
+/** Weather (snow, rain) falls in a box that follows the camera while it's inside the weather's area. */
+class Weather extends RareEvent {
+  protected s: Swarm;
+  protected box = new THREE.Group();
+  protected area = 320;
+  constructor(n: number, size: number, color: string, ...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.s = new Swarm(n, size, { additive: false });
+    const c = new THREE.Color(color);
+    for (let i = 0; i < n; i++) { this.s.data.set([(Math.random() - 0.5) * 70, Math.random() * 35, (Math.random() - 0.5) * 70, Math.random() * 6], i * 4); this.s.setColor(i, c); }
+    this.box.add(this.s.points);
+    this.planet.group.add(this.box);
+  }
+  protected inside(cam: CamInfo) { return cam.local!.distanceTo(this.frame.position) < this.area; }
+  protected fall(dt: number, t: number, cam: CamInfo, speed: number, sway: number, on = true) {
+    this.box.visible = on && this.inside(cam) && this.fade > 0;
+    if (!this.box.visible) return;
+    this.box.position.copy(cam.local!).addScaledVector(cam.up, -6);
+    this.box.quaternion.setFromUnitVectors(UP, cam.up);
+    this.s.mat.opacity = this.fade * 0.9;
+    const d = this.s.data;
+    for (let i = 0; i < this.s.n; i++) {
+      const o = i * 4;
+      d[o + 1] -= speed * dt;
+      if (d[o + 1] < 0) d[o + 1] += 35;
+      this.s.pos.set([d[o] + Math.sin(t * 0.8 + d[o + 3]) * sway, d[o + 1], d[o + 2] + Math.cos(t * 0.6 + d[o + 3]) * sway], i * 3);
+    }
+    this.s.flush();
+  }
+  protected update(dt: number, t: number, cam: CamInfo, _u: number) { this.fall(dt, t, cam, 1.8, 1.2); }
+  protected offstage() { this.box.visible = false; }
+  seen(_c: THREE.Camera, cam: CamInfo) { return !!cam.local && this.fade > 0.5 && this.inside(cam); }
+  dispose() { super.dispose(); this.box.removeFromParent(); }
+}
+
+class Snowfall extends Weather {
+  constructor(...a: ConstructorParameters<typeof RareEvent>) { super(900, 0.35, '#ffffff', ...a); }
+}
+
+class RainbowShower extends Weather {
+  private arc: THREE.Mesh;
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(700, 0.18, '#bfe6ff', ...a);
+    this.arc = new THREE.Mesh(new THREE.PlaneGeometry(180, 90), new THREE.MeshBasicMaterial({ map: rainbowTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0 }));
+    this.arc.geometry.translate(0, 45, 0);
+    this.frame.add(this.arc);
+  }
+  protected update(dt: number, t: number, cam: CamInfo, u: number) {
+    // first the rain, then the rainbow
+    this.fall(dt, t, cam, 16, 0.2, u < 0.45);
+    const k = THREE.MathUtils.smoothstep(u, 0.42, 0.55) * this.fade;
+    (this.arc.material as THREE.MeshBasicMaterial).opacity = k * 0.85;
+    this.arc.visible = k > 0.01;
+    // turn to face the camera (around the local up axis)
+    const camInFrame = this.frame.worldToLocal(this.planet.group.localToWorld(cam.local!.clone()));
+    this.arc.rotation.y = Math.atan2(camInFrame.x, camInFrame.z);
+    this.arc.position.y = this.groundY(0, 0) - 8;
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) {
+    if (!cam.local || !this.arc.visible || (this.arc.material as THREE.MeshBasicMaterial).opacity < 0.4) return false;
+    return cam.local.distanceTo(this.frame.position) < 700 && inFrame(camera, this.arc.localToWorld(new THREE.Vector3(0, 70, 0)), 1);
+  }
+}
+
+class DustDevil extends RareEvent {
+  private s = new Swarm(300, 0.7, { additive: false });
+  private at = new THREE.Vector3();
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    const cols = ['#e8c690', '#d9a86a', '#f2dcae'].map((c) => new THREE.Color(c));
+    for (let i = 0; i < this.s.n; i++) this.s.setColor(i, cols[i % 3]);
+  }
+  protected update(_dt: number, t: number) {
+    // it wanders slowly about its area
+    this.at.set(Math.sin(t * 0.05) * 30, 0, Math.cos(t * 0.037) * 30);
+    const gy = this.groundY(this.at.x, this.at.z);
+    this.s.mat.opacity = this.fade * 0.85;
+    for (let i = 0; i < this.s.n; i++) {
+      const h = (t * 3 + i * 0.37) % 30;
+      const a = t * 4 + i * 0.7;
+      const r = 0.8 + h * 0.15;
+      this.s.pos.set([this.at.x + Math.cos(a) * r, gy + h, this.at.z + Math.sin(a) * r], i * 3);
+    }
+    this.s.flush();
+  }
+  focusLocal(out: THREE.Vector3) { return out.copy(this.at).applyQuaternion(this.frame.quaternion).add(this.frame.position); }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.focusLocal(new THREE.Vector3()).addScaledVector(this.dir!, 10), 160); }
+}
+
+class Spores extends RareEvent {
+  private s = new Swarm(320, 0.55);
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    const glow = this.planet.type.flora.filter((f) => f.glow).flatMap((f) => f.colors);
+    const cols = (glow.length ? glow : ['#c88aff', '#9dff7a']).map((c) => new THREE.Color(c));
+    for (let i = 0; i < this.s.n; i++) {
+      const x = (Math.random() - 0.5) * 50, z = (Math.random() - 0.5) * 50;
+      this.s.data.set([x, Math.random() * 20, z, this.groundY(x, z)], i * 4);
+      this.s.setColor(i, cols[i % cols.length]);
+    }
+  }
+  protected update(dt: number, t: number) {
+    this.s.mat.opacity = this.fade;
+    const d = this.s.data;
+    for (let i = 0; i < this.s.n; i++) {
+      const o = i * 4;
+      d[o + 1] += (0.7 + (i % 5) * 0.12) * dt;
+      if (d[o + 1] > 22) d[o + 1] = 0;
+      this.s.pos.set([d[o] + Math.sin(t * 0.6 + i) * 0.8, d[o + 3] + d[o + 1], d[o + 2] + Math.cos(t * 0.5 + i) * 0.8], i * 3);
+    }
+    this.s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 6), 120); }
+}
+
+class LavaFountain extends RareEvent {
+  private s = new Swarm(260, 1.1);
+  private glow: THREE.Sprite;
+  private rumbleT = 1;
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#ff7a2a', blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.glow.scale.setScalar(16);
+    this.frame.add(this.glow);
+    const cols = ['#ffd84a', '#ff9a3c', '#ff5a10'].map((c) => new THREE.Color(c));
+    for (let i = 0; i < this.s.n; i++) { this.s.setColor(i, cols[i % 3]); this.s.data[i * 4 + 3] = -1; }
+  }
+  private vel = new Float32Array(260 * 3);
+  protected update(dt: number, _t: number, cam: CamInfo) {
+    const s = this.s, d = s.data, v = this.vel;
+    const gy = this.groundY(0, 0);
+    this.glow.position.y = gy + 1;
+    (this.glow.material as THREE.SpriteMaterial).opacity = this.fade;
+    s.mat.opacity = this.fade;
+    for (let i = 0; i < s.n; i++) {
+      const o = i * 4;
+      if (d[o + 3] < 0 || d[o + 1] < gy - 1) {
+        if (Math.random() > dt * 20 * this.fade) { s.pos.set([0, -9999, 0], i * 3); continue; }
+        d.set([0, gy + 1, 0, 1], o);
+        v.set([(Math.random() - 0.5) * 7, 18 + Math.random() * 12, (Math.random() - 0.5) * 7], i * 3);
+      }
+      v[i * 3 + 1] -= 12 * dt;
+      d[o] += v[i * 3] * dt; d[o + 1] += v[i * 3 + 1] * dt; d[o + 2] += v[i * 3 + 2] * dt;
+      s.pos.set([d[o], d[o + 1], d[o + 2]], i * 3);
+    }
+    s.flush();
+    this.rumbleT -= dt;
+    if (this.rumbleT <= 0) {
+      this.rumbleT = 2 + Math.random() * 2;
+      const dist = cam.local!.distanceTo(this.frame.position);
+      if (dist < 250) this.hooks.sound('rumble', 0.4 * (1 - dist / 250));
+    }
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 15), 220); }
+}
+
+class CrystalChorus extends RareEvent {
+  private rings: THREE.Mesh[] = [];
+  private s = new Swarm(150, 0.45);
+  private next = 0;
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    const glow = this.planet.type.flora.find((f) => f.kind === 'crystal')?.colors ?? ['#9fe7ff'];
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.15, 6, 64), new THREE.MeshBasicMaterial({ color: glow[i % glow.length], transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.rotation.x = Math.PI / 2;
+      m.userData.t = -1;
+      this.frame.add(m);
+      this.rings.push(m);
+    }
+    this.frame.add(this.s.points);
+    const c = new THREE.Color(glow[0]);
+    for (let i = 0; i < this.s.n; i++) {
+      const x = (Math.random() - 0.5) * 50, z = (Math.random() - 0.5) * 50;
+      this.s.data.set([x, this.groundY(x, z) + Math.random() * 6, z, Math.random() * 10], i * 4);
+      this.s.setColor(i, c);
+    }
+  }
+  protected update(dt: number, t: number, cam: CamInfo) {
+    const gy = this.groundY(0, 0);
+    if (t > this.next && this.fade > 0.5) {
+      this.next = t + 3;
+      const r = this.rings.find((m) => m.userData.t < 0);
+      if (r) r.userData.t = 0;
+      const dist = cam.local!.distanceTo(this.frame.position);
+      if (dist < 200) this.hooks.sound('chime', 1 - dist / 200);
+    }
+    for (const m of this.rings) {
+      if (m.userData.t < 0) continue;
+      m.userData.t += dt / 3;
+      const k = m.userData.t;
+      m.scale.setScalar(1 + k * 34);
+      m.position.y = gy + 0.5;
+      (m.material as THREE.MeshBasicMaterial).opacity = (1 - k) * this.fade;
+      if (k >= 1) { m.userData.t = -1; (m.material as THREE.MeshBasicMaterial).opacity = 0; }
+    }
+    const d = this.s.data;
+    for (let i = 0; i < this.s.n; i++) {
+      const o = i * 4;
+      this.s.pos.set([d[o], d[o + 1] + Math.sin(t + d[o + 3]) * 0.5, d[o + 2]], i * 3);
+    }
+    this.s.mat.opacity = this.fade * (0.6 + Math.sin(t * 3) * 0.3);
+    this.s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 3), 120); }
+}
+
+// ================================================================ manager
+
+/** Starts, runs and ends rare events across the system. */
+export class EventManager {
+  readonly active: RareEvent[] = [];
+  private nextAnnounce = 70;
+  private nextLocal = 45;
+  onStart: ((e: RareEvent) => void) | null = null;
+  onEnd: ((e: RareEvent) => void) | null = null;
+
+  constructor(private planets: Planet[], private hooks: EventHooks) {}
+
+  /** Can this event happen on this planet right now? (Parades and migrations need someone to march.) */
+  private possible(kind: EventKind, p: Planet): boolean {
+    if (!EVENTS[kind].types.includes(p.type.id)) return false;
+    if (kind === 'migration') return !!this.marcher(p, false);
+    if (kind === 'ghostParade') return !!this.marcher(p, true);
+    return true;
+  }
+
+  private marcher(p: Planet, ghosts: boolean): Species | null {
+    const sp = this.hooks.contentOf(p).species;
+    return (ghosts
+      ? sp.find((s) => s.form === 'ghost')
+      : sp.find((s) => s.behavior === 'grazer' && s.special === 'none' && s.gait !== 'float' && s.gait !== 'swim')
+        ?? sp.find((s) => (s.gait === 'walk' || s.gait === 'hop') && s.special === 'none')) ?? null;
+  }
+
+  /** Find a spot on land (optionally at night) for a ground event. */
+  private spot(p: Planet, night: boolean, near?: THREE.Vector3): THREE.Vector3 | null {
+    const d = new THREE.Vector3();
+    for (let i = 0; i < 300; i++) {
+      if (near) {
+        const off = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).projectOnPlane(near).normalize();
+        d.copy(near).addScaledVector(off, (60 + Math.random() * 70) / p.R).normalize();
+      } else d.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      const h = p.heightAt(d);
+      const b = p.biomeAt(d.x, d.y, d.z, h);
+      if (b !== 'low' && b !== 'high' && b !== 'beach') continue;
+      if (night && p.sunElevation(d) > -0.25) continue;
+      return d.clone();
+    }
+    return null;
+  }
+
+  start(kind: EventKind, p: Planet, time: number, announced: boolean, near?: THREE.Vector3): RareEvent | null {
+    if (!this.possible(kind, p)) return null;
+    const info = EVENTS[kind];
+    const dur = announced ? (info.scope === 'sky' ? 240 : 210) : 130;
+    let dir: THREE.Vector3 | null = null;
+    if (info.scope === 'ground') {
+      dir = this.spot(p, !!info.night, near);
+      if (!dir) return null;
+    }
+    const args = [kind, p, time, time + dur, announced, dir, this.hooks] as const;
+    let e: RareEvent;
+    switch (kind) {
+      case 'meteors': e = new Meteors(...args); break;
+      case 'comet': e = new Comet(...args); break;
+      case 'skyWhale': e = new SkyWhale(...args); break;
+      case 'eclipse': e = new Eclipse(...args); break;
+      case 'migration': e = new Migration(this.marcher(p, false)!, ...args); break;
+      case 'ghostParade': e = new Migration(this.marcher(p, true)!, ...args); break;
+      case 'fireflies': e = new Fireflies(...args); break;
+      case 'petals': e = new Petals(...args); break;
+      case 'bubbles': e = new Bubbles(...args); break;
+      case 'snowfall': e = new Snowfall(...args); break;
+      case 'rainbow': e = new RainbowShower(...args); break;
+      case 'dustDevil': e = new DustDevil(...args); break;
+      case 'spores': e = new Spores(...args); break;
+      case 'lavaFountain': e = new LavaFountain(...args); break;
+      case 'crystalChorus': e = new CrystalChorus(...args); break;
+    }
+    this.active.push(e);
+    this.onStart?.(e);
+    return e;
+  }
+
+  /**
+   * @param here the planet the player is at (on foot or in the ship), with camera info; null in deep space
+   * @param onFoot exploring on foot (surprise events only spring up then)
+   */
+  update(dt: number, time: number, here: { planet: Planet; cam: CamInfo; playerDir: THREE.Vector3 | null } | null, camWorld: THREE.Vector3) {
+    // end finished events
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      const e = this.active[i];
+      if (time >= e.end) { e.dispose(); this.active.splice(i, 1); this.onEnd?.(e); }
+    }
+    // reports on the star chart every few minutes
+    if (time > this.nextAnnounce) {
+      this.nextAnnounce = time + 150 + Math.random() * 110;
+      if (this.active.filter((e) => e.announced).length < 2) {
+        const p = this.planets[Math.floor(Math.random() * this.planets.length)];
+        const kinds = EVENT_KINDS.filter((k) => this.possible(k, p) && !this.active.some((e) => e.planet === p && e.kind === k));
+        if (kinds.length) this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, true);
+      }
+    }
+    // surprises while exploring: something just starts happening nearby
+    if (here?.playerDir && time > this.nextLocal) {
+      this.nextLocal = time + 60 + Math.random() * 60;
+      const p = here.planet;
+      const busy = this.active.some((e) => e.planet === p && !e.announced);
+      if (!busy && Math.random() < 0.45) {
+        const night = p.sunElevation(here.playerDir) < -0.15;
+        const kinds = EVENT_KINDS.filter((k) => this.possible(k, p) && (EVENTS[k].scope === 'ground' || (k === 'meteors' && night)) && (!EVENTS[k].night || night));
+        if (kinds.length) this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, false, here.playerDir);
+      }
+    }
+    for (const e of this.active) {
+      const cam = here && here.planet === e.planet ? here.cam : { world: camWorld, local: null, up: UP, night: false };
+      e.tick(dt, time, cam);
+    }
+  }
+
+  /** Events showing in a photo taken now on planet `p`. */
+  seen(camera: THREE.Camera, p: Planet, cam: CamInfo): RareEvent[] {
+    return this.active.filter((e) => e.planet === p && e.seen(camera, cam));
+  }
+
+  /** How much an eclipse is dimming the sun at this planet (0..1). */
+  eclipse(p: Planet | null): number {
+    let k = 0;
+    for (const e of this.active) if (e.planet === p && e instanceof Eclipse) k = Math.max(k, e.cover);
+    return k;
+  }
+}

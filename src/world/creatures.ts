@@ -233,9 +233,14 @@ export interface CreatureContext {
   baits: { dir: THREE.Vector3; until: number }[];
   time: number;
   sound: (kind: CreatureSound, pitch: number, worldPos: THREE.Vector3) => void;
+  /** The player is holding the camera up, looking along `camDir` (planet-local). */
+  framing: boolean;
+  camDir: THREE.Vector3 | null;
+  /** Game time of the last critter whistle. */
+  whistleAt: number;
 }
 
-type State = 'idle' | 'wander' | 'flee' | 'approach' | 'play' | 'sleep' | 'eat' | 'hidden' | 'breach' | 'goHome';
+type State = 'idle' | 'wander' | 'flee' | 'approach' | 'play' | 'sleep' | 'eat' | 'hidden' | 'breach' | 'goHome' | 'social' | 'migrate';
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -263,9 +268,28 @@ export class Creature implements Subject {
   active = false;
   isNight = false;
   private burrow: THREE.Mesh | null = null;
+  /** Rig scale (babies are smaller) and voice pitch (babies are squeakier). */
+  readonly scale: number;
+  readonly pitch: number;
+  /** A baby follows its parent around. */
+  readonly parent: Creature | null;
+  /** Visitors passing through in a migration event: they keep walking towards `target`. */
+  readonly migrant: boolean;
+  private partner: Creature | null = null;
+  private socialKind: 'chat' | 'chase' = 'chat';
+  private socialLead = false;
+  private nextBeat = 0;
+  /** Until this time it stops to look at the player (whistle, posing). */
+  private attentiveUntil = 0;
+  private lastWhistle = 0;
 
-  constructor(readonly species: Species, home: THREE.Vector3, rng: Rng) {
+  constructor(readonly species: Species, home: THREE.Vector3, rng: Rng, opts: { parent?: Creature; migrant?: boolean } = {}) {
+    this.parent = opts.parent ?? null;
+    this.migrant = !!opts.migrant;
+    this.scale = species.size * (this.parent ? 0.55 : 1);
+    this.pitch = Math.min(1.2, species.pitch + (this.parent ? 0.3 : 0));
     this.rig = buildRig(species);
+    this.rig.root.scale.setScalar(this.scale);
     this.anim = new RigAnimator(this.rig, species);
     this.home = home.clone();
     this.dir = home.clone();
@@ -283,7 +307,7 @@ export class Creature implements Subject {
   get id() { return this.species.id; }
   get name() { return this.species.name; }
   get base() { return this.species.baseValue; }
-  get radius() { return this.species.size * this.rig.extent; }
+  get radius() { return this.scale * this.rig.extent; }
   get planet() { return this.species.planet; }
   get object() { return this.rig.root; }
 
@@ -307,6 +331,12 @@ export class Creature implements Subject {
     this.place();
   }
 
+  unmount() {
+    this.rig.root.removeFromParent();
+    this.sparkle?.removeFromParent();
+    this.burrow?.removeFromParent();
+  }
+
   /** Is the creature out and photographable right now? */
   photographable(uvOn: boolean): boolean {
     if (!this.active || this.state === 'hidden') return false;
@@ -320,11 +350,13 @@ export class Creature implements Subject {
       case 'eat': return { label: 'Snacking', mult: 1.5 };
       case 'breach': return { label: 'Splash!', mult: 1.8 };
       case 'play': return this.anim.tag() ?? { label: 'Happy', mult: 1.3 };
+      case 'social': return this.socialKind === 'chat' ? { label: 'Chatting', mult: 1.3 } : { label: 'Playing chase', mult: 1.5 };
     }
     const act = this.anim.tag();
     if (act) return act;
     if (this.species.special === 'nocturnal' && this.isNight) return { label: 'Glowing', mult: 1.3 };
     if (this.species.behavior === 'flyer' && this.alt > 4) return { label: 'In flight', mult: 1.2 };
+    if (this.parent) return { label: 'Baby!', mult: 1.35 };
     return null;
   }
 
@@ -359,17 +391,41 @@ export class Creature implements Subject {
           this.emergedUntil = ctx.time + 45;
           this.emerge();
           this.state = 'idle';
-          ctx.sound(s.voice, s.pitch, this.rig.root.getWorldPosition(_v2));
+          ctx.sound(s.voice, this.pitch, this.rig.root.getWorldPosition(_v2));
         }
       } else if (ctx.time > this.emergedUntil && (this.state === 'idle' || this.state === 'wander')) {
         this.state = 'goHome';
       }
-    } else if (restTime && s.behavior !== 'swimmer') {
+    } else if (restTime && s.behavior !== 'swimmer' && !this.migrant) {
       if (nocturnal) { if (this.state !== 'hidden') { this.state = 'hidden'; } }
       else if (this.state !== 'sleep' && this.state !== 'flee') { this.state = 'sleep'; this.alt = 0; }
     } else if (this.state === 'sleep' || this.state === 'hidden') {
       this.state = 'idle';
       this.timer = 1;
+    }
+
+    const here = () => this.rig.root.getWorldPosition(_v2);
+    // --- the critter whistle: everyone nearby stops and looks your way ---
+    if (p && ctx.whistleAt > this.lastWhistle && pDist < 45 && this.state !== 'hidden' && this.state !== 'sleep' && this.state !== 'flee') {
+      this.lastWhistle = ctx.whistleAt;
+      this.anim.stopAct();
+      this.endSocial();
+      if (!this.migrant) {
+        this.state = s.behavior === 'curious' ? 'approach' : 'idle';
+        this.timer = 3.5;
+      }
+      this.attentiveUntil = ctx.time + 3.5;
+      if (Math.random() < 0.4) ctx.sound(s.voice, this.pitch, here());
+    }
+    // --- posing: some critters notice the camera and strike a pose ---
+    if (p && ctx.framing && ctx.camDir && pDist < 22 && (this.state === 'idle' || this.state === 'wander') && s.behavior !== 'skittish' && !this.anim.act && Math.random() < dt * 0.35) {
+      _v.copy(this.rig.root.position).sub(p).normalize();
+      if (_v.dot(ctx.camDir) > 0.9) { this.state = 'idle'; this.timer = 3; this.attentiveUntil = ctx.time + 2.6; this.perform('pose', ctx); }
+    }
+    // --- babies stay close to their parent ---
+    if (this.parent && this.parent.active && (this.state === 'idle' || this.state === 'wander')) {
+      if (this.parent.state === 'flee') { this.state = 'flee'; this.timer = 3; }
+      else if (this.dir.angleTo(this.parent.dir) * planet.R > 3) { this.state = 'wander'; this.target.copy(this.parent.dir); this.timer = 2; }
     }
 
     // --- reactions to the player ---
@@ -379,21 +435,22 @@ export class Creature implements Subject {
         const fleeR = this.state === 'eat' ? (ctx.playerSprinting ? 4 : 2.5) : s.behavior === 'skittish'
           ? (ctx.playerCrouched ? 7 : ctx.playerSprinting || ctx.playerFlying ? 26 : 16)
           : (ctx.playerSprinting || ctx.playerFlying ? 9 : 0);
-        if (pDist < fleeR && this.state !== 'flee') {
+        const frozen = ctx.time < this.attentiveUntil && pDist > 4; // a whistle stops even shy ones for a moment
+        if (pDist < fleeR && this.state !== 'flee' && !frozen) {
           this.state = 'flee';
           this.timer = 3 + Math.random() * 2;
-          ctx.sound(s.voice, s.pitch, this.rig.root.getWorldPosition(_v2));
+          ctx.sound(s.voice, this.pitch, this.rig.root.getWorldPosition(_v2));
         }
       } else if (s.behavior === 'curious' && this.state !== 'eat') {
         if (pDist < 30 && pDist > 4.5 && this.state !== 'approach' && this.state !== 'play' && Math.random() < dt * 0.8) {
           this.state = 'approach';
-          ctx.sound(s.voice, s.pitch, this.rig.root.getWorldPosition(_v2));
+          ctx.sound(s.voice, this.pitch, this.rig.root.getWorldPosition(_v2));
         }
       }
     }
 
     // --- bait attraction for ordinary walkers ---
-    if (this.state !== 'hidden' && this.state !== 'flee' && this.state !== 'eat' && s.gait !== 'swim' && s.gait !== 'float' && s.behavior !== 'giant') {
+    if (this.state !== 'hidden' && this.state !== 'flee' && this.state !== 'eat' && !this.migrant && s.gait !== 'swim' && s.gait !== 'float' && s.behavior !== 'giant') {
       for (const b of ctx.baits) {
         const d = b.dir.angleTo(this.dir) * planet.R;
         if (d < (s.special === 'bait' ? 60 : 28)) { this.target.copy(b.dir); this.state = 'eat'; break; }
@@ -401,13 +458,16 @@ export class Creature implements Subject {
     }
 
     switch (this.state) {
-      case 'idle':
-        // hold still while performing a little act; now and then, start one
-        if (this.anim.act) { this.timer = Math.max(this.timer, 0.5); break; }
+      case 'idle': {
+        if (this.migrant) { this.state = 'migrate'; break; }
+        const attentive = ctx.time < this.attentiveUntil;
+        if (p && (attentive || (pDist < 15 && s.behavior !== 'skittish'))) this.turnToward(p.clone().normalize(), dt, attentive ? 6 : 2);
+        // hold still while performing a little act (or looking at you); now and then, start one
+        if (this.anim.act || attentive) { this.timer = Math.max(this.timer, 0.5); break; }
         if (this.active && Math.random() < dt * 0.12) { this.perform(this.pickAct(), ctx); break; }
         if (this.timer <= 0) { this.pickWander(); this.state = 'wander'; this.timer = 4 + Math.random() * 6; }
-        if (p && pDist < 15 && s.behavior !== 'skittish') this.turnToward(p.clone().normalize(), dt, 2);
         break;
+      }
       case 'wander':
         speed = s.speed * 0.5;
         this.turnToward(this.target, dt, 1.5);
@@ -420,7 +480,36 @@ export class Creature implements Subject {
           const away = _v2.copy(this.dir).multiplyScalar(planet.R).sub(p).add(this.dir.clone().multiplyScalar(planet.R));
           this.turnToward(away.normalize(), dt, 6);
         }
-        if (this.timer <= 0) { this.state = 'idle'; this.timer = 1 + Math.random() * 3; }
+        if (this.timer <= 0) { this.state = this.migrant ? 'migrate' : 'idle'; this.timer = 1 + Math.random() * 3; }
+        break;
+      case 'social': {
+        const q = this.partner;
+        if (!q || q.partner !== this || q.state !== 'social' || !q.active || this.timer <= 0) { this.endSocial(); break; }
+        if (this.socialKind === 'chat') {
+          // face each other and take turns chirping, with the odd wiggle
+          this.turnToward(q.dir, dt, 4);
+          if (ctx.time > this.nextBeat) {
+            this.nextBeat = ctx.time + 0.8 + Math.random() * 0.6;
+            if (Math.random() < 0.55) {
+              ctx.sound(s.voice, this.pitch, here());
+              if (Math.random() < 0.35) this.anim.start(Math.random() < 0.5 ? 'wiggle' : 'look');
+            }
+          }
+        } else if (this.socialLead) {
+          // play chase: the leader zig-zags about, giggling
+          speed = s.speed * 1.4;
+          if (ctx.time > this.nextBeat) { this.nextBeat = ctx.time + 1.2 + Math.random(); this.pickWander(14); if (Math.random() < 0.4) ctx.sound('giggle', this.pitch, here()); }
+          this.turnToward(this.target, dt, 4);
+        } else {
+          speed = s.speed * 1.5;
+          this.turnToward(q.dir, dt, 5);
+        }
+        if (this.socialKind === 'chase' && this.alt <= 0.001 && Math.random() < dt * 1.5) this.vAlt = 3 + Math.random() * 1.5;
+        break;
+      }
+      case 'migrate':
+        speed = s.speed * 0.9;
+        this.turnToward(this.target, dt, 1.2);
         break;
       case 'approach':
         speed = s.speed * 1.1;
@@ -434,7 +523,7 @@ export class Creature implements Subject {
         if (p) this.turnToward(_v2.copy(p).normalize(), dt, 5);
         if (this.anim.act) break;
         if (Math.random() < dt * 0.5) { this.perform(s.acts.includes('dance') ? 'dance' : this.pickAct(), ctx); break; }
-        if (this.alt <= 0.001 && Math.random() < dt * 2.5) { this.vAlt = 4 + Math.random() * 2; if (Math.random() < 0.3) ctx.sound(s.voice, s.pitch, this.rig.root.getWorldPosition(_v2)); }
+        if (this.alt <= 0.001 && Math.random() < dt * 2.5) { this.vAlt = 4 + Math.random() * 2; if (Math.random() < 0.3) ctx.sound(s.voice, this.pitch, this.rig.root.getWorldPosition(_v2)); }
         if (this.timer <= 0 || pDist > 12) { this.state = 'idle'; this.timer = 4; }
         break;
       case 'eat': {
@@ -466,12 +555,12 @@ export class Creature implements Subject {
       if (this.nextBreach <= 0) {
         this.state = 'breach'; this.vAlt = 9 + Math.random() * 3; this.alt = 0.01; this.nextBreach = 10 + Math.random() * 15;
         if (Math.random() < 0.5) this.anim.start('loop'); // a flip!
-        ctx.sound(s.voice, s.pitch, this.rig.root.getWorldPosition(_v2));
+        ctx.sound(s.voice, this.pitch, this.rig.root.getWorldPosition(_v2));
       }
     }
     if (this.state === 'breach') {
       speed = s.speed * 2;
-      if (this.alt <= 0 && this.vAlt < 0) { this.state = 'wander'; this.pickWander(); this.timer = 6; ctx.sound('splash', s.pitch, this.rig.root.getWorldPosition(_v2)); }
+      if (this.alt <= 0 && this.vAlt < 0) { this.state = 'wander'; this.pickWander(); this.timer = 6; ctx.sound('splash', this.pitch, this.rig.root.getWorldPosition(_v2)); }
     }
 
     // --- movement on the sphere ---
@@ -510,10 +599,39 @@ export class Creature implements Subject {
     this.place();
   }
 
-  private pickWander() {
+  private pickWander(around = 0) {
     const planet = this.species.planet;
-    const rand = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(50 / planet.R);
-    this.target.copy(this.home).add(rand).normalize();
+    if (this.parent && !around) { this.target.copy(this.parent.dir); return; }
+    const rand = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar((around || 50) / planet.R);
+    this.target.copy(around ? this.dir : this.home).add(rand).normalize();
+  }
+
+  /** Free to start chatting or playing with another critter? */
+  canSocialise(): boolean {
+    const s = this.species;
+    return this.active && !this.migrant && (this.state === 'idle' || this.state === 'wander') && !this.anim.act
+      && s.gait !== 'swim' && s.gait !== 'float' && s.behavior !== 'giant' && s.special !== 'uv';
+  }
+
+  startSocial(q: Creature, kind: 'chat' | 'chase', lead: boolean, time: number) {
+    this.partner = q;
+    this.socialKind = kind;
+    this.socialLead = lead;
+    this.state = 'social';
+    this.timer = kind === 'chat' ? 5 + Math.random() * 3 : 4 + Math.random() * 3;
+    this.nextBeat = time + (lead ? 0 : 0.5);
+    this.anim.stopAct();
+  }
+
+  private endSocial() {
+    if (this.state === 'social') { this.state = 'idle'; this.timer = 2; }
+    this.partner = null;
+  }
+
+  /** Point a migrant at the far end of its route. */
+  setRoute(to: THREE.Vector3) {
+    this.target.copy(to);
+    this.state = 'migrate';
   }
 
   private turnToward(targetDir: THREE.Vector3, dt: number, rate: number) {
@@ -536,7 +654,7 @@ export class Creature implements Subject {
     const s = this.species;
     const r = this.rig;
     this.anim.update(dt, {
-      time: ctx.time, speed: this.speedNow, vAlt: this.vAlt, alt: this.alt, scale: s.size,
+      time: ctx.time, speed: this.speedNow, vAlt: this.vAlt, alt: this.alt, scale: this.scale,
       sleeping: this.state === 'sleep', eating: this.state === 'eat', breach: this.state === 'breach',
     });
     // visibility
@@ -545,7 +663,7 @@ export class Creature implements Subject {
     if (this.sparkle) {
       const vis = this.active && uvHidden && this.state !== 'hidden';
       this.sparkle.visible = vis && Math.sin(ctx.time * 3 + this.anim.phase) > 0.6;
-      this.sparkle.position.copy(r.root.position).addScaledVector(this.dir, r.hip * s.size + 0.3);
+      this.sparkle.position.copy(r.root.position).addScaledVector(this.dir, r.hip * this.scale + 0.3);
       this.sparkle.scale.setScalar(0.3 + Math.random() * 0.3);
     }
   }
@@ -559,7 +677,7 @@ export class Creature implements Subject {
   private perform(a: Act, ctx: CreatureContext) {
     this.anim.start(a);
     const snd = ACT_SOUND[a];
-    if (snd) ctx.sound(snd === 'voice' ? this.species.voice : snd, this.species.pitch, this.rig.root.getWorldPosition(_v2));
+    if (snd) ctx.sound(snd === 'voice' ? this.species.voice : snd, this.pitch, this.rig.root.getWorldPosition(_v2));
   }
 
   /** Update the rig transform from dir/heading/alt (planet-local). */

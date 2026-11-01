@@ -663,7 +663,7 @@ export class Interior {
     });
   }
 
-  setPhotos(urls: string[]) {
+  setPhotos(urls: (string | null)[]) {
     this.photoFrames.forEach((f, i) => {
       const url = urls[i];
       const mat = f.material as THREE.MeshBasicMaterial;

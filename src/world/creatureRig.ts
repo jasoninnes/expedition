@@ -5,7 +5,7 @@ import type { Species } from './creatures';
 /** Body plans: the overall build of a creature, made by combining primitive shapes. */
 export type Plan = 'blob' | 'quad' | 'longneck' | 'stack' | 'tall' | 'segmented' | 'shell' | 'octo';
 /** Little idle performances. */
-export type Act = 'wiggle' | 'spin' | 'sniff' | 'stretch' | 'dance' | 'shake' | 'look' | 'roll' | 'sit' | 'loop';
+export type Act = 'wiggle' | 'spin' | 'sniff' | 'stretch' | 'dance' | 'shake' | 'look' | 'roll' | 'sit' | 'loop' | 'pose';
 /** A species' everyday voice. */
 export type Voice = 'chirp' | 'squeak' | 'boop' | 'trill' | 'honk';
 /** Every sound a creature can make. */
@@ -13,14 +13,14 @@ export type CreatureSound = Voice | 'yawn' | 'giggle' | 'splash' | 'munch';
 
 /** Acts worth a photo bonus while they're happening. */
 export const ACT_TAGS: Partial<Record<Act, { label: string; mult: number }>> = {
-  dance: { label: 'Dancing', mult: 1.5 }, loop: { label: 'Loop-the-loop', mult: 1.5 }, roll: { label: 'Rolling', mult: 1.4 },
+  dance: { label: 'Dancing', mult: 1.5 }, pose: { label: 'Posing!', mult: 1.4 }, loop: { label: 'Loop-the-loop', mult: 1.5 }, roll: { label: 'Rolling', mult: 1.4 },
   spin: { label: 'Twirling', mult: 1.3 }, stretch: { label: 'Stretching', mult: 1.25 }, shake: { label: 'Shaking off', mult: 1.25 },
   wiggle: { label: 'Wiggling', mult: 1.2 }, sniff: { label: 'Sniffing', mult: 1.15 },
 };
-const ACT_DUR: Record<Act, number> = { wiggle: 1.4, spin: 1.1, sniff: 2.2, stretch: 2.0, dance: 3.2, shake: 0.9, look: 2.6, roll: 1.4, sit: 4.5, loop: 1.6 };
+const ACT_DUR: Record<Act, number> = { pose: 2.6, wiggle: 1.4, spin: 1.1, sniff: 2.2, stretch: 2.0, dance: 3.2, shake: 0.9, look: 2.6, roll: 1.4, sit: 4.5, loop: 1.6 };
 /** The sound each act makes ('voice' = the species' own voice, null = silent). */
 export const ACT_SOUND: Record<Act, CreatureSound | 'voice' | null> = {
-  wiggle: 'voice', spin: 'voice', sniff: null, stretch: 'yawn', dance: 'giggle', shake: 'splash', look: null, roll: 'boop', sit: null, loop: 'squeak',
+  pose: 'voice', wiggle: 'voice', spin: 'voice', sniff: null, stretch: 'yawn', dance: 'giggle', shake: 'splash', look: null, roll: 'boop', sit: null, loop: 'squeak',
 };
 
 const SHAPES: Record<Species['shape'], [number, number, number]> = {
@@ -736,6 +736,7 @@ export class RigAnimator {
     r.shadow.scale.setScalar(sh * r.footprint * 0.9);
     r.shadow.position.y = -a.alt / a.scale + 0.05;
 
+    let wink = false;
     // ---- idle acts layered on top ----
     if (this.act && (a.sleeping || a.eating)) this.act = null;
     if (this.act) {
@@ -774,9 +775,16 @@ export class RigAnimator {
           b.scale.y *= 1 - 0.08 * Math.min(1, env * 3);
           break;
         case 'loop': b.rotation.x += ease(u) * Math.PI * 2; break;
+        case 'pose':
+          // a cheeky tilt, a little bounce, and a wink
+          b.rotation.z = 0.24 * env * this.dir;
+          b.position.y += 0.1 * env + Math.abs(Math.sin(t * 6)) * 0.05 * env;
+          if (h !== b) h.rotation.z = -0.2 * env * this.dir;
+          if (u > 0.35 && u < 0.65 && r.eyes[0]) wink = true;
+          break;
       }
       if (u >= 1) this.act = null;
     }
-    r.eyes.forEach((e) => (e.scale.y = eyeOpen));
+    r.eyes.forEach((e, i) => (e.scale.y = wink && i === 0 ? 0.12 : eyeOpen));
   }
 }

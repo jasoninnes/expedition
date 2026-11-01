@@ -3,6 +3,7 @@ import type { Subject } from './subject';
 import type { Progress } from './progress';
 import type { Planet } from '../world/planet';
 import { clamp } from '../core/rng';
+import { BALANCE } from './balance';
 
 export interface SceneryHit {
   id: string;
@@ -21,7 +22,12 @@ export interface ShotEval {
   tags: string[];
   isNew: boolean;
   extras: number;
+  /** Every subject id in frame (for requests and pinned clues). */
+  subjects: string[];
 }
+
+/** A photo's sale value after the economy multiplier (see balance.ts). */
+const pay = (v: number) => Math.max(1, Math.round(v * BALANCE.photoReward));
 
 const STAR_MULT = [0, 1, 1.6, 2.5];
 const _c = new THREE.Vector3();
@@ -78,8 +84,8 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
     cands.push({ s, q: sizeScore * centering * facing, size });
   }
   if (!cands.length) {
-    if (scenery.length) return { scenery, primary: null, quality: 0, stars: 0, value: sceneryValue, tags: sceneryTags, isNew: scenery.some((h) => h.isNew), extras: 0 };
-    return { scenery, primary: null, quality: 0, stars: 0, value: 4, tags: ['Scenery'], isNew: false, extras: 0 };
+    if (scenery.length) return { scenery, primary: null, quality: 0, stars: 0, value: pay(sceneryValue), tags: sceneryTags, isNew: scenery.some((h) => h.isNew), extras: 0, subjects: [] };
+    return { scenery, primary: null, quality: 0, stars: 0, value: pay(4), tags: ['Scenery'], isNew: false, extras: 0, subjects: [] };
   }
 
   // primary = best expected value
@@ -101,12 +107,24 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   else if (stars > progress.bestStars(primary.id)) tags.unshift('Better shot!');
   else { tags.push('Duplicate'); mult *= 0.35; }
   tags.push(...sceneryTags);
-  return { scenery, primary, quality: best.q, stars, value: Math.max(1, Math.round(primary.base * mult)) + sceneryValue, tags, isNew: isNew || scenery.some((h) => h.isNew), extras };
+  return {
+    scenery, primary, quality: best.q, stars, value: pay(Math.max(1, Math.round(primary.base * mult)) + sceneryValue), tags,
+    isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))],
+  };
 }
 
-/** Grab the current frame from the WebGL canvas as a small JPEG (call right after render). */
+/** Grab the current frame from the WebGL canvas: a small JPEG data URL, or (with `w`) a bigger copy on a canvas. Call right after render. */
 export function captureCanvas(src: HTMLCanvasElement, uv: boolean): string {
-  const w = 320;
+  return grab(src, uv, 320).toDataURL('image/jpeg', 0.8);
+}
+
+/** A full-size JPEG of the current frame (for postcards). Draws synchronously; encodes in the background. */
+export function captureFull(src: HTMLCanvasElement, uv: boolean): Promise<Blob | null> {
+  const c = grab(src, uv, Math.min(1600, src.width));
+  return new Promise((resolve) => c.toBlob((b) => resolve(b), 'image/jpeg', 0.9));
+}
+
+function grab(src: HTMLCanvasElement, uv: boolean, w: number): HTMLCanvasElement {
   const h = Math.round((w * src.height) / src.width);
   const c = document.createElement('canvas');
   c.width = w;
@@ -119,7 +137,7 @@ export function captureCanvas(src: HTMLCanvasElement, uv: boolean): string {
     g.fillRect(0, 0, w, h);
     g.globalCompositeOperation = 'source-over';
   }
-  return c.toDataURL('image/jpeg', 0.8);
+  return c;
 }
 
 // ---------------------------------------------------------------- scenery
@@ -130,6 +148,8 @@ export interface SceneryContext {
   shipWorld: THREE.Vector3 | null;
   /** Spheres (world space) that block the camera's view, e.g. the ship hull. */
   blockers: { c: THREE.Vector3; r: number }[];
+  /** Rare events in view right now. */
+  events?: { id: string; name: string; label: string; base: number }[];
 }
 
 /** Catalog entries for scenery shots: per-planet ones, plus global ones (keyed 'global'). */
@@ -227,6 +247,11 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
         if (inFrame(camera, w, 0.9) && !occluded(planet, camPos, w)) { add(`${planet.index}-S-aurora`, '🌌 Aurora'); break aurora; }
       }
     }
+  }
+  for (const e of ctx.events ?? []) {
+    if (hits.some((h) => h.id === e.id)) continue;
+    const isNew = !progress.known(e.id);
+    hits.push({ id: e.id, name: e.name, label: e.label, value: Math.round(e.base * (isNew ? 2 : 0.6)), isNew });
   }
   if (ctx.shipWorld) {
     const d = ctx.shipWorld.distanceTo(camPos);

@@ -9,14 +9,21 @@ import { Ship, SOI_ALT } from './ship/ship';
 import { Interior, INT, type Interactable } from './ship/interior';
 import { InteriorWalker, SurfaceWalker } from './player/walker';
 import { Progress, type Photo } from './game/progress';
-import { evaluateShot, captureCanvas, type ShotEval, type SceneryContext } from './game/photo';
+import { evaluateShot, captureCanvas, captureFull, type ShotEval, type SceneryContext } from './game/photo';
+import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
+import { pinClue, fieldNotes } from './game/fieldNotes';
+import { EventManager, type CamInfo, type EventKind, type RareEvent } from './world/events';
+import { fills, refillRequests, eventRequest } from './game/requests';
+import { renderPostcard, POSTCARD_TAG, POSTCARD_LINK } from './ui/postcard';
+import { getPhoto } from './game/photoStore';
 import { itemById, ITEMS, type ItemId, type SuitId } from './game/items';
 import { Detector, type Blip } from './ui/detector';
 import { UI, K, KB } from './ui/ui';
 import { controls } from './core/bindings';
 import type { Collider } from './core/physics';
-import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, lockerTab, reconstructorTab } from './ui/panels';
+import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, lockerTab, reconstructorTab, photoWallTab, requestsTab } from './ui/panels';
 import { PlayerModel } from './player/playerModel';
+import { BALANCE, priceOf } from './game/balance';
 import { ShipPet, PET_COST } from './ship/pet';
 import type { Species } from './world/creatures';
 import { catalogSections, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
@@ -34,6 +41,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 const PET_NAMES = ['Biscuit', 'Mochi', 'Pip', 'Bean', 'Nugget', 'Pudding', 'Sprout', 'Button', 'Tofu', 'Waffles', 'Peanut', 'Dumpling', 'Noodle', 'Pickle', 'Sunny', 'Comet', 'Pebble', 'Muffin'];
 
 const SELL_TIP = '📷 Fly home to sell your photos (M → Home Station)';
+
+/** The photo a postcard is made from: a catalog entry, or a camera-roll photo. */
+export interface PostcardPhoto { thumb: string; name: string; stars: number; planetName: string; photoId?: number }
 
 /** Ship-local exit point beside the airlock door (on the ground). */
 const DOOR_OUTSIDE = new THREE.Vector3(12.5, 0, -0.5);
@@ -65,6 +75,10 @@ export class Game {
   /** Third-person camera on foot and inside the ship (V toggles; framing a photo is always first person). */
   thirdPerson = true;
   readonly player = new PlayerModel();
+  /** Economy knobs, exposed for live tuning from the console (game.balance.photoReward = 0.3). */
+  readonly balance = BALANCE;
+  /** Rare events across the system. */
+  events!: EventManager;
   /** The pet aboard ship (rebuilt by the Bio Reconstructor). */
   pet: ShipPet | null = null;
   private petFocus = new THREE.Vector3();
@@ -72,6 +86,8 @@ export class Game {
   private camDist = 5;
   private camLift = 0;
   private escGuard = 0;
+  /** Game time of the last critter whistle (creatures react once per whistle). */
+  private whistleAt = 0;
   private camBaseQuat = new THREE.Quaternion();
   private orbitYaw = 0.6;
   private orbitPitch = 0.25;
@@ -151,11 +167,20 @@ export class Game {
     const label = document.getElementById('load-label')!;
     await this.sys.build((f, l) => { fill.style.width = `${Math.round(f * 100)}%`; label.textContent = l; });
     this.ship = new Ship(this.sys, this.scene);
+    this.events = new EventManager(this.sys.planets, {
+      scene: this.scene,
+      contentOf: (p) => this.sys.contents[p.index],
+      sound: (kind, vol) => (kind === 'whale' ? audio.whaleSong(vol) : kind === 'chime' ? audio.chime(4, 0.15 * vol) : audio.thump(vol)),
+    });
+    this.events.onStart = (e) => this.onEventStart(e);
+    this.events.onEnd = (e) => this.onEventEnd(e);
+    refillRequests(this.sys, this.progress);
     this.ship.engineLevel = this.progress.has('engine3') ? 2 : this.progress.has('engine2') ? 1 : 0;
     this.ship.placeDocked(0);
     this.interior = new Interior();
     this.registerStations();
     this.restorePet();
+    this.renderPins();
     this.initHelpButton();
     this.applyGear();
     this.refreshPhotoWall();
@@ -221,6 +246,7 @@ export class Game {
 
   newGame() {
     Progress.clear();
+    clearPhotos();
     location.href = location.pathname + '?seed=' + randomSeed();
   }
 
@@ -261,6 +287,7 @@ export class Game {
       case 'interior': this.updateInterior(dt); break;
       case 'onfoot': this.updateOnFoot(dt); break;
     }
+    this.updateEvents(dt);
     this.updateWorld(dt);
     this.hudDt = dt;
     this.updateHud();
@@ -559,7 +586,7 @@ export class Game {
     });
     I.register({ id: 'cocoa', pos: new THREE.Vector3(3.5, 1.2, -1.4), radius: 1.0, label: () => `${KB('use')} Make cocoa`, action: () => { audio.blip(true); this.ui.toast('You make a warm mug of cocoa. ☕ So cozy.'); } });
     I.register({ id: 'bed', pos: new THREE.Vector3(-3.1, 0.7, 2.6), radius: 1.4, label: () => `${KB('use')} ${this.ship.autopilot ? `Nap until we reach ${this.ship.autopilot.name}` : this.ship.planet ? 'Sleep until ' + (this.isNightHere() ? 'morning' : 'night') : 'Take a nap'}`, action: () => this.sleep() });
-    I.register({ id: 'photos', pos: new THREE.Vector3(-2.5, 1.8, 4.85), radius: 1.2, label: () => `${KB('use')} Photo wall — catalog`, action: () => this.openScience('catalog') });
+    I.register({ id: 'photos', pos: new THREE.Vector3(-2.5, 1.8, 4.85), radius: 1.2, label: () => `${KB('use')} Photo wall · choose your photos`, action: () => this.openPhotoWall() });
     I.register({
       id: 'cargo', pos: new THREE.Vector3(0.4, 1.6, 8.5), radius: 1.5, label: () => `${KB('use')} Equipment`,
       action: () => { this.ui.openPanel('cargo', 'Cargo Hold', [{ id: 'gear', label: 'Equipment' }], 'gear', (_t, b) => gearTab(this, b)); this.panelOpened(); },
@@ -865,8 +892,12 @@ export class Game {
     const res = this.surf.update(dt, i, colliders, this.framing);
     if (res === 'lava') this.ui.toast('🔥 Yeowch! Lava is bouncy here, but hot');
 
-    // bait & recall
+    // bait, whistle & recall
     if (i.hit('bait')) this.dropBait();
+    if (i.hit('whistle')) {
+      if (!this.progress.has('whistle')) { audio.error(); this.ui.toast('You need a Critter Whistle (station shop)'); }
+      else { this.whistleAt = this.time; audio.whistle(); }
+    }
     if (i.hit('autopilot')) {
       if (!this.progress.has('recall')) this.ui.toast('You need a Recall Beacon (station shop)');
       else if (ship.state !== 'landed' || ship.planet !== p || ship.root.position.distanceTo(this.surf.pos) > 60) {
@@ -994,11 +1025,13 @@ export class Game {
     const ev = this.capturePending!;
     this.capturePending = null;
     const thumb = captureCanvas(this.renderer.domElement, this.uvOn);
+    const id = this.progress.nextPhotoId++;
+    captureFull(this.renderer.domElement, this.uvOn).then((b) => b && putPhoto(id, b));
     audio.shutter();
     this.ui.flash();
     const p = this.surf.planet!;
     const photo: Photo = {
-      id: this.progress.nextPhotoId++,
+      id,
       subjectId: ev.primary?.id ?? null,
       subjectName: ev.primary?.name ?? ev.scenery[0]?.name ?? `${p.name} scenery`,
       kind: ev.primary?.kind ?? 'none',
@@ -1010,8 +1043,12 @@ export class Game {
       thumb,
       extras: ev.extras,
       scenery: ev.scenery.map((h) => ({ id: h.id, name: h.name })),
+      planet: p.index,
+      night: p.sunElevation(this.surf.pos.clone().normalize()) < -0.05,
+      subjects: ev.subjects,
     };
     this.progress.roll.push(photo);
+    this.onPhotoTaken(photo);
     setTimeout(() => {
       this.ui.polaroid(photo);
       const newOnes = [...(ev.primary && !this.progress.catalog[ev.primary.id] && ev.tags.includes('NEW!') ? [ev.primary.name] : []), ...ev.scenery.filter((h) => h.isNew).map((h) => h.name)];
@@ -1065,6 +1102,9 @@ export class Game {
         uvOn: this.uvOn,
         baits: content.baits,
         time: this.time,
+        framing: this.mode === 'onfoot' && this.framing,
+        camDir: planet.group.worldToLocal(this.camera.getWorldDirection(new THREE.Vector3()).add(this.camera.position)).sub(camLocal).normalize(),
+        whistleAt: this.whistleAt,
         sound: (kind, pitch, wp) => {
           const d = wp.distanceTo(this.camera.position);
           audio.creature(kind, pitch, 0.14 * clamp(1 - d / 70, 0, 1));
@@ -1196,7 +1236,7 @@ export class Game {
     } else {
       ui.hint(this.framing
         ? `${K('Left-click')}/${KB('use')} snap · ${K('Wheel')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`
-        : `${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''} · ${KB('view')} view`);
+        : `${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''}${pr.has('whistle') ? ` · ${KB('whistle')} whistle` : ''} · ${KB('view')} view`);
     }
 
     // viewfinder readout
@@ -1225,6 +1265,16 @@ export class Game {
       if (d > 25) { const s = this.project(wp); ui.marker('ship-marker', s.x, s.y, `${Math.round(d)} m`); }
       else ui.marker('ship-marker', null, 0, '');
     } else ui.marker('ship-marker', null, 0, '');
+    // announced events on this planet get a marker (surprise ones don't)
+    const here = this.mode === 'onfoot' ? this.surf.planet : this.mode === 'pilot' ? ship.planet : null;
+    const ev = here ? this.events.active.find((e) => e.announced && e.planet === here && (e.dir || e.kind === 'skyWhale')) : null;
+    if (ev && here) {
+      const wp = here.group.localToWorld(ev.focusLocal(new THREE.Vector3()));
+      const d = wp.distanceTo(this.camera.position);
+      const s = this.project(wp);
+      (document.querySelector('#event-marker .ev-ico') as HTMLElement).textContent = ev.info.icon;
+      ui.marker('event-marker', s.x, s.y, `${ev.info.name} · ${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`);
+    } else ui.marker('event-marker', null, 0, '');
 
     if (!this.input.locked && !this.ui.panelOpen) ui.prompt('🖱️ Click to continue');
 
@@ -1282,14 +1332,15 @@ export class Game {
   }
 
   openScience(tab = 'roll') {
-    this.ui.openPanel('science', 'Science Station', [{ id: 'roll', label: 'Camera Roll' }, { id: 'catalog', label: 'Catalog' }], tab, (t, b) => (t === 'roll' ? rollTab(this, b, false) : catalogTab(this, b)));
+    this.ui.openPanel('science', 'Science Station', [{ id: 'roll', label: 'Camera Roll' }, { id: 'catalog', label: 'Catalog' }, { id: 'requests', label: '📋 Requests' }], tab, (t, b) => (t === 'roll' ? rollTab(this, b, false) : t === 'requests' ? requestsTab(this, b, false) : catalogTab(this, b)));
     this.panelOpened();
   }
 
   openStation() {
     const hasPhotos = this.progress.roll.length > 0;
-    this.ui.openPanel('station', 'Home Station', [{ id: 'sell', label: '📷 Sell Photos' }, { id: 'shop', label: '🛍️ Shop' }, { id: 'catalog', label: '📖 Catalog' }], hasPhotos ? 'sell' : 'shop', (t, b) => {
+    this.ui.openPanel('station', 'Home Station', [{ id: 'sell', label: '📷 Sell Photos' }, { id: 'requests', label: '📋 Requests' }, { id: 'shop', label: '🛍️ Shop' }, { id: 'catalog', label: '📖 Catalog' }], hasPhotos ? 'sell' : 'requests', (t, b) => {
       if (t === 'sell') rollTab(this, b, true);
+      else if (t === 'requests') requestsTab(this, b, true);
       else if (t === 'shop') shopTab(this, b);
       else catalogTab(this, b);
     });
@@ -1303,23 +1354,35 @@ export class Game {
     const doneBefore = new Set(sections.filter(complete).map((s) => s.key));
     let total = 0;
     let discoveries = 0;
+    const now = Date.now();
+    const kept = new Set(Object.values(pr.catalog).map((c) => c.photoId));
     for (const p of pr.roll) {
       total += p.value;
       if (p.subjectId) {
         const cur = pr.catalog[p.subjectId];
         if (!cur) discoveries++;
-        if (!cur || p.stars >= cur.stars) pr.catalog[p.subjectId] = { name: p.subjectName, stars: p.stars, thumb: p.thumb, planetName: p.planetName };
+        if (!cur || p.stars >= cur.stars) {
+          pr.catalog[p.subjectId] = { name: p.subjectName, stars: p.stars, thumb: p.thumb, planetName: p.planetName, at: now, photoId: p.id };
+          kept.add(p.id);
+        }
       }
       for (const sc of p.scenery ?? []) {
-        if (!pr.catalog[sc.id]) { discoveries++; pr.catalog[sc.id] = { name: sc.name, stars: 0, thumb: p.thumb, planetName: p.planetName }; }
+        if (!pr.catalog[sc.id]) { discoveries++; pr.catalog[sc.id] = { name: sc.name, stars: 0, thumb: p.thumb, planetName: p.planetName, at: now, photoId: p.id }; kept.add(p.id); }
       }
     }
+    // full-size copies are only kept for photos the catalog still uses
+    deletePhotos(pr.roll.map((p) => p.id).filter((id) => !kept.has(id)));
     // finishing a section of the catalog (or the whole thing) earns a bonus
     const newlyDone = sections.filter((s) => !doneBefore.has(s.key) && complete(s));
     const allDone = newlyDone.length > 0 && sections.every(complete);
-    const bonus = newlyDone.reduce((b, s) => b + sectionReward(s), 0) + (allDone ? FULL_CATALOG_REWARD : 0);
-    pr.credits += total + bonus;
-    pr.totalEarned += total + bonus;
+    const bonus = newlyDone.reduce((b, s) => b + sectionReward(s), 0) + (allDone ? Math.round(FULL_CATALOG_REWARD * BALANCE.catalogReward) : 0);
+    // requests filled by any photo in the roll pay out
+    const done = pr.requests.filter((r) => pr.roll.some((p) => fills(r, p)));
+    const paid = done.reduce((a, r) => a + r.reward, 0);
+    pr.requests = pr.requests.filter((r) => !done.includes(r));
+    refillRequests(this.sys, pr);
+    pr.credits += total + bonus + paid;
+    pr.totalEarned += total + bonus + paid;
     pr.roll = [];
     if (!pr.tutorialDone) {
       pr.tutorialDone = true;
@@ -1329,6 +1392,7 @@ export class Game {
     this.refreshPhotoWall();
     audio.chime(5);
     this.ui.toast(`Sold for ✦ ${total}!${discoveries ? ` ${discoveries} new catalog entr${discoveries > 1 ? 'ies' : 'y'} 📖` : ''}`, true);
+    if (done.length) setTimeout(() => { audio.coin(); this.ui.toast(`📋 ${done.length} request${done.length > 1 ? 's' : ''} delivered: +✦ ${paid}!`, true, 4500); }, 900);
     if (newlyDone.length) setTimeout(() => this.celebrate(newlyDone, allDone, bonus), 600);
   }
 
@@ -1348,8 +1412,8 @@ export class Game {
 
   buy(id: ItemId) {
     const it = itemById(id);
-    if (this.progress.credits < it.price || this.progress.has(id)) return;
-    this.progress.credits -= it.price;
+    if (this.progress.credits < priceOf(it) || this.progress.has(id)) return;
+    this.progress.credits -= priceOf(it);
     this.progress.owned.add(id);
     if (id === 'hydroKit') this.progress.bait += 3;
     this.applyGear();
@@ -1373,7 +1437,9 @@ export class Game {
     const landedHere = !!p && ship.planet === p && ship.state === 'landed';
     const shipWorld = landedHere ? ship.root.localToWorld(new THREE.Vector3(0, 1.2, 0)) : null;
     const blockers = landedHere ? [-8, 0, 8].map((z) => ({ c: ship.root.localToWorld(new THREE.Vector3(0, 1.2, z)), r: z ? 5 : 6 })) : [];
-    return { planets: this.sys.planets, shipWorld, blockers };
+    const cam = this.camInfo(p);
+    const events = p && cam ? this.events.seen(this.camera, p, cam).map((e) => ({ id: e.id, name: e.info.name, label: `${e.info.icon} ${e.info.name}`, base: e.info.base })) : [];
+    return { planets: this.sys.planets, shipWorld, blockers, events };
   }
 
   /** Dev helper: every tool, plenty of credits and berries (console: game.debugGiveAll(), or F9 in dev builds). */
@@ -1384,6 +1450,12 @@ export class Game {
     this.applyGear();
     this.progress.save();
     this.ui.toast('🧰 Debug: all tools unlocked, +5000 credits, +20 berries', true);
+  }
+
+  /** Dev helper: start a rare event here, announced, near you if you're on foot (console: game.debugEvent('fireflies')). */
+  debugEvent(kind: EventKind) {
+    const p = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet ?? this.sys.home;
+    return this.events.start(kind, p!, this.time, true, this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : undefined);
   }
 
   /** Dev helper: drop the ship onto a sunny, grassy spot on planet `idx` (console: game.debugLand(2)). */
@@ -1408,9 +1480,117 @@ export class Game {
     this.mode = 'pilot';
   }
 
-  private refreshPhotoWall() {
-    const urls = Object.values(this.progress.catalog).slice(-6).map((c) => c.thumb);
-    this.interior.setPhotos(urls);
+  // ---------------------------------------------------------------- rare events & requests
+
+  /** Where the camera is relative to the planet we're at (for events), or null in deep space. */
+  private camInfo(planet: Planet | null): CamInfo | null {
+    if (!planet) return null;
+    const local = planet.group.worldToLocal(this.camera.position.clone());
+    const up = local.clone().normalize();
+    return { world: this.camera.position.clone(), local, up, night: planet.sunElevation(up) < -0.1 };
+  }
+
+  private updateEvents(dt: number) {
+    const planet = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
+    const cam = this.camInfo(planet);
+    this.events.update(dt, this.time, planet && cam ? { planet, cam, playerDir: this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : null } : null, this.camera.position);
+    // an eclipse dims the sun
+    this.sys.sunLight.intensity = 3.2 * (1 - 0.85 * this.events.eclipse(planet));
+  }
+
+  private onEventStart(e: RareEvent) {
+    if (!e.announced) return;
+    audio.blip(true);
+    this.ui.toast(`📡 Reports of a ${e.info.icon} <b>${e.info.name}</b> on ${e.planet.name}! (star chart)`, false, 6000);
+    this.progress.requests.push(eventRequest(e, this.progress));
+  }
+
+  private onEventEnd(e: RareEvent) {
+    this.progress.requests = this.progress.requests.filter((r) => r.eventUid !== e.uid || r.ready);
+  }
+
+  /** Turn a photo into a shareable postcard: preview, then download, copy or share. */
+  async makePostcard(id: string, photo?: PostcardPhoto) {
+    const p = photo ?? this.progress.catalog[id];
+    if (!p) return;
+    const blob = p.photoId !== undefined ? await getPhoto(p.photoId) : null;
+    const img: CanvasImageSource & { width: number; height: number } = blob
+      ? await createImageBitmap(blob)
+      : await new Promise<HTMLImageElement>((res) => { const i = new Image(); i.onload = () => res(i); i.src = p.thumb; });
+    const planet = this.sys.planets.find((x) => x.name === p.planetName);
+    const notes = fieldNotes(this.sys, id, this.progress, true);
+    const canvas = await renderPostcard(img, {
+      name: p.name, stars: p.stars, planet: p.planetName,
+      planetColor: planet ? planet.type.mapColor ?? planet.type.colors.low : '#9fd4ff',
+      kind: notes ? notes.lead.replace(/<[^>]+>/g, '') : '',
+    });
+    const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    if (!png) { audio.error(); return; }
+    const file = new File([png], `expedition-${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, { type: 'image/png' });
+    const canShare = !!navigator.canShare?.({ files: [file] });
+    const url = URL.createObjectURL(png);
+    this.ui.dialog(`<div class="pc-wrap"><img class="pc-img" src="${url}" alt="Postcard"/></div>
+      <div class="pc-btns"><button id="pc-dl" class="btn teal">⬇️ Download</button><button id="pc-copy" class="btn">📋 Copy image</button>${canShare ? '<button id="pc-share" class="btn">📤 Share…</button>' : ''}</div>`,
+    'Close', () => URL.revokeObjectURL(url), { confetti: false, cls: 'postcard' });
+    document.getElementById('pc-dl')!.onclick = () => {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      audio.coin();
+    };
+    document.getElementById('pc-copy')!.onclick = async () => {
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); this.ui.toast('📋 Postcard copied, ready to paste!'); audio.blip(true); }
+      catch { audio.error(); this.ui.toast("Your browser wouldn't let me copy that. Try Download instead."); }
+    };
+    const share = document.getElementById('pc-share');
+    if (share) share.onclick = () => navigator.share({ files: [file], title: `Greetings from ${p.planetName}!`, text: `${POSTCARD_TAG} ${POSTCARD_LINK}` }).catch(() => {});
+  }
+
+  /** Show the pinned clues on the HUD. */
+  renderPins() {
+    this.ui.setPins(this.progress.pins.map((id) => ({ id, ...pinClue(this.sys, id, this.progress)! })).filter((p) => p.clue));
+  }
+
+  /** Pin or unpin a catalog entry's clue (up to three at once). */
+  togglePin(id: string) {
+    const pins = this.progress.pins;
+    if (pins.includes(id)) pins.splice(pins.indexOf(id), 1);
+    else if (pins.length >= 3) { audio.error(); this.ui.toast('You can pin up to 3 clues. Unpin one first.'); return; }
+    else pins.push(id);
+    audio.blip(true);
+    this.progress.save();
+    this.renderPins();
+  }
+
+  /** Every new photo: tick off pinned clues it captures, and cheer if it fills a request. */
+  private onPhotoTaken(photo: Photo) {
+    const filled = this.progress.requests.filter((r) => !r.ready && fills(r, photo));
+    for (const r of filled) r.ready = true;
+    if (filled.length) setTimeout(() => this.ui.toast(`📋 That photo fills a request! Sell it at the station for ✦ ${filled.reduce((a, r) => a + r.reward, 0)}`, false, 4500), 900);
+    const ids = new Set([photo.subjectId, ...(photo.subjects ?? []), ...(photo.scenery ?? []).map((s) => s.id)].filter(Boolean) as string[]);
+    const done = this.progress.pins.filter((id) => ids.has(id));
+    if (done.length) this.ui.completePins(done, () => { this.progress.pins = this.progress.pins.filter((id) => !done.includes(id)); this.renderPins(); });
+  }
+
+  /** Fill the cabin photo wall: pinned frames stay put, the rest follow the preset (most recent or highest rated). */
+  refreshPhotoWall() {
+    const { catalog, wall } = this.progress;
+    const order = Object.keys(catalog);
+    const recency = (id: string) => catalog[id].at ?? order.indexOf(id);
+    const ranked = [...order].sort((a, b) => wall.preset === 'best'
+      ? catalog[b].stars - catalog[a].stars || recency(b) - recency(a)
+      : recency(b) - recency(a));
+    for (const s of wall.slots) if (s.pinned && (!s.id || !catalog[s.id])) s.pinned = false;
+    const taken = new Set(wall.slots.filter((s) => s.pinned).map((s) => s.id));
+    const pool = ranked.filter((id) => !taken.has(id));
+    for (const s of wall.slots) if (!s.pinned) s.id = pool.shift() ?? null;
+    this.interior.setPhotos(wall.slots.map((s) => (s.id ? catalog[s.id].thumb : null)));
+  }
+
+  openPhotoWall() {
+    this.ui.openPanel('wall', 'Photo Wall', [{ id: 'wall', label: '🖼️ Frames' }], 'wall', (_t, b) => photoWallTab(this, b));
+    this.panelOpened();
   }
 }
 

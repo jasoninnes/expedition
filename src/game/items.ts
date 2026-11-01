@@ -1,6 +1,6 @@
 export type ItemId =
   | 'film24' | 'film48' | 'zoomLens' | 'uvFilter' | 'hydroKit' | 'coldSuit' | 'heatSuit' | 'sporeMask'
-  | 'jetpack2' | 'engine2' | 'engine3' | 'recall' | 'detector' | 'radSuit' | 'reconstructor';
+  | 'jetpack2' | 'engine2' | 'engine3' | 'recall' | 'detector' | 'radSuit' | 'reconstructor' | 'whistle';
 
 /** Special suits you can wear (one at a time, changed at the suit locker by the airlock). */
 export type SuitId = 'default' | 'coldSuit' | 'heatSuit' | 'radSuit' | 'sporeMask';
@@ -19,6 +19,7 @@ export const ITEMS: Item[] = [
   { id: 'film24', name: 'Bigger Camera Roll', icon: '🎞️', price: 180, desc: 'Hold 24 photos before you need to head home.' },
   { id: 'film48', name: 'Huge Camera Roll', icon: '📼', price: 600, desc: 'Hold 48 photos. Long expeditions!', requires: 'film24' },
   { id: 'detector', name: 'Lifeform Detector', icon: '📡', price: 280, desc: 'A little radar that senses creatures and rare plants in a 90° arc ahead of you. Undiscovered ones glow pink!' },
+  { id: 'whistle', name: 'Critter Whistle', icon: '🎵', price: 220, desc: 'Press G on a planet: every critter nearby stops and looks your way. Curious ones come running!' },
   { id: 'zoomLens', name: 'Zoom Lens', icon: '🔭', price: 300, desc: 'Zoom up to 6× while framing (mouse wheel). Great for shy critters.' },
   { id: 'uvFilter', name: 'UV Filter', icon: '🟣', price: 350, desc: 'Press F while framing to see ultraviolet. Some creatures are only visible in UV!' },
   { id: 'reconstructor', name: 'Bio Reconstructor', icon: '🧬', price: 650, desc: 'Installs in the science room. Rebuilds an animal you have photographed as a pet that lives aboard your ship (uses Snack Berries). Comes with an aquarium for water critters.' },

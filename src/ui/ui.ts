@@ -120,6 +120,25 @@ export class UI {
     select(active);
   }
 
+  // ---------- pinned clues ----------
+  setPins(items: { id: string; icon: string; title: string; clue: string }[]) {
+    const box = $('pins');
+    box.innerHTML = '';
+    for (const it of items) {
+      const d = document.createElement('div');
+      d.className = 'pin';
+      d.dataset.id = it.id;
+      d.innerHTML = `<div class="pin-check">✓</div><div class="pin-body"><div class="pin-title">📌 ${it.icon} ${it.title}</div><div class="pin-clue">${it.clue}</div></div>`;
+      box.appendChild(d);
+    }
+  }
+
+  /** Tick off pins (check mark + strike-through), then call `after` once the animation has played. */
+  completePins(ids: string[], after: () => void) {
+    for (const id of ids) $('pins').querySelector(`.pin[data-id="${CSS.escape(id)}"]`)?.classList.add('done');
+    setTimeout(after, 1900);
+  }
+
   // ---------- celebration dialog (sits above panels) ----------
   dialogOpen = false;
   private dialogClose: (() => void) | null = null;

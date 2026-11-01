@@ -147,11 +147,20 @@ export class Audio {
     this.tone(2400, 'square', t, 0.002, 0.03, 0.05);
   }
 
-  chime(n = 3) {
+  chime(n = 3, vol = 0.18) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const notes = [72, 76, 79, 84, 88];
-    for (let i = 0; i < n; i++) this.tone(mtof(notes[i % notes.length]), 'triangle', t + i * 0.07, 0.01, 0.5, 0.18);
+    for (let i = 0; i < n; i++) this.tone(mtof(notes[i % notes.length]), 'triangle', t + i * 0.07, 0.01, 0.5, vol);
+  }
+
+  /** A sky whale's song: slow, low, gliding tones. */
+  whaleSong(vol = 0.2) {
+    if (!this.ctx || vol < 0.01) return;
+    const t = this.ctx.currentTime;
+    this.tone(180, 'sine', t, 0.6, 2.2, vol, this.musicBus, 260);
+    this.tone(260, 'sine', t + 1.6, 0.5, 2.4, vol * 0.8, this.musicBus, 150);
+    this.tone(120, 'triangle', t + 0.2, 0.8, 3, vol * 0.5, this.musicBus, 140);
   }
 
   coin() {
@@ -178,6 +187,14 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     [67, 71, 74, 79, 83].forEach((m, i) => this.tone(mtof(m), 'sine', t + i * 0.08, 0.01, 0.7, 0.14));
+  }
+
+  /** The critter whistle: a cheery two-note "wheet-whoo". */
+  whistle() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone(1400, 'sine', t, 0.02, 0.18, 0.16, undefined, 2100);
+    this.tone(2000, 'sine', t + 0.22, 0.02, 0.3, 0.14, undefined, 1500);
   }
 
   fanfare() {

@@ -1,4 +1,5 @@
 import type { ItemId, SuitId } from './items';
+import type { Request } from './requests';
 
 export interface Photo {
   id: number;
@@ -13,6 +14,10 @@ export interface Photo {
   thumb: string;
   extras: number;
   scenery?: { id: string; name: string }[];
+  /** Planet index, whether it was night, and every subject in frame (requests and pinned clues read these). */
+  planet?: number;
+  night?: boolean;
+  subjects?: string[];
 }
 
 export interface CatalogEntry {
@@ -20,7 +25,13 @@ export interface CatalogEntry {
   stars: number;
   thumb: string;
   planetName: string;
+  /** When it was catalogued (ms), and the photo id whose full-size copy is kept for postcards. */
+  at?: number;
+  photoId?: number;
 }
+
+/** One frame on the cabin photo wall: a catalog id (or empty), and whether it's pinned against the presets. */
+export interface WallSlot { id: string | null; pinned: boolean }
 
 const KEY = 'expedition-save-v1';
 
@@ -42,6 +53,13 @@ export class Progress {
   tips = new Set<string>();
   /** The pet rebuilt by the Bio Reconstructor (a species you've photographed), if any. */
   pet: { speciesId: string; name: string } | null = null;
+  /** Cabin photo wall: how unpinned frames are filled, and the six frames. */
+  wall: { preset: 'recent' | 'best'; slots: WallSlot[] } = { preset: 'recent', slots: Array.from({ length: 6 }, () => ({ id: null, pinned: false })) };
+  /** The station's request board. */
+  requests: Request[] = [];
+  nextRequestId = 1;
+  /** Catalog entries pinned as clue reminders on the HUD. */
+  pins: string[] = [];
   /** Ship interior lights (the switches in the cockpit and airlock). */
   lightsOn = true;
 
@@ -73,7 +91,7 @@ export class Progress {
       localStorage.setItem(KEY, JSON.stringify({
         seed: this.seed, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
-        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pet: this.pet,
+        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pet: this.pet, wall: this.wall, pins: this.pins, requests: this.requests, nextRequestId: this.nextRequestId,
       }));
     } catch (e) {
       console.warn('Save failed', e);
@@ -91,6 +109,11 @@ export class Progress {
       p.tips = new Set(d.tips ?? []);
       p.lightsOn = d.lightsOn ?? true;
       p.pet = d.pet ?? null;
+      if (d.wall?.slots?.length === 6) p.wall = d.wall;
+      p.pins = d.pins ?? [];
+      // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll)
+      p.requests = (d.requests ?? []).filter((r: Request) => !r.urgent || r.ready);
+      p.nextRequestId = d.nextRequestId ?? 1;
       if (d.suit && (d.suit === 'default' || p.owned.has(d.suit))) p.suit = d.suit;
       return p;
     } catch {

@@ -216,3 +216,38 @@ button.ghost { background: transparent; color: var(--cream); border: 2px solid r
 .name-form h3 { margin: 6px 0 14px; }
 .name-form input { font-family: inherit; font-size: 22px; font-weight: 600; text-align: center; padding: 8px 16px; border-radius: 14px; border: 3px solid var(--teal); outline: none; width: min(320px, 80%); color: var(--ink); }
 .name-form .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
+
+/* ---------- photo wall ---------- */
+.wall-grid .card.pinned { outline: 3px solid var(--pink); outline-offset: 2px; }
+.wall-btns { display: flex; gap: 6px; margin-top: 8px; }
+.wall-btns .btn { flex: 1; padding: 6px 8px; font-size: 13px; }
+
+/* ---------- pinned clues ---------- */
+#pins { position: absolute; top: 66px; left: 16px; display: flex; flex-direction: column; gap: 6px; max-width: 290px; }
+.pin { display: flex; gap: 8px; align-items: flex-start; background: var(--glass); border-radius: 14px; padding: 7px 11px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.35; animation: toastIn 0.35s cubic-bezier(.2,1.6,.4,1); position: relative; overflow: hidden; }
+.pin-title { font-weight: 700; font-size: 12px; opacity: 0.75; }
+.pin-check { display: none; }
+.pin.done { animation: pinDone 1.9s ease forwards; }
+.pin.done .pin-clue, .pin.done .pin-title { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--pink); }
+.pin.done .pin-check { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; background: #3aa66a; color: #fff; font-weight: 700; animation: checkPop 0.45s cubic-bezier(.2,1.8,.4,1); }
+@keyframes checkPop { from { transform: scale(0) rotate(-40deg); } }
+@keyframes pinDone { 0%, 70% { background: #e6ffe9; } 100% { opacity: 0; transform: translateX(-30px); } }
+.fn-actions { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------- postcards ---------- */
+#dialog-box.postcard { width: min(900px, 94vw); padding: 22px; }
+.pc-img { width: 100%; display: block; border-radius: 10px; box-shadow: 0 8px 30px rgba(42,33,64,0.25); }
+.pc-btns { display: flex; gap: 10px; justify-content: center; margin: 16px 0 12px; flex-wrap: wrap; }
+.pc-btns .btn { font-size: 16px; padding: 9px 20px; }
+
+/* ---------- rare events & requests ---------- */
+#event-marker { position: absolute; transform: translate(-50%, -50%); text-align: center; }
+.ev-ico { font-size: 24px; filter: drop-shadow(0 0 8px rgba(255,230,140,0.9)); animation: pulse 1.6s ease-in-out infinite; }
+.map-event { font-size: 13px; font-weight: 600; color: #c0567a; margin-top: 2px; }
+.req { display: flex; gap: 14px; align-items: center; background: #fff; border-radius: 18px; padding: 12px 16px; margin-bottom: 10px; box-shadow: 0 3px 0 rgba(42,33,64,0.06); }
+.req.urgent { background: linear-gradient(135deg, #fff2c8, #ffe3ec); }
+.req .icon { font-size: 30px; width: 44px; text-align: center; }
+.req .info { flex: 1; font-size: 15px; line-height: 1.45; }
+.req .status { font-size: 13px; margin-top: 3px; }
+.req .status.ready { color: #3aa66a; font-weight: 700; }
+.req .reward { font-weight: 700; font-size: 17px; background: var(--peach); color: #fff; border-radius: 999px; padding: 4px 12px; white-space: nowrap; }

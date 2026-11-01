@@ -7,6 +7,7 @@ import type { Progress } from './progress';
 import { itemById } from './items';
 import { KB } from '../ui/ui';
 import { ACT_TAGS } from '../world/creatureRig';
+import { EVENTS, type EventKind } from '../world/events';
 
 /** What the catalog's details panel shows for one entry. Strings may contain markup (key badges, bold). */
 export interface FieldNotes {
@@ -277,8 +278,34 @@ function sceneryNotes(sys: SolarSystem, id: string, found: boolean, pr: Progress
     : { icon: '❔', kind, lead: n[2], facts: [], tipsTitle: '🔎 How to get it', tips: [...n[3], ...suitTip(p, pr)] };
 }
 
+function eventNotes(sys: SolarSystem, kind: EventKind, found: boolean): FieldNotes {
+  const e = EVENTS[kind];
+  const where = sys.planets.filter((p) => e.types.includes(p.type.id)).map((p) => p.name);
+  const facts: [string, string][] = [['Where', where.join(', ')], ['When', e.night ? 'At night' : e.scope === 'sky' ? 'Any time (look up!)' : 'Any time']];
+  return found
+    ? { icon: e.icon, kind: 'Rare event', lead: e.lore, facts, tipsTitle: '📷 Photo tips', tips: [e.hint, 'Events come and go, so when you hear a report, go!'] }
+    : {
+      icon: '❔', kind: 'Rare event', lead: `${e.icon} ${e.lore}`, facts, tipsTitle: '🔎 How to find it',
+      tips: [e.hint, 'Watch the star chart for 📡 reports of events, or keep exploring: sometimes they just start happening around you.'],
+    };
+}
+
+/** A short clue for a pinned catalog entry: what it is and where to look. */
+export function pinClue(sys: SolarSystem, id: string, pr: Progress): { icon: string; title: string; clue: string } | null {
+  const n = fieldNotes(sys, id, pr, false);
+  if (!n) return null;
+  const strip = (t: string) => t.replace(/<[^>]+>/g, '');
+  const where = n.facts.find(([k]) => k === 'Where' || k === 'When');
+  const kind = n.kind.split(' · ');
+  const clue = id.includes('-S-') || id.startsWith('S-') || id.startsWith('E-')
+    ? strip(n.tips[0] ?? n.lead)
+    : [strip(n.lead).replace(/^Somewhere out there lives (an?) /, 'A ').replace(/\. Nobody has photographed it yet!$/, '.'), where ? strip(where[1]) : ''].filter(Boolean).join(' ');
+  return { icon: kind[0] === 'Creature' ? '🐾' : kind[0] === 'Rare plant' ? '🌸' : kind[0] === 'Landmark' ? '⛰️' : kind[0] === 'Rare event' ? '📡' : '🌅', title: n.kind, clue };
+}
+
 /** Field notes for a catalog entry: rich details once it's discovered, a fuller hint while it isn't. */
 export function fieldNotes(sys: SolarSystem, id: string, pr: Progress, found = !!pr.catalog[id]): FieldNotes | null {
+  if (id.startsWith('E-')) return eventNotes(sys, id.slice(2) as EventKind, found);
   if (id.startsWith('S-') || id.includes('-S-')) return sceneryNotes(sys, id, found, pr);
   const [pi, rest] = [+id.split('-')[0], id.split('-').slice(1).join('-')];
   const c = sys.contents[pi];

@@ -8,7 +8,10 @@ import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
 import { catalogSections } from '../game/catalog';
 import { fieldNotes } from '../game/fieldNotes';
+import { fills } from '../game/requests';
 import { PET_COST } from '../ship/pet';
+import { priceOf } from '../game/balance';
+import type { PostcardPhoto } from '../main';
 
 const stars = (n: number) => (n ? '★'.repeat(n) + '☆'.repeat(3 - n) : '');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -28,7 +31,7 @@ function splitPane(body: HTMLElement): { main: HTMLElement; side: HTMLElement } 
 }
 
 /** Fill the details panel with an entry's field notes; `photo` overrides the catalog photo (camera roll). */
-function showNotes(g: Game, side: HTMLElement, id: string, photo?: { thumb: string; name: string; stars: number }) {
+function showNotes(g: Game, side: HTMLElement, id: string, photo?: PostcardPhoto) {
   const got = photo ?? g.progress.catalog[id];
   const notes = fieldNotes(g.sys, id, g.progress, !!got);
   side.innerHTML = '';
@@ -44,6 +47,18 @@ function showNotes(g: Game, side: HTMLElement, id: string, photo?: { thumb: stri
     ${facts ? `<dl class="fn-facts">${facts}</dl>` : ''}
     ${tips}
   </div>`));
+  const actions = el('<div class="fn-actions"></div>');
+  if (!got) {
+    const pinned = g.progress.pins.includes(id);
+    const b = el(`<button class="btn ${pinned ? '' : 'pink'}">${pinned ? '📌 Unpin clue' : '📌 Pin clue to screen'}</button>`) as HTMLButtonElement;
+    b.onclick = () => { g.togglePin(id); showNotes(g, side, id, photo); };
+    actions.appendChild(b);
+  } else {
+    const b = el(`<button class="btn teal">💌 Make a postcard</button>`) as HTMLButtonElement;
+    b.onclick = () => g.makePostcard(id, photo);
+    actions.appendChild(b);
+  }
+  side.appendChild(actions);
   side.scrollTop = 0;
 }
 
@@ -80,7 +95,7 @@ export function rollTab(g: Game, body: HTMLElement, canSell: boolean) {
   for (const p of roll) {
     const card = el(`<div class="card"><img src="${p.thumb}"/><div class="val">✦ ${p.value}</div><div class="name">${esc(p.subjectName)}</div><div class="stars">${stars(p.stars)}</div><div class="meta">${esc(p.tags.join(' · ') || p.planetName)}</div></div>`);
     const id = p.subjectId ?? p.scenery?.[0]?.id;
-    if (id) selectable(card, grid, () => showNotes(g, side, id, { thumb: p.thumb, name: p.subjectName, stars: p.stars }));
+    if (id) selectable(card, grid, () => showNotes(g, side, id, { thumb: p.thumb, name: p.subjectName, stars: p.stars, planetName: p.planetName, photoId: p.id }));
     grid.appendChild(card);
   }
   main.appendChild(grid);
@@ -128,8 +143,8 @@ export function shopTab(g: Game, body: HTMLElement) {
     if (owned) row.appendChild(el(`<div class="owned">Owned ✔</div>`));
     else if (locked) row.appendChild(el(`<div class="meta">Requires ${itemById(it.requires!).name}</div>`));
     else {
-      const b = el(`<button class="btn teal">✦ ${it.price}</button>`) as HTMLButtonElement;
-      b.disabled = g.progress.credits < it.price;
+      const b = el(`<button class="btn teal">✦ ${priceOf(it)}</button>`) as HTMLButtonElement;
+      b.disabled = g.progress.credits < priceOf(it);
       b.onclick = () => { g.buy(it.id); body.innerHTML = ''; shopTab(g, body); };
       row.appendChild(b);
     }
@@ -246,7 +261,9 @@ export function mapTab(g: Game, body: HTMLElement) {
     const disc = sec ? sec.entries.filter((e) => g.progress.catalog[e.id]).length + '/' + sec.entries.length + (sec.entries.every((e) => g.progress.catalog[e.id]) ? ' 🏆' : '') : '';
     const req = !isStation && p.type.requirement ? itemById(p.type.requirement) : null;
     const reqTxt = req ? (g.progress.has(req.id) ? ` · ${req.icon} ✔` : ` · 🔒 needs ${req.name}`) : '';
-    const entry = el(`<div class="map-entry"><div class="name">${isStation ? '🏠 Home Station' : '🪐 ' + esc(p.name)}</div><div class="meta">${isStation ? 'Sell photos · shop' : p.type.label + ' · found ' + disc}${reqTxt}</div><div class="meta">${(d / 1000).toFixed(1)} km away</div></div>`);
+    const evs = isStation ? [] : g.events.active.filter((e) => e.announced && e.planet === p);
+    const evTxt = evs.map((e) => `<div class="map-event">📡 ${e.info.icon} ${e.info.name} · ${clock(e.timeLeft(g.time))} left</div>`).join('');
+    const entry = el(`<div class="map-entry"><div class="name">${isStation ? '🏠 Home Station' : '🪐 ' + esc(p.name)}</div><div class="meta">${isStation ? 'Sell photos · shop · requests' : p.type.label + ' · found ' + disc}${reqTxt}</div><div class="meta">${(d / 1000).toFixed(1)} km away</div>${evTxt}</div>`);
     entry.onclick = () => select(t);
     entries.set(t, entry);
     list.appendChild(entry);
@@ -278,6 +295,16 @@ export function mapTab(g: Game, body: HTMLElement) {
       c.font = `${13 * devicePixelRatio}px Fredoka, sans-serif`;
       c.textAlign = 'center';
       c.fillText(p.name + (p.type.requirement && !g.progress.has(p.type.requirement) ? ' 🔒' : ''), X(pos), Y(pos) - 14 * devicePixelRatio);
+      // something's happening here: a pulsing sparkle ring and the event's icon
+      const ev = g.events.active.find((e) => e.announced && e.planet === p);
+      if (ev) {
+        const pulse = (performance.now() / 900) % 1;
+        c.strokeStyle = `rgba(255,216,74,${1 - pulse})`;
+        c.lineWidth = 2 * devicePixelRatio;
+        c.beginPath(); c.arc(X(pos), Y(pos), (10 + pulse * 22) * devicePixelRatio, 0, Math.PI * 2); c.stroke();
+        c.font = `${16 * devicePixelRatio}px sans-serif`;
+        c.fillText(ev.info.icon, X(pos) + 18 * devicePixelRatio, Y(pos) + 20 * devicePixelRatio);
+      }
     }
     const st = g.sys.station.group.position;
     c.fillStyle = '#7ff6ff';
@@ -342,6 +369,81 @@ export function lockerTab(g: Game, body: HTMLElement) {
     }
     body.appendChild(row);
   }
+}
+
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+/** The request board: photos researchers back home would love. Delivered by selling a matching photo at the station. */
+export function requestsTab(g: Game, body: HTMLElement, atStation: boolean) {
+  const pr = g.progress;
+  body.appendChild(el(`<div class="recon-info">📋 Researchers back home would love these shots. ${atStation ? 'Sell a matching photo here to deliver it.' : 'Take a matching photo, then sell it at the Home Station to deliver it.'} New requests arrive as you fill them, and 📡 urgent ones pop up when an event is reported.</div>`));
+  const list = [...pr.requests].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
+  if (!list.length) { body.appendChild(el(`<div class="empty">No requests right now. Check back soon!</div>`)); return; }
+  for (const r of list) {
+    const ready = r.ready || pr.roll.some((p) => fills(r, p));
+    const ev = r.eventUid ? g.events.active.find((e) => e.uid === r.eventUid) : null;
+    const status = ready ? `<div class="status ready">✔ You have this shot${atStation ? '. Sell your photos to deliver it!' : '. Sell it at the station!'}</div>`
+      : ev ? `<div class="status">⏳ ${clock(ev.timeLeft(g.time))} left · ${esc(ev.planet.name)}</div>` : '';
+    body.appendChild(el(`<div class="req${r.urgent ? ' urgent' : ''}"><div class="icon">${r.icon}</div><div class="info">${r.text}${status}</div><div class="reward">✦ ${r.reward}</div></div>`));
+  }
+}
+
+/** Cabin photo wall: six frames filled by a preset (most recent / highest rated), each frame pinnable or hand-picked. */
+export function photoWallTab(g: Game, body: HTMLElement) {
+  const { wall, catalog } = g.progress;
+  const rerender = () => { g.refreshPhotoWall(); g.progress.save(); body.innerHTML = ''; photoWallTab(g, body); };
+  g.refreshPhotoWall();
+  if (!Object.keys(catalog).length) {
+    body.appendChild(el(`<div class="empty">No photos in your catalog yet.<br/>Sell some at the Home Station and they'll appear here.</div>`));
+    return;
+  }
+  const head = el(`<div class="bar-row"><div style="flex:1">Choose what hangs on your wall. <b>Pinned</b> frames stay put; the rest follow the preset.</div><div class="seg"></div></div>`);
+  const seg = head.querySelector('.seg')!;
+  for (const [id, label] of [['recent', '🕒 Most recent'], ['best', '⭐ Highest rated']] as const) {
+    const b = el(`<button class="${wall.preset === id ? 'on' : ''}">${label}</button>`) as HTMLButtonElement;
+    b.onclick = () => { wall.preset = id; audio.blip(); rerender(); };
+    seg.appendChild(b);
+  }
+  body.appendChild(head);
+  const grid = el('<div class="grid wall-grid"></div>');
+  wall.slots.forEach((slot, i) => {
+    const got = slot.id ? catalog[slot.id] : null;
+    const card = el(`<div class="card${slot.pinned ? ' pinned' : ''}">${got ? `<img src="${got.thumb}"/>` : '<div class="sil">🖼️</div>'}<div class="name">${got ? esc(got.name) : 'Empty frame'}</div><div class="meta">Frame ${i + 1}${got && got.stars ? ' · ' + stars(got.stars) : ''}</div><div class="wall-btns"></div></div>`);
+    const btns = card.querySelector('.wall-btns')!;
+    const pin = el(`<button class="btn ${slot.pinned ? 'pink' : ''}">${slot.pinned ? '📌 Pinned' : '📌 Pin'}</button>`) as HTMLButtonElement;
+    pin.disabled = !slot.id;
+    pin.onclick = () => { slot.pinned = !slot.pinned; audio.blip(slot.pinned); rerender(); };
+    const change = el(`<button class="btn teal">Change…</button>`) as HTMLButtonElement;
+    change.onclick = () => pickForFrame(g, body, i, rerender);
+    btns.append(pin, change);
+    grid.appendChild(card);
+  });
+  body.appendChild(grid);
+}
+
+/** Choose any catalog photo for one frame (it gets pinned so the presets leave it alone). */
+function pickForFrame(g: Game, body: HTMLElement, i: number, done: () => void) {
+  const { wall, catalog } = g.progress;
+  body.innerHTML = '';
+  const head = el(`<div class="bar-row"><div style="flex:1;font-size:17px">Pick a photo for <b>frame ${i + 1}</b></div></div>`);
+  const back = el(`<button class="btn">Cancel</button>`) as HTMLButtonElement;
+  back.onclick = done;
+  head.appendChild(back);
+  body.appendChild(head);
+  const grid = el('<div class="grid"></div>');
+  for (const [id, c] of Object.entries(catalog).reverse()) {
+    const card = el(`<div class="card pickable"><img src="${c.thumb}"/><div class="name">${esc(c.name)}</div><div class="meta">${esc(c.planetName)} ${stars(c.stars)}</div></div>`);
+    card.onclick = () => {
+      // if it's already in another frame, swap the two
+      const other = wall.slots.find((s, k) => k !== i && s.id === id);
+      if (other) { other.id = wall.slots[i].id; other.pinned = !!other.id && other.pinned; }
+      wall.slots[i] = { id, pinned: true };
+      audio.blip(true);
+      done();
+    };
+    grid.appendChild(card);
+  }
+  body.appendChild(grid);
 }
 
 /** Bio Reconstructor: rebuild one of the animals you've photographed as a ship pet, or rename / release the current one. */
