@@ -23,10 +23,11 @@ export class InteriorWalker {
   faceMove = false;
   private stepT = 0;
 
-  update(dt: number, input: Input, interior: Interior) {
+  update(dt: number, input: Input, interior: Interior, framing = false) {
     if (!input.uiOpen) {
-      this.yaw -= input.mouseDX * LOOK;
-      this.pitch = clamp(this.pitch - input.mouseDY * LOOK, -1.4, 1.4);
+      const sens = framing ? LOOK * 0.5 : LOOK;
+      this.yaw -= input.mouseDX * sens;
+      this.pitch = clamp(this.pitch - input.mouseDY * sens, -1.4, 1.4);
     }
     const f = input.axis('back', 'forward');
     const s = input.axis('left', 'right');
@@ -39,7 +40,7 @@ export class InteriorWalker {
     this.pos.addScaledVector(move, speed * dt);
     interior.collide(this.pos, 0.35);
     this.speed = Math.hypot(this.pos.x - bx, this.pos.z - bz) / Math.max(dt, 1e-4);
-    if (!this.faceMove) this.bodyYaw = this.yaw;
+    if (!this.faceMove || framing) this.bodyYaw = this.yaw;
     else if (move.lengthSq() > 0.01) {
       const want = Math.atan2(-move.x, -move.z);
       let d = want - this.bodyYaw;

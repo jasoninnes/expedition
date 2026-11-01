@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 
 /** Static collision shapes, all in a planet's local space. */
-export type Collider =
+export type Collider = (
   | { kind: 'sphere'; c: THREE.Vector3; r: number }
   /** Upright cylinder from `base` along unit `axis` for `h` metres. Its top can be stood on. */
   | { kind: 'cyl'; base: THREE.Vector3; axis: THREE.Vector3; r: number; h: number }
   /** Ellipsoid in a local frame (e.g. the ship): `m` maps that frame to planet-local, `inv` back. */
-  | { kind: 'ellipsoid'; center: THREE.Vector3; radii: THREE.Vector3; m: THREE.Matrix4; inv: THREE.Matrix4 };
+  | { kind: 'ellipsoid'; center: THREE.Vector3; radii: THREE.Vector3; m: THREE.Matrix4; inv: THREE.Matrix4 }
+) & { /** Switched off (e.g. a plant tucked away under the landed ship). */ off?: boolean };
 
 /** Spatial hash so the walker only tests nearby decorations. */
 export class ColliderGrid {
@@ -51,6 +52,7 @@ const STAND = 0.6;
 export function resolveCapsule(pos: THREE.Vector3, vel: THREE.Vector3, up: THREE.Vector3, colliders: Collider[], r = 0.4, height = 1.7): boolean {
   let standing = false;
   for (const c of colliders) {
+    if (c.off) continue;
     if (c.kind === 'sphere') {
       // closest point on the capsule's spine to the sphere centre
       const t = Math.max(r, Math.min(height - r, _q.copy(c.c).sub(pos).dot(up)));

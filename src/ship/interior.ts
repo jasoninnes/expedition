@@ -681,9 +681,7 @@ export class Interior {
   }
 
   update(t: number, shipMatrix: THREE.Matrix4) {
-    this.root.matrix.copy(shipMatrix);
-    this.root.matrixWorldNeedsUpdate = true;
-    this.root.updateMatrixWorld(true);
+    this.follow(shipMatrix);
     this.holo.rotation.y = t * 0.6;
     this.holo.position.y = 1.5 + Math.sin(t * 1.5) * 0.05;
     this.screens.forEach((s, i) => (s.emissiveIntensity = 0.6 + Math.sin(t * 2 + i) * 0.15));
@@ -714,6 +712,63 @@ export class Interior {
       t = t0;
     }
     return Math.max(0, t);
+  }
+
+  /** Glue the cabin to the ship's current pose (each frame, and before any ray tests made earlier in the frame). */
+  follow(shipMatrix: THREE.Matrix4) {
+    this.root.matrix.copy(shipMatrix);
+    this.root.matrixWorldNeedsUpdate = true;
+    this.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * Line-of-sight tests against the cabin as it stands right now (walls, furniture, the pet…; glass and other see-through
+   * things don't count, nor does anything inside `skip`). The tester gives the distance along a world-space ray to the
+   * first solid surface, or Infinity if the ray gets out of the ship (through a window).
+   */
+  viewRays(skip?: THREE.Object3D): (o: THREE.Vector3, d: THREE.Vector3, far: number) => number {
+    const skipped = new Set<THREE.Object3D>();
+    skip?.traverse((o) => skipped.add(o));
+    const solid: THREE.Object3D[] = [];
+    this.root.traverseVisible((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || skipped.has(o)) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (mats.every((m) => m.transparent && m.opacity < 0.6)) return;
+      solid.push(o);
+    });
+    // broad phase: each mesh's box in cabin space (cheap to test); exact triangles only for the few boxes a ray passes through
+    const inv = this.root.matrixWorld.clone().invert();
+    const rel = new THREE.Matrix4();
+    const boxes = solid.map((o) => {
+      const g = (o as THREE.Mesh).geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      return g.boundingBox!.clone().applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld));
+    });
+    const local = new THREE.Ray();
+    const at = new THREE.Vector3();
+    const caster = new THREE.Raycaster();
+    const near: { o: THREE.Object3D; t: number }[] = [];
+    return (o, d, far) => {
+      local.origin.copy(o).applyMatrix4(inv);
+      local.direction.copy(d).transformDirection(inv);
+      near.length = 0;
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        const t = b.containsPoint(local.origin) ? 0 : local.intersectBox(b, at) ? at.distanceTo(local.origin) : Infinity;
+        if (t <= far) near.push({ o: solid[i], t });
+      }
+      near.sort((x, y) => x.t - y.t);
+      caster.set(o, d);
+      caster.far = far;
+      let best = Infinity;
+      for (const n of near) {
+        if (n.t >= best) break;
+        const hit = caster.intersectObject(n.o, false)[0];
+        if (hit && hit.distance < best) best = hit.distance;
+      }
+      return best;
+    };
   }
 
   /** Push a circle (player) out of walls/furniture. */

@@ -9,7 +9,7 @@ import { Ship, SOI_ALT } from './ship/ship';
 import { Interior, INT, type Interactable } from './ship/interior';
 import { InteriorWalker, SurfaceWalker } from './player/walker';
 import { Progress, type Photo } from './game/progress';
-import { evaluateShot, captureCanvas, captureFull, type ShotEval, type SceneryContext } from './game/photo';
+import { evaluateShot, captureCanvas, captureFull, clearLine, type ShotEval, type SceneryContext } from './game/photo';
 import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
 import { pinClue, fieldNotes } from './game/fieldNotes';
 import { EventManager, type CamInfo, type EventKind, type RareEvent } from './world/events';
@@ -32,6 +32,8 @@ type Mode = 'pilot' | 'interior' | 'onfoot';
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _v4 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 
@@ -96,6 +98,8 @@ export class Game {
   private lastEval: ShotEval | null = null;
   private evalTimer = 0;
   private capturePending: ShotEval | null = null;
+  /** Where plants are tucked away under the parked ship (planet, and the spot's direction), so they come back when it leaves. */
+  private tuckedOn: { planet: Planet; dir: THREE.Vector3 } | null = null;
   private currentPlanet: Planet | null = null;
   private visited = new Set<number>();
   private lantern: THREE.PointLight;
@@ -286,7 +290,7 @@ export class Game {
     this.handleGlobalKeys();
 
     switch (this.mode) {
-      case 'pilot': this.updatePilot(dt); break;
+      case 'pilot': this.framing = false; this.updatePilot(dt); break;
       case 'interior': this.updateInterior(dt); break;
       case 'onfoot': this.updateOnFoot(dt); break;
     }
@@ -534,8 +538,9 @@ export class Game {
     else audio.engineOff();
     const w = this.inWalk;
     w.faceMove = this.thirdPerson;
-    if (this.thirdPerson && this.input.wheel) this.tpDist = clamp(this.tpDist * (this.input.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
-    w.update(dt, this.input, this.interior);
+    this.updateFraming();
+    if (this.thirdPerson && !this.framing && this.input.wheel) this.tpDist = clamp(this.tpDist * (this.input.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
+    w.update(dt, this.input, this.interior, this.framing);
     if (this.pet) { this.pet.update(dt, this.time, w.pos); this.pet.focusPoint(this.petFocus); }
     // camera: first person at the eye, or behind the explorer (pulled in front of walls)
     this.ship.root.updateMatrixWorld(true);
@@ -543,7 +548,7 @@ export class Game {
     const eye = w.eyeLocal(_v);
     const camLocal = eye.clone();
     let showBody = false;
-    if (this.thirdPerson) {
+    if (this.thirdPerson && !this.framing) {
       const pivot = _v2.set(w.pos.x, 1.45, w.pos.z);
       const back = new THREE.Vector3(0, 0, 1).applyQuaternion(look);
       this.easeCamDist(this.interior.rayClear(pivot, back, Math.min(this.tpDist, 3.2)), dt);
@@ -553,9 +558,16 @@ export class Game {
     this.showPlayer(showBody ? 'interior' : null, dt);
     this.camera.position.copy(camLocal).applyMatrix4(this.ship.root.matrixWorld);
     this.camera.quaternion.copy(this.ship.worldQuat(_q)).multiply(look);
-    if (this.camera.fov !== 75) { this.camera.fov = 75; this.camera.updateProjectionMatrix(); }
+    this.setFov(this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75, dt);
     this.camera.updateMatrixWorld();
     document.getElementById('speedlines')!.style.opacity = '0';
+    this.evaluateFrame(dt);
+    if (this.framing) { this.focused = null; return; }
+    // the first time you gaze out of a window at a world, a hint that the camera works from in here too
+    if (this.ship.planet && !this.progress.tips.has('window') && this.time % 0.5 < dt && this.lookingOut()) {
+      this.progress.tips.add('window');
+      this.ui.toast(`📷 Something good outside? Hold ${K('Right-click')} to take photos through the windows`, false, 6000);
+    }
 
     // interactable in focus (in third person: whatever is ahead of the explorer in the camera's heading)
     const fwdLocal = new THREE.Vector3(0, 0, -1).applyQuaternion(look);
@@ -880,21 +892,7 @@ export class Game {
     }
     if (ship.planet === p) colliders.push(...ship.colliders());
 
-    // camera framing
-    const wasFraming = this.framing;
-    this.framing = i.rmb && !i.uiOpen;
-    if (this.framing && !wasFraming) { this.zoom = 1; audio.blip(); }
-    if (this.framing) {
-      const maxZoom = this.progress.has('zoomLens') ? 6 : 2;
-      if (i.wheel) this.zoom = clamp(this.zoom * (i.wheel < 0 ? 1.15 : 1 / 1.15), 1, maxZoom);
-      if (i.hit('uv')) {
-        if (this.progress.has('uvFilter')) { this.uvFilter = !this.uvFilter; audio.blip(true); }
-        else { audio.error(); this.ui.toast('You need a UV Filter (station shop)'); }
-      }
-      if (i.lmbPressed || i.hit('use')) this.snap();
-    } else if (i.lmbPressed) {
-      this.ui.toast(`Hold ${K('Right-click')} to raise your camera`);
-    }
+    this.updateFraming();
 
     this.surf.faceMove = this.thirdPerson;
     const res = this.surf.update(dt, i, colliders, this.framing);
@@ -964,18 +962,53 @@ export class Game {
     this.showPlayer(showBody ? 'onfoot' : null, dt);
     this.camera.position.copy(p.group.localToWorld(eye));
     this.camera.quaternion.copy(p.group.quaternion).multiply(q);
-    const fov = this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75;
-    if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov += (fov - this.camera.fov) * damp(14, dt); this.camera.updateProjectionMatrix(); }
+    this.setFov(this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75, dt);
     this.camera.updateMatrixWorld();
     document.getElementById('speedlines')!.style.opacity = '0';
+    this.evaluateFrame(dt);
+  }
 
-    // live viewfinder evaluation
+  // ================================================================ camera (on foot, or aboard through the windows)
+  /** Hold right-click to raise the camera: zoom, UV filter and the shutter. */
+  private updateFraming() {
+    const i = this.input;
+    const wasFraming = this.framing;
+    this.framing = i.rmb && !i.uiOpen;
+    if (this.framing && !wasFraming) { this.zoom = 1; audio.blip(); }
     if (this.framing) {
-      this.evalTimer -= dt;
-      if (this.evalTimer <= 0) {
-        this.evalTimer = 0.12;
-        this.lastEval = evaluateShot(this.camera, content.subjects, this.uvOn, this.progress, p, this.sceneryContext());
+      const maxZoom = this.progress.has('zoomLens') ? 6 : 2;
+      if (i.wheel) this.zoom = clamp(this.zoom * (i.wheel < 0 ? 1.15 : 1 / 1.15), 1, maxZoom);
+      if (i.hit('uv')) {
+        if (this.progress.has('uvFilter')) { this.uvFilter = !this.uvFilter; audio.blip(true); }
+        else { audio.error(); this.ui.toast('You need a UV Filter (station shop)'); }
       }
+      if (i.lmbPressed || i.hit('use')) this.snap();
+    } else if (i.lmbPressed && this.mode === 'onfoot') {
+      this.ui.toast(`Hold ${K('Right-click')} to raise your camera`);
+    }
+  }
+
+  private setFov(fov: number, dt: number) {
+    if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov += (fov - this.camera.fov) * damp(14, dt); this.camera.updateProjectionMatrix(); }
+  }
+
+  /** The planet your photos are of: the one you're standing on, or (aboard) the one the ship is at. */
+  private photoPlanet(): Planet | null {
+    return this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
+  }
+
+  private shoot(): ShotEval {
+    const p = this.photoPlanet();
+    return evaluateShot(this.camera, p ? this.sys.contents[p.index].subjects : [], this.uvOn, this.progress, p, this.sceneryContext());
+  }
+
+  /** Live viewfinder evaluation, a few times a second. */
+  private evaluateFrame(dt: number) {
+    if (!this.framing) return;
+    this.evalTimer -= dt;
+    if (this.evalTimer <= 0) {
+      this.evalTimer = 0.12;
+      this.lastEval = this.shoot();
     }
   }
 
@@ -1015,7 +1048,7 @@ export class Game {
   }
 
   get uvOn() {
-    return this.mode === 'onfoot' && this.framing && this.uvFilter;
+    return this.mode !== 'pilot' && this.framing && this.uvFilter;
   }
 
   private snap() {
@@ -1024,8 +1057,7 @@ export class Game {
       this.ui.toast('📷 Camera roll full! Head home to sell your photos', false, 4000);
       return;
     }
-    const p = this.surf.planet!;
-    this.capturePending = evaluateShot(this.camera, this.sys.contents[p.index].subjects, this.uvOn, this.progress, p, this.sceneryContext());
+    this.capturePending = this.shoot();
   }
 
   /** Called right after render so the canvas still holds this frame. */
@@ -1037,13 +1069,14 @@ export class Game {
     captureFull(this.renderer.domElement, this.uvOn).then((b) => b && putPhoto(id, b));
     audio.shutter();
     this.ui.flash();
-    const p = this.surf.planet!;
+    const p = this.photoPlanet();
+    const cam = this.camInfo(p);
     const photo: Photo = {
       id,
       subjectId: ev.primary?.id ?? null,
-      subjectName: ev.primary?.name ?? ev.scenery[0]?.name ?? `${p.name} scenery`,
+      subjectName: ev.primary?.name ?? ev.title ?? ev.scenery[0]?.name ?? `${p!.name} scenery`,
       kind: ev.primary?.kind ?? 'none',
-      planetName: p.name,
+      planetName: p?.name ?? (this.ship.station ? 'Home Station' : 'Deep space'),
       stars: ev.stars,
       tags: ev.tags,
       value: ev.value,
@@ -1051,8 +1084,8 @@ export class Game {
       thumb,
       extras: ev.extras,
       scenery: ev.scenery.map((h) => ({ id: h.id, name: h.name })),
-      planet: p.index,
-      night: p.sunElevation(this.surf.pos.clone().normalize()) < -0.05,
+      planet: p?.index,
+      night: !!p && p.sunElevation(cam!.up) < -0.05,
       subjects: ev.subjects,
     };
     this.progress.roll.push(photo);
@@ -1082,6 +1115,7 @@ export class Game {
 
   // ================================================================ world / atmosphere
   private updateWorld(dt: number) {
+    this.tuckUnderShip();
     // which planet are we "at"?
     const planet = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
     if (planet !== this.currentPlanet) {
@@ -1167,7 +1201,37 @@ export class Game {
     const r = this.renderer;
     r.clear();
     r.render(this.scene, this.camera);
-    if (this.started && this.mode === 'interior') r.render(this.interior.scene, this.camera);
+    if (this.started && this.mode === 'interior') {
+      // the cabin always draws over the outside world: anything poking into the hull stays outside the walls
+      r.clearDepth();
+      r.render(this.interior.scene, this.camera);
+    }
+  }
+
+  /** While the ship is landing or landed, plants and rocks under its hull are hidden, so no tree grows through the cabin. */
+  private tuckUnderShip() {
+    const ship = this.ship;
+    const parked = ship.state === 'landing' || ship.state === 'landed' ? ship.planet : null;
+    const dir = parked ? ship.root.position.clone().normalize() : null;
+    const t = this.tuckedOn;
+    // same planet and spot (the landing only moves the ship straight down): nothing to do
+    if (t && parked === t.planet && dir!.angleTo(t.dir) * t.planet.R < 1) return;
+    if (!t && !parked) return;
+    if (t) this.sys.contents[t.planet.index].flora.tuckAway();
+    this.tuckedOn = null;
+    if (!parked || !dir) return;
+    // the hull's footprint: a long ellipse plus the wings behind the middle, padded by each plant's size
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(ship.root.quaternion).projectOnPlane(dir).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, dir);
+    const centre = ship.root.position.clone();
+    const rel = new THREE.Vector3();
+    this.sys.contents[parked.index].flora.tuckAway((pos, scale) => {
+      rel.copy(pos).sub(centre);
+      const x = rel.dot(right), z = -rel.dot(fwd);
+      const pad = 1 + scale * 1.5;
+      return (x / (6 + pad)) ** 2 + (z / (15 + pad)) ** 2 < 1 || (Math.abs(x) < 11.6 + pad && Math.abs(z - 6) < 4 + pad);
+    });
+    this.tuckedOn = { planet: parked, dir };
   }
 
   // ================================================================ HUD
@@ -1242,23 +1306,26 @@ export class Game {
       // while the autopilot flies, the "get up" hint pulses so people notice they can wander about
       const getUp = ship.autopilot ? `<span class="pulse-hint">${KB('use')} get up</span>` : `${KB('use')} get up`;
       ui.hint(`${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
+    } else if (this.framing) {
+      if (this.mode === 'interior') ui.prompt(null);
+      ui.hint(`${K('Left-click')}/${KB('use')} snap · ${K('Wheel')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`);
     } else if (this.mode === 'interior') {
       ui.prompt(this.focused ? this.focused.label() : null);
-      ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${KB('map')} star chart · ${KB('roll')} photos · ${KB('view')} view`);
+      ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${K('RMB')} camera · ${KB('map')} star chart · ${KB('roll')} photos · ${KB('view')} view`);
     } else {
-      ui.hint(this.framing
-        ? `${K('Left-click')}/${KB('use')} snap · ${K('Wheel')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`
-        : `${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''}${pr.has('whistle') ? ` · ${KB('whistle')} whistle` : ''} · ${KB('roll')} photos · ${KB('view')} view`);
+      ui.hint(`${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''}${pr.has('whistle') ? ` · ${KB('whistle')} whistle` : ''} · ${KB('roll')} photos · ${KB('view')} view`);
     }
 
     // viewfinder readout
     if (this.framing) {
       const ev = this.lastEval;
       const known = ev?.primary && this.progress.known(ev.primary.id);
-      const any = !!ev && (!!ev.primary || ev.scenery.length > 0);
-      ui.text('vf-name', ev?.primary ? (known ? ev.primary.name : '???') : ev?.scenery.length ? ev.scenery.map((h) => h.label).join(' · ') : '');
-      ui.text('vf-stars', ev?.primary ? '★'.repeat(ev.stars) + '☆'.repeat(3 - ev.stars) : '');
-      ui.text('vf-tags', any ? `${ev!.primary ? ev!.tags.join(' · ') + '  ' : ''}≈ ✦${ev!.value}` : '');
+      // a subject or your pet gets stars and tags; otherwise the view's name (sights in the sky, the cabin, a starscape)
+      const rated = !!ev && ev.stars > 0;
+      const any = !!ev && (rated || ev.scenery.length > 0);
+      ui.text('vf-name', ev?.primary ? (known ? ev.primary.name : '???') : ev ? [ev.title, ...ev.scenery.map((h) => h.label)].filter(Boolean).join(' · ') : '');
+      ui.text('vf-stars', rated ? '★'.repeat(ev!.stars) + '☆'.repeat(3 - ev!.stars) : '');
+      ui.text('vf-tags', any ? `${rated ? ev!.tags.join(' · ') + '  ' : ''}≈ ✦${ev!.value}` : '');
       ui.text('vf-zoom', `${this.zoom.toFixed(1)}×`);
       ui.text('vf-filter', this.uvFilter && this.progress.has('uvFilter') ? '🟣 UV' : '');
       ui.text('vf-film', `📷 ${pr.rollMax - pr.roll.length} left`);
@@ -1479,15 +1546,46 @@ export class Game {
     this.player.setSuit(this.progress.suit);
   }
 
+  /** Is the camera (aboard) looking straight out of a window? */
+  private lookingOut(): boolean {
+    this.interior.follow(this.ship.root.matrixWorld);
+    return this.interior.viewRays()(this.camera.position, this.camera.getWorldDirection(_v3), 30) === Infinity;
+  }
+
   private sceneryContext(): SceneryContext {
-    const p = this.surf.planet;
+    const p = this.photoPlanet();
     const ship = this.ship;
-    const landedHere = !!p && ship.planet === p && ship.state === 'landed';
+    const aboard = this.mode === 'interior';
+    const camPos = this.camera.position;
+    let sight: SceneryContext['sight'];
+    let pet: SceneryContext['pet'];
+    if (aboard) {
+      // aboard, the cabin frames the shot: only what shows through a window counts (and no portrait of the ship you're in)
+      this.interior.follow(ship.root.matrixWorld);
+      const rays = this.interior.viewRays();
+      sight = (world) => {
+        const d = _v4.copy(world).sub(camPos);
+        const len = d.length();
+        return rays(camPos, d.divideScalar(len), Math.min(len, 30)) === Infinity;
+      };
+      // the pet counts if nothing in the cabin hides most of it
+      if (this.pet) {
+        const ball = new THREE.Box3().setFromObject(this.pet.rig.root).getBoundingSphere(new THREE.Sphere());
+        const d = ball.center.clone().sub(camPos);
+        const len = d.length();
+        if (ball.radius > 0.01 && this.interior.viewRays(this.pet.rig.root)(camPos, d.divideScalar(len), Math.max(0, len - ball.radius * 0.5)) === Infinity) {
+          pet = { name: this.pet.name, c: ball.center, r: ball.radius };
+        }
+      }
+    }
+    const landedHere = !aboard && !!p && ship.planet === p && ship.state === 'landed';
     const shipWorld = landedHere ? ship.root.localToWorld(new THREE.Vector3(0, 1.2, 0)) : null;
     const blockers = landedHere ? [-8, 0, 8].map((z) => ({ c: ship.root.localToWorld(new THREE.Vector3(0, 1.2, z)), r: z ? 5 : 6 })) : [];
-    const cam = this.camInfo(p);
+    const info = this.camInfo(p);
+    // rare events check their own key points against the ground, the ship and the windows
+    const cam = info && p ? { ...info, clear: (w: THREE.Vector3) => clearLine(p, camPos, w, { blockers, sight }) } : null;
     const events = p && cam ? this.events.seen(this.camera, p, cam).map((e) => ({ id: e.id, name: e.info.name, label: `${e.info.icon} ${e.info.name}`, base: e.info.base })) : [];
-    return { planets: this.sys.planets, shipWorld, blockers, events };
+    return { planets: this.sys.planets, shipWorld, blockers, events, sight, pet };
   }
 
   /** Dev helper: every tool, plenty of credits and berries (console: game.debugGiveAll(), or F9 in dev builds). */

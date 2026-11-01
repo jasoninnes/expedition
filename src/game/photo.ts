@@ -24,6 +24,8 @@ export interface ShotEval {
   extras: number;
   /** Every subject id in frame (for requests and pinned clues). */
   subjects: string[];
+  /** The photo's name when there's no subject to name it after: a pet portrait, the ship's interior, a starscape. */
+  title: string | null;
 }
 
 /** A photo's sale value after the economy multiplier (see balance.ts). */
@@ -33,11 +35,14 @@ const STAR_MULT = [0, 1, 1.6, 2.5];
 const _c = new THREE.Vector3();
 const _ndc = new THREE.Vector3();
 const _l = new THREE.Vector3();
+const _d = new THREE.Vector3();
 
-/** World-space spheres that block the view (the ship); set per evaluation. */
+/** World-space spheres that block the view (the ship), and the window check when shooting from aboard; set per evaluation. */
 let blockers: { c: THREE.Vector3; r: number }[] = [];
+let sight: SceneryContext['sight'] = undefined;
 
 function occluded(planet: Planet, from: THREE.Vector3, to: THREE.Vector3): boolean {
+  if (sight && !sight(to)) return true;
   // segment vs blocker spheres
   const seg = to.clone().sub(from);
   const len = seg.length();
@@ -46,46 +51,101 @@ function occluded(planet: Planet, from: THREE.Vector3, to: THREE.Vector3): boole
     const t = THREE.MathUtils.clamp(b.c.clone().sub(from).dot(seg), 0, len);
     if (from.clone().addScaledVector(seg, t).distanceTo(b.c) < b.r && b.c.distanceTo(to) > b.r * 1.5) return true;
   }
-  const a = planet.group.worldToLocal(from.clone());
-  const b = planet.group.worldToLocal(to.clone());
-  for (let i = 1; i < 12; i++) {
-    _l.lerpVectors(a, b, i / 12);
+  return terrainBlocks(planet, planet.group.worldToLocal(from.clone()), planet.group.worldToLocal(to.clone()));
+}
+
+/** Is the line between two planet-local points blocked by the ground? Walks all of it that's low enough to hit a hill, every metre and a half. */
+function terrainBlocks(planet: Planet, a: THREE.Vector3, b: THREE.Vector3): boolean {
+  const len = _d.copy(b).sub(a).length();
+  if (len < 1e-3) return false;
+  _d.divideScalar(len);
+  // only the stretch inside the sphere that holds every mountain can be blocked (a sky target is far beyond it)
+  const top = planet.R + planet.maxHeight + 0.5;
+  const ad = a.dot(_d);
+  const disc = ad * ad - (a.lengthSq() - top * top);
+  if (disc <= 0) return false;
+  const t0 = Math.max(0, -ad - Math.sqrt(disc));
+  const t1 = Math.min(len, -ad + Math.sqrt(disc));
+  if (t1 <= t0) return false;
+  const n = clamp(Math.ceil((t1 - t0) / 1.5), 12, 320);
+  for (let i = 1; i < n; i++) {
+    _l.copy(a).addScaledVector(_d, t0 + ((t1 - t0) * i) / n);
     const r = _l.length();
     if (r < planet.R + planet.heightAt(_l.divideScalar(r)) - 0.6) return true;
   }
   return false;
 }
 
+/** Can the camera at `from` see the world point `to`? (Ground, the parked ship, and — aboard — the cabin.) For rare events' own checks. */
+export function clearLine(planet: Planet, from: THREE.Vector3, to: THREE.Vector3, ctx: Pick<SceneryContext, 'blockers' | 'sight'>): boolean {
+  blockers = ctx.blockers;
+  sight = ctx.sight;
+  return !occluded(planet, from, to);
+}
+
+/** Is more than half the frame window? Sampled on a grid of rays, stopping as soon as the answer is certain. */
+function mostlyWindow(camera: THREE.PerspectiveCamera, camPos: THREE.Vector3, sees: (world: THREE.Vector3) => boolean): boolean {
+  const N = 24;
+  let out = 0, wall = 0;
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 4; j++) {
+      _p.set((i + 0.5) / 3 - 1, (j + 0.5) / 2 - 1, 0.5).unproject(camera).sub(camPos).setLength(40).add(camPos);
+      if (sees(_p)) out++;
+      else wall++;
+      if (out > N / 2) return true;
+      if (wall >= N / 2) return false;
+    }
+  }
+  return false;
+}
+
+/** How well a sphere is framed: 0–1 (size, centring), or null if it's out of frame or too small to count. */
+function framing(camera: THREE.PerspectiveCamera, camPos: THREE.Vector3, tanHalf: number, c: THREE.Vector3, r: number): { q: number; size: number } | null {
+  const dist = c.distanceTo(camPos);
+  _ndc.copy(c).project(camera);
+  if (_ndc.z > 1 || Math.abs(_ndc.x) > 1 || Math.abs(_ndc.y) > 1) return null;
+  const size = r / (dist * tanHalf);
+  if (size < 0.03) return null;
+  const sizeScore = size < 0.28 ? size / 0.28 : size <= 0.85 ? 1 : Math.max(0.45, 1 - (size - 0.85) * 0.8);
+  const off = Math.hypot(_ndc.x * camera.aspect, _ndc.y) / camera.aspect;
+  return { q: sizeScore * (1 - clamp(off, 0, 1) * 0.5), size };
+}
+
 /** Score what the camera currently sees. Cheap enough to run every few frames for the live viewfinder. */
-export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[], uvOn: boolean, progress: Progress, planet: Planet, scene: SceneryContext): ShotEval {
+export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[], uvOn: boolean, progress: Progress, planet: Planet | null, scene: SceneryContext): ShotEval {
   blockers = scene.blockers;
-  const scenery = evaluateScenery(camera, planet, progress, scene);
-  const sceneryValue = scenery.reduce((a, h) => a + h.value, 0);
-  const sceneryTags = scenery.map((h) => h.label + (h.isNew ? ' NEW!' : ''));
+  sight = scene.sight;
   const camPos = camera.getWorldPosition(new THREE.Vector3());
   const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  // aboard, it's a shot of the outside only when windows fill most of the frame; otherwise it's of the cabin
+  const outside = !scene.sight || mostlyWindow(camera, camPos, scene.sight);
+  const scenery = planet && outside ? evaluateScenery(camera, planet, progress, scene) : [];
+  const sceneryValue = scenery.reduce((a, h) => a + h.value, 0);
+  const sceneryTags = scenery.map((h) => h.label + (h.isNew ? ' NEW!' : ''));
   type Cand = { s: Subject; q: number; size: number };
   const cands: Cand[] = [];
-  for (const s of subjects) {
+  for (const s of planet && outside ? subjects : []) {
     if (!s.photographable(uvOn)) continue;
     s.worldCenter(_c);
-    const dist = _c.distanceTo(camPos);
-    if (dist > (s.kind === 'landmark' ? 900 : 220)) continue;
-    _ndc.copy(_c).project(camera);
-    if (_ndc.z > 1 || Math.abs(_ndc.x) > 1 || Math.abs(_ndc.y) > 1) continue;
-    const size = s.radius / (dist * tanHalf);
-    if (size < 0.03) continue;
-    if (occluded(planet, camPos, _c)) continue;
-    const sizeScore = size < 0.28 ? size / 0.28 : size <= 0.85 ? 1 : Math.max(0.45, 1 - (size - 0.85) * 0.8);
-    const off = Math.hypot(_ndc.x * camera.aspect, _ndc.y) / camera.aspect;
-    const centering = 1 - clamp(off, 0, 1) * 0.5;
+    if (_c.distanceTo(camPos) > (s.kind === 'landmark' ? 900 : 220)) continue;
+    const f = framing(camera, camPos, tanHalf, _c, s.radius);
+    if (!f || occluded(planet!, camPos, _c)) continue;
     let facing = 1;
     if (s.facing) facing = 0.6 + 0.4 * clamp((s.facing(camPos) + 0.2) / 0.9, 0, 1);
-    cands.push({ s, q: sizeScore * centering * facing, size });
+    cands.push({ s, q: f.q * facing, size: f.size });
   }
   if (!cands.length) {
-    if (scenery.length) return { scenery, primary: null, quality: 0, stars: 0, value: pay(sceneryValue), tags: sceneryTags, isNew: scenery.some((h) => h.isNew), extras: 0, subjects: [] };
-    return { scenery, primary: null, quality: 0, stars: 0, value: pay(4), tags: ['Scenery'], isNew: false, extras: 0, subjects: [] };
+    const base = { scenery, primary: null, extras: 0, subjects: [], isNew: scenery.some((h) => h.isNew) };
+    // your pet, aboard: a portrait under its own name (not a sighting of its species)
+    const sp = scene.pet;
+    const pet = sp && framing(camera, camPos, tanHalf, sp.c, sp.r);
+    if (sp && pet) {
+      const stars = pet.q > 0.7 ? 3 : pet.q > 0.4 ? 2 : 1;
+      return { ...base, quality: pet.q, stars, value: pay(Math.round(10 * STAR_MULT[stars]) + sceneryValue), tags: ['💖 Pet portrait', ...sceneryTags], title: `❤️ ${sp.name}` };
+    }
+    if (scenery.length) return { ...base, quality: 0, stars: 0, value: pay(sceneryValue), tags: sceneryTags, title: null };
+    const title = !outside ? 'Ship interior' : planet ? null : 'Starscape';
+    return { ...base, quality: 0, stars: 0, value: pay(4), tags: [title ?? 'Scenery'], title };
   }
 
   // primary = best expected value
@@ -109,7 +169,7 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   tags.push(...sceneryTags);
   return {
     scenery, primary, quality: best.q, stars, value: pay(Math.round(primary.base * mult) + sceneryValue), tags,
-    isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))],
+    isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))], title: null,
   };
 }
 
@@ -150,6 +210,10 @@ export interface SceneryContext {
   blockers: { c: THREE.Vector3; r: number }[];
   /** Rare events in view right now. */
   events?: { id: string; name: string; label: string; base: number }[];
+  /** Shooting from inside the ship: can the camera see this world point through a window? */
+  sight?: (world: THREE.Vector3) => boolean;
+  /** Your pet (world-space sphere), when it's aboard with you and nothing in the cabin hides it. */
+  pet?: { name: string; c: THREE.Vector3; r: number };
 }
 
 /** Catalog entries for scenery shots: per-planet ones, plus global ones (keyed 'global'). */
@@ -204,7 +268,7 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
   const toSun = camPos.clone().negate().normalize();
   const el = planet.sunElevation(up);
   if (el > -0.28 && el < 0.22 && inFrame(camera, _w.copy(camPos).addScaledVector(toSun, 3000))) {
-    if (!occluded(planet, camPos, _w.copy(camPos).addScaledVector(toSun, 600))) {
+    if (!occluded(planet, camPos, _w.copy(camPos).addScaledVector(toSun, 20000))) {
       // is the sun climbing? (the planet spins about its local Y)
       const later = up.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), planet.spinRate * 5);
       const rising = planet.sunElevation(later) > el;
@@ -220,7 +284,7 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
     const c = o.group.position;
     const d = c.distanceTo(camPos);
     if ((o.R / d) / tanHalf < 0.04 || !inFrame(camera, c, 0.95)) continue;
-    if (occluded(planet, camPos, _w.copy(c).sub(camPos).setLength(800).add(camPos))) continue;
+    if (occluded(planet, camPos, c)) continue;
     add(`S-planet-${o.index}`, `🪐 ${o.name}`, globals);
   }
 

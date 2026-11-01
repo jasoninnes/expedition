@@ -60,6 +60,8 @@ export interface CamInfo {
   local: THREE.Vector3 | null;
   up: THREE.Vector3;
   night: boolean;
+  /** For photos: is the line from the camera to this world point unblocked (ground, ship, cabin walls)? */
+  clear?: (world: THREE.Vector3) => boolean;
 }
 
 /** Things an event needs from the game. */
@@ -209,7 +211,14 @@ export abstract class RareEvent {
   protected seenAround(camera: THREE.Camera, cam: CamInfo, local: THREE.Vector3, range: number): boolean {
     if (!cam.local || (this.info.night && !cam.night) || (this.info.day && cam.night) || this.fade < 0.5) return false;
     if (cam.local.distanceTo(local) > range) return false;
-    return inFrame(camera, this.planet.group.localToWorld(local.clone()), 1.05);
+    // a few metres up, where the show is
+    const w = this.planet.group.localToWorld(local.clone().setLength(local.length() + 3));
+    return inFrame(camera, w, 1.05) && this.clear(cam, w);
+  }
+
+  /** Is this world point in plain view of the camera (when the photo code can tell)? */
+  protected clear(cam: CamInfo, world: THREE.Vector3): boolean {
+    return !cam.clear || cam.clear(world);
   }
 
   dispose() {
@@ -264,7 +273,9 @@ class Meteors extends RareEvent {
   seen(camera: THREE.Camera, cam: CamInfo) {
     if (!cam.local || !cam.night || this.fade < 0.5) return false;
     const fwd = _v.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    return fwd.dot(this.planet.group.localToWorld(cam.up.clone().add(cam.local)).sub(cam.world).normalize()) > 0.2;
+    if (fwd.dot(this.planet.group.localToWorld(cam.up.clone().add(cam.local)).sub(cam.world).normalize()) <= 0.2) return false;
+    // the sky ahead, not a hillside
+    return this.clear(cam, fwd.multiplyScalar(2000).add(cam.world));
   }
   dispose() { super.dispose(); this.sky.removeFromParent(); }
 }
@@ -305,7 +316,7 @@ class Comet extends RareEvent {
   seen(camera: THREE.Camera, cam: CamInfo) {
     if (!cam.local || this.fade < 0.5) return false;
     const upW = cam.up.clone().applyQuaternion(this.planet.group.quaternion);
-    return inFrame(camera, this.g.position, 0.95) && this.g.position.clone().sub(cam.world).normalize().dot(upW) > 0;
+    return inFrame(camera, this.g.position, 0.95) && this.g.position.clone().sub(cam.world).normalize().dot(upW) > 0 && this.clear(cam, this.g.position);
   }
   dispose() { super.dispose(); this.g.removeFromParent(); }
 }
@@ -372,7 +383,7 @@ class SkyWhale extends RareEvent {
     if (!cam.local || this.fade < 0.5) return false;
     const w = this.whale.getWorldPosition(new THREE.Vector3());
     const d = w.distanceTo(cam.world);
-    return d < 1100 && inFrame(camera, w, 1) && this.whale.position.clone().sub(cam.local).dot(cam.up) > 0;
+    return d < 1100 && inFrame(camera, w, 1) && this.whale.position.clone().sub(cam.local).dot(cam.up) > 0 && this.clear(cam, w);
   }
   focusLocal(out: THREE.Vector3) { return out.copy(this.whale.position); }
   dispose() { super.dispose(); this.whale.removeFromParent(); }
@@ -415,7 +426,9 @@ class Migration extends RareEvent {
     let n = 0;
     for (const c of this.herd) {
       if (!c.active || c.rig.root.position.distanceTo(cam.local) > 160) continue;
-      if (inFrame(camera, c.rig.root.getWorldPosition(_v), 1)) n++;
+      const lp = c.rig.root.position;
+      const w = this.planet.group.localToWorld(_v.copy(lp).setLength(lp.length() + 1));
+      if (inFrame(camera, w, 1) && this.clear(cam, w)) n++;
     }
     return n >= 4;
   }
@@ -559,7 +572,8 @@ class RainbowShower extends Weather {
   }
   seen(camera: THREE.Camera, cam: CamInfo) {
     if (!cam.local || !this.arc.visible || (this.arc.material as THREE.MeshBasicMaterial).opacity < 0.4) return false;
-    return cam.local.distanceTo(this.frame.position) < 700 && inFrame(camera, this.arc.localToWorld(new THREE.Vector3(0, 70, 0)), 1);
+    const top = this.arc.localToWorld(new THREE.Vector3(0, 70, 0));
+    return cam.local.distanceTo(this.frame.position) < 700 && inFrame(camera, top, 1) && this.clear(cam, top);
   }
 }
 
@@ -726,7 +740,8 @@ class Moonbow extends RareEvent {
   }
   seen(camera: THREE.Camera, cam: CamInfo) {
     if (!cam.local || !cam.night || this.fade < 0.5) return false;
-    return cam.local.distanceTo(this.frame.position) < 700 && inFrame(camera, this.arc.localToWorld(new THREE.Vector3(0, 75, 0)), 1);
+    const top = this.arc.localToWorld(new THREE.Vector3(0, 75, 0));
+    return cam.local.distanceTo(this.frame.position) < 700 && inFrame(camera, top, 1) && this.clear(cam, top);
   }
 }
 

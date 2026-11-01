@@ -3,7 +3,7 @@ import { toonRamp } from '../core/gfx';
 import { Rng } from '../core/rng';
 import type { Planet } from './planet';
 import type { FloraKind, FloraSpec } from './planetTypes';
-import { ColliderGrid } from '../core/physics';
+import { ColliderGrid, type Collider } from '../core/physics';
 
 /** Solid flora: [shape, radius, height-or-centre] in units of the instance scale. */
 const SOLID: Partial<Record<FloraKind, ['sphere' | 'cyl', number, number]>> = {
@@ -263,9 +263,13 @@ export class FloraField {
   /** Planet-local colliders for rocks, trunks, cacti, crystals… */
   readonly grid = new ColliderGrid(10);
   private chunks: Chunk[] = [];
+  /** Each instance's collider (if it has one), per mesh. */
+  private solids = new Map<THREE.InstancedMesh, (Collider | null)[]>();
+  /** Instances hidden by tuckAway, with the matrices to put back. */
+  private tucked: { im: THREE.InstancedMesh; i: number; m: THREE.Matrix4; col: Collider | null }[] = [];
 
   constructor(private planet: Planet, rng: Rng) {
-    const byChunk: Map<number, { spec: FloraSpec; geo: THREE.BufferGeometry; mats: THREE.Matrix4[]; cols: THREE.Color[] }[]> = new Map();
+    const byChunk: Map<number, { spec: FloraSpec; geo: THREE.BufferGeometry; mats: THREE.Matrix4[]; cols: THREE.Color[]; solids: (Collider | null)[] }[]> = new Map();
     const dir = new THREE.Vector3();
     const tmp = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
@@ -274,7 +278,7 @@ export class FloraField {
     for (const spec of planet.type.flora) {
       const geo = floraGeometry(spec.kind, rng);
       const [csize, spread] = CLUSTER[spec.kind] ?? [3, 8];
-      const lists = new Map<number, { mats: THREE.Matrix4[]; cols: THREE.Color[] }>();
+      const lists = new Map<number, { mats: THREE.Matrix4[]; cols: THREE.Color[]; solids: (Collider | null)[] }>();
       let placed = 0;
       let attempts = 0;
       while (placed < spec.count && attempts < spec.count * 4) {
@@ -296,15 +300,17 @@ export class FloraField {
           const p = dir.clone().multiplyScalar(planet.R + h - 0.15 * s);
           const m = new THREE.Matrix4().compose(p, q.clone(), new THREE.Vector3(s, s * rng.range(0.85, 1.15), s));
           const solid = SOLID[spec.kind];
+          let col: Collider | null = null;
           if (solid) {
             const [shape, r, h] = solid;
-            if (shape === 'sphere') this.grid.add({ kind: 'sphere', c: p.clone().addScaledVector(dir, h * s), r: r * s });
-            else this.grid.add({ kind: 'cyl', base: p.clone(), axis: dir.clone(), r: r * s, h: h * s });
+            col = shape === 'sphere' ? { kind: 'sphere', c: p.clone().addScaledVector(dir, h * s), r: r * s } : { kind: 'cyl', base: p.clone(), axis: dir.clone(), r: r * s, h: h * s };
+            this.grid.add(col);
           }
           const cid = chunkId(dir);
           let l = lists.get(cid);
-          if (!l) lists.set(cid, (l = { mats: [], cols: [] }));
+          if (!l) lists.set(cid, (l = { mats: [], cols: [], solids: [] }));
           l.mats.push(m);
+          l.solids.push(col);
           const c = clusterColor.clone();
           c.offsetHSL(rng.range(-0.02, 0.02), 0, rng.range(-0.06, 0.06));
           l.cols.push(c);
@@ -323,10 +329,42 @@ export class FloraField {
         e.mats.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, e.cols[i]); });
         im.instanceMatrix.needsUpdate = true;
         im.computeBoundingSphere();
+        this.solids.set(im, e.solids);
         chunk.meshes.push(im);
         this.group.add(im);
       }
       this.chunks.push(chunk);
+    }
+  }
+
+  /**
+   * Hide every plant/rock for which `under(position, scale)` is true (planet-local), along with its collider,
+   * so nothing pokes through the landed ship. Whatever was tucked away before comes back first; with no test, that's all it does.
+   */
+  tuckAway(under?: (pos: THREE.Vector3, scale: number) => boolean) {
+    for (const t of this.tucked) {
+      t.im.setMatrixAt(t.i, t.m);
+      t.im.instanceMatrix.needsUpdate = true;
+      if (t.col) t.col.off = false;
+    }
+    this.tucked = [];
+    if (!under) return;
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+    const gone = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const c of this.chunks) {
+      for (const im of c.meshes) {
+        const solids = this.solids.get(im)!;
+        for (let i = 0; i < im.count; i++) {
+          im.getMatrixAt(i, m);
+          m.decompose(p, q, s);
+          if (!under(p, s.x)) continue;
+          const col = solids[i];
+          this.tucked.push({ im, i, m: m.clone(), col });
+          im.setMatrixAt(i, gone);
+          im.instanceMatrix.needsUpdate = true;
+          if (col) col.off = true;
+        }
+      }
     }
   }
 

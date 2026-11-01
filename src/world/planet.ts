@@ -299,6 +299,17 @@ export class Planet {
     return h00 + t * (h01 - h00) + s * (h11 - h01);
   }
 
+  private _maxHeight: number | null = null;
+  /** The tallest terrain anywhere (m above R): nothing on the ground reaches higher. */
+  get maxHeight(): number {
+    if (this._maxHeight === null) {
+      let m = -Infinity;
+      for (const hs of this.heights) for (let i = 0; i < hs.length; i++) if (hs[i] > m) m = hs[i];
+      this._maxHeight = m;
+    }
+    return this._maxHeight;
+  }
+
   /** Walkable surface radius: terrain, or the sea/ice surface if higher. */
   groundRadius(d: THREE.Vector3): number {
     const h = this.heightAt(d);
