@@ -3,6 +3,7 @@ import { buildRig, RigAnimator, ACT_SOUND, type Rig, type CreatureSound } from '
 import type { Species } from '../world/creatures';
 import { damp } from '../core/rng';
 import { INT, type Interior } from './interior';
+import { berryMesh } from '../world/planetContent';
 
 /** Snack Berries used up by each Bio Reconstructor rebuild. */
 export const PET_COST = 4;
@@ -83,6 +84,8 @@ export class ShipPet {
   private hops = 0;
   private hearts: { s: THREE.Sprite; life: number }[] = [];
   private napCooldown = 40;
+  /** The Snack Berry it's munching on, set down in front of it. */
+  private berry: THREE.Group | null = null;
   private swimA = Math.random() * 6;
 
   constructor(readonly species: Species, public name: string, private interior: Interior, private sound: (kind: CreatureSound, pitch: number, vol: number) => void) {
@@ -122,6 +125,7 @@ export class ShipPet {
   }
 
   dispose() {
+    this.berry?.removeFromParent();
     this.rig.root.removeFromParent();
     for (const h of this.hearts) h.s.removeFromParent();
   }
@@ -149,11 +153,13 @@ export class ShipPet {
     this.hops = this.aquatic ? 1 : 2;
     this.path = [];
     this.anim.stopAct();
+    this.berry?.removeFromParent();
+    this.berry = null;
     this.say('voice', 0.16);
     this.puffHearts(3);
   }
 
-  /** B: munch a Snack Berry, then a happy dance. */
+  /** B: set a Snack Berry down in front of it; it munches, then does a happy dance. */
   feed() {
     if (this.state === 'spawn') return;
     this.state = 'eat';
@@ -161,6 +167,17 @@ export class ShipPet {
     this.path = [];
     this.anim.stopAct();
     this.say('munch', 0.18);
+    this.berry?.removeFromParent();
+    this.berry = berryMesh();
+    if (this.aquatic) {
+      this.berry.scale.setScalar(0.35);
+      this.berry.position.set(INT.tank.x, INT.tankWater - 0.1, INT.tank.z);
+    } else {
+      const reach = 0.25 + this.rig.footprint * this.scale;
+      this.berry.scale.setScalar(0.6);
+      this.berry.position.set(this.pos.x + Math.sin(this.heading) * reach, 0.02, this.pos.z + Math.cos(this.heading) * reach);
+    }
+    this.interior.root.add(this.berry);
   }
 
   update(dt: number, time: number, player: THREE.Vector3 | null) {
@@ -208,6 +225,14 @@ export class ShipPet {
         break;
       case 'eat':
         if (Math.random() < dt * 2.5) this.say('munch', 0.12);
+        // the berry gets smaller as it's eaten (and sinks to a swimmer)
+        if (this.berry) {
+          const k = Math.max(0, this.timer / 2.6);
+          this.berry.scale.setScalar((this.aquatic ? 0.35 : 0.6) * (0.25 + 0.75 * k));
+          if (this.aquatic) this.berry.position.y = THREE.MathUtils.lerp(0.75, INT.tankWater - 0.1, k);
+          else this.faceToward(this.berry.position.x, this.berry.position.z, dt, 6);
+          if (this.timer <= 0) { this.berry.removeFromParent(); this.berry = null; }
+        }
         if (this.timer <= 0) { this.state = 'happy'; this.timer = 1.4; this.hops = 1; this.puffHearts(4); this.anim.start(s.acts.includes('dance') ? 'dance' : s.acts[0]); }
         break;
       case 'happy':

@@ -137,7 +137,7 @@ export function catalogTab(g: Game, body: HTMLElement) {
 export function shopTab(g: Game, body: HTMLElement) {
   body.appendChild(el(`<div class="bar-row"><div style="font-size:18px;font-weight:600">You have <b>✦ ${g.progress.credits}</b></div></div>`));
   for (const it of ITEMS) {
-    const owned = g.progress.has(it.id);
+    const owned = !it.berries && g.progress.has(it.id);
     const locked = it.requires && !g.progress.has(it.requires);
     const row = el(`<div class="shop-item"><div class="icon">${it.icon}</div><div class="info"><div class="name">${it.name}</div><div class="desc">${it.desc}</div></div></div>`);
     if (owned) row.appendChild(el(`<div class="owned">Owned ✔</div>`));
@@ -309,6 +309,14 @@ export function mapTab(g: Game, body: HTMLElement) {
     const st = g.sys.station.group.position;
     c.fillStyle = '#7ff6ff';
     c.fillRect(X(st) - 4 * devicePixelRatio, Y(st) - 4 * devicePixelRatio, 8 * devicePixelRatio, 8 * devicePixelRatio);
+    // label beside the square, outlined so it reads over the sun's glow
+    c.font = `600 ${12 * devicePixelRatio}px Fredoka, sans-serif`;
+    c.textAlign = 'left';
+    c.lineWidth = 3 * devicePixelRatio;
+    c.strokeStyle = 'rgba(13,11,32,0.9)';
+    c.strokeText('Home Station', X(st) + 9 * devicePixelRatio, Y(st) + 4 * devicePixelRatio);
+    c.fillStyle = '#7ff6ff';
+    c.fillText('Home Station', X(st) + 9 * devicePixelRatio, Y(st) + 4 * devicePixelRatio);
     const sp = g.ship.worldPos();
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(g.ship.worldQuat());
     const a = Math.atan2(fwd.z, fwd.x);

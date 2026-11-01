@@ -8,7 +8,7 @@ import { Creature, type Species } from './creatures';
 
 /** Rare events: spectacles that turn up on planets for a few minutes. Some are announced on the star chart, some just happen. */
 export type EventKind =
-  | 'meteors' | 'comet' | 'skyWhale' | 'eclipse'
+  | 'meteors' | 'comet' | 'skyWhale'
   | 'migration' | 'ghostParade' | 'fireflies' | 'petals' | 'bubbles' | 'snowfall' | 'rainbow' | 'dustDevil' | 'spores' | 'lavaFountain' | 'crystalChorus';
 
 type PT = PlanetType['id'];
@@ -31,8 +31,7 @@ export const EVENTS: Record<EventKind, EventInfo> = {
   meteors: { name: 'Meteor Shower', icon: '☄️', types: ALL, scope: 'sky', night: true, base: 90, lore: 'Streaks of light raining across the night sky. Make a wish!', hint: 'Happens at night. Look up!' },
   comet: { name: 'Comet', icon: '💫', types: ALL, scope: 'sky', base: 80, lore: 'A visiting comet, its glowing tail stretched across the sky.', hint: 'Look up from the surface while it passes overhead.' },
   skyWhale: { name: 'Sky Whale', icon: '🐋', types: ['verdant', 'aqua', 'prism', 'mycel', 'dune', 'glacia'], scope: 'sky', base: 150, lore: 'A gentle giant that swims through the sky, singing as it goes.', hint: 'It glides right around the planet, high above the ground. Listen for its song.' },
-  eclipse: { name: 'Eclipse', icon: '🌑', types: ALL, scope: 'sky', base: 110, lore: 'A moon slides across the sun, and day turns to dusk for a little while.', hint: 'Be on the daytime side while it happens, and frame the sun.' },
-  migration: { name: 'Great Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
+  migration: { name: 'Herd Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
   ghostParade: { name: 'Ghost Parade', icon: '👻', types: ['spooky'], scope: 'ground', night: true, base: 130, lore: 'A procession of little ghosts floating through the night, giggling.', hint: 'Spooky worlds, at night. Fit at least four ghosts in one shot.' },
   fireflies: { name: 'Firefly Swarm', icon: '✨', types: ['verdant', 'aqua', 'mycel', 'spooky', 'prism'], scope: 'ground', night: true, base: 85, lore: 'Thousands of tiny glowing lights drifting low over the ground.', hint: 'Only at night, on gentle worlds.' },
   petals: { name: 'Petal Storm', icon: '🌸', types: ['verdant', 'prism', 'aqua'], scope: 'ground', base: 80, lore: 'A warm wind lifts a whirl of petals high into the air.', hint: 'Garden-like worlds.' },
@@ -363,38 +362,6 @@ class SkyWhale extends RareEvent {
   }
   focusLocal(out: THREE.Vector3) { return out.copy(this.whale.position); }
   dispose() { super.dispose(); this.whale.removeFromParent(); }
-}
-
-class Eclipse extends RareEvent {
-  private disc: THREE.Mesh;
-  /** How much of the sun is covered right now (0..1). */
-  cover = 0;
-  constructor(...a: ConstructorParameters<typeof RareEvent>) {
-    super(...a);
-    this.disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: '#141026', fog: false }));
-    this.hooks.scene.add(this.disc);
-  }
-  tick(dt: number, t: number, cam: CamInfo) {
-    super.tick(dt, t, cam);
-    // line the moon up with the sun as seen from the camera (from the planet's centre when we're elsewhere), or parallax would put it off to one side
-    const p = cam.local ? cam.world : this.planet.group.position;
-    const dist = p.length();
-    const D = this.planet.R * 5;
-    const r = (1400 / dist) * D * 1.12;
-    const toSun = p.clone().negate().normalize();
-    const side = new THREE.Vector3(0, 1, 0).cross(toSun).normalize();
-    const u = (t - this.start) / (this.end - this.start);
-    const off = (u - 0.5) * 2 * r * 2.6;
-    this.disc.position.copy(p).addScaledVector(toSun, D).addScaledVector(side, off);
-    this.disc.lookAt(p);
-    this.disc.scale.setScalar(r);
-    this.cover = Math.max(0, 1 - Math.abs(off) / (r * 2));
-  }
-  protected update() {}
-  seen(camera: THREE.Camera, cam: CamInfo) {
-    return !!cam.local && !cam.night && this.cover > 0.5 && inFrame(camera, this.disc.position, 0.95);
-  }
-  dispose() { super.dispose(); this.disc.removeFromParent(); }
 }
 
 // ================================================================ ground events
@@ -788,7 +755,6 @@ export class EventManager {
       case 'meteors': e = new Meteors(...args); break;
       case 'comet': e = new Comet(...args); break;
       case 'skyWhale': e = new SkyWhale(...args); break;
-      case 'eclipse': e = new Eclipse(...args); break;
       case 'migration': e = new Migration(this.marcher(p, false)!, ...args); break;
       case 'ghostParade': e = new Migration(this.marcher(p, true)!, ...args); break;
       case 'fireflies': e = new Fireflies(...args); break;
@@ -845,12 +811,5 @@ export class EventManager {
   /** Events showing in a photo taken now on planet `p`. */
   seen(camera: THREE.Camera, p: Planet, cam: CamInfo): RareEvent[] {
     return this.active.filter((e) => e.planet === p && e.seen(camera, cam));
-  }
-
-  /** How much an eclipse is dimming the sun at this planet (0..1). */
-  eclipse(p: Planet | null): number {
-    let k = 0;
-    for (const e of this.active) if (e.planet === p && e instanceof Eclipse) k = Math.max(k, e.cover);
-    return k;
   }
 }

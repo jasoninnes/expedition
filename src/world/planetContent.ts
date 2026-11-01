@@ -9,6 +9,23 @@ import type { Subject } from '../game/subject';
 
 const ACTIVE_RADIUS = 380;
 
+/** A little bunch of Snack Berries with a leaf on top (y-up, base at the origin). */
+export function berryMesh(): THREE.Group {
+  const mesh = new THREE.Group();
+  const berry = new THREE.SphereGeometry(0.16, 10, 8);
+  const mat = toon('#ff4f7a');
+  for (let i = 0; i < 5; i++) {
+    const b = new THREE.Mesh(berry, mat);
+    b.position.set(Math.cos(i * 1.3) * 0.18, 0.15 + (i === 4 ? 0.18 : 0), Math.sin(i * 1.3) * 0.18);
+    mesh.add(b);
+  }
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), toon('#5fbf5a'));
+  leaf.scale.set(1, 0.3, 0.6);
+  leaf.position.y = 0.45;
+  mesh.add(leaf);
+  return mesh;
+}
+
 /** Everything living on a planet's surface: decorative flora, creatures, rare plants and landmarks. */
 export class PlanetContent {
   readonly flora: FloraField;
@@ -17,7 +34,8 @@ export class PlanetContent {
   readonly rareSpecies: RareFloraSpecies;
   readonly rare: RareFlora[] = [];
   readonly landmarks: Landmark[] = [];
-  readonly baits: { dir: THREE.Vector3; until: number; mesh: THREE.Object3D }[] = [];
+  /** Dropped Snack Berries; `alt` > 0 while one is still falling (critters only notice it once it lands). */
+  readonly baits: { dir: THREE.Vector3; until: number; mesh: THREE.Object3D; alt: number; vAlt: number }[] = [];
   /** Where activity is centred (player or ship), planet-local. */
   focus = new THREE.Vector3();
   ctx!: CreatureContext;
@@ -84,23 +102,18 @@ export class PlanetContent {
     return out;
   }
 
-  dropBait(dir: THREE.Vector3, time: number) {
-    const mesh = new THREE.Group();
-    const berry = new THREE.SphereGeometry(0.16, 10, 8);
-    const mat = toon('#ff4f7a');
-    for (let i = 0; i < 5; i++) {
-      const b = new THREE.Mesh(berry, mat);
-      b.position.set(Math.cos(i * 1.3) * 0.18, 0.15 + (i === 4 ? 0.18 : 0), Math.sin(i * 1.3) * 0.18);
-      mesh.add(b);
-    }
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), toon('#5fbf5a'));
-    leaf.scale.set(1, 0.3, 0.6);
-    leaf.position.y = 0.45;
-    mesh.add(leaf);
-    mesh.position.copy(dir).multiplyScalar(this.planet.groundRadius(dir));
+  /** Drop a Snack Berry bunch at `dir`, starting `alt` metres up (it falls to the ground). */
+  dropBait(dir: THREE.Vector3, time: number, alt = 0) {
+    const mesh = berryMesh();
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     this.planet.group.add(mesh);
-    this.baits.push({ dir: dir.clone(), until: time + 30, mesh });
+    const b = { dir: dir.clone(), until: time + 30, mesh, alt: Math.max(0, alt), vAlt: 0 };
+    this.placeBait(b);
+    this.baits.push(b);
+  }
+
+  private placeBait(b: { dir: THREE.Vector3; mesh: THREE.Object3D; alt: number }) {
+    b.mesh.position.copy(b.dir).multiplyScalar(this.planet.groundRadius(b.dir) + b.alt);
   }
 
   update(dt: number, ctx: CreatureContext, cameraLocal: THREE.Vector3) {
@@ -114,9 +127,14 @@ export class PlanetContent {
       const b = this.baits[i];
       const left = b.until - ctx.time;
       if (left < 3) b.mesh.scale.setScalar(Math.max(0.01, left / 3));
-      if (left <= 0) { this.planet.group.remove(b.mesh); this.baits.splice(i, 1); }
+      if (left <= 0) { this.planet.group.remove(b.mesh); this.baits.splice(i, 1); continue; }
+      if (b.alt > 0) {
+        b.vAlt -= 12 * dt;
+        b.alt = Math.max(0, b.alt + b.vAlt * dt);
+        this.placeBait(b);
+      }
     }
-    ctx.baits = this.baits;
+    ctx.baits = this.baits.filter((b) => b.alt <= 0);
     const R = this.planet.R;
     const focusDir = this.focus.clone().normalize();
     const nearSurface = this.focus.length() < R * 1.6;

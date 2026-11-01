@@ -478,6 +478,7 @@ export class Game {
     }
     if (best) {
       this.targetLock = best;
+      this.mapSelection = best; // the star chart opens with the same world selected
       audio.blip(true);
       this.ui.toast(`Target: ${best.name}. Press ${KB('autopilot')} for autopilot`);
     } else audio.error();
@@ -1064,8 +1065,9 @@ export class Game {
     if (!this.progress.has('hydroKit') && this.progress.bait <= 0) { this.ui.toast('You have no bait. Grow Snack Berries with a Hydroponics Kit'); audio.error(); return; }
     if (this.progress.bait <= 0) { this.ui.toast('Out of Snack Berries! Harvest more in the galley 🌱'); audio.error(); return; }
     const p = this.surf.planet!;
+    // dropped from hand height, so mid-jetpack it falls all the way down
     const at = this.surf.pos.clone().addScaledVector(this.surf.body, 2.5).normalize();
-    this.sys.contents[p.index].dropBait(at, this.time);
+    this.sys.contents[p.index].dropBait(at, this.time, this.surf.pos.length() + 1 - p.groundRadius(at));
     this.progress.bait--;
     audio.pop();
     this.ui.toast('🍓 Bait dropped. Back away and wait quietly…');
@@ -1218,6 +1220,9 @@ export class Game {
       const alt = ship.altitude();
       ui.show('alt-row', isFinite(alt));
       if (isFinite(alt)) ui.text('alt', String(Math.max(0, Math.round(alt))));
+      const hdg = ship.planet && ship.state === 'flying' ? this.compassHeading() : null;
+      ui.show('hdg-row', !!hdg);
+      if (hdg) ui.text('hdg', hdg);
       ui.show('ap-row', !!ship.autopilot);
       if (ship.autopilot) ui.text('ap-target', ship.autopilot.name);
       let prompt: string | null = null;
@@ -1283,6 +1288,19 @@ export class Game {
       this.tutorial = 3;
       this.ui.toast(`Fly down close to the surface, slow down and press ${KB('land')} to land`, false, 6000);
     }
+  }
+
+  /** Which way the ship points over the planet: one of 8 compass directions (the planet's spin axis is north). */
+  private compassHeading(): string | null {
+    const ship = this.ship;
+    const up = ship.root.position.clone().normalize();
+    if (Math.abs(up.y) > 0.995) return up.y > 0 ? 'North Pole' : 'South Pole';
+    const north = new THREE.Vector3(0, 1, 0).projectOnPlane(up).normalize();
+    const east = north.clone().cross(up);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(ship.root.quaternion).projectOnPlane(up);
+    if (fwd.lengthSq() < 1e-6) return null;
+    const deg = (THREE.MathUtils.radToDeg(Math.atan2(fwd.dot(east), fwd.dot(north))) + 360) % 360;
+    return ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'][Math.round(deg / 45) % 8];
   }
 
   /** Screen position of a world point, clamped to the screen edge when off-screen/behind. */
@@ -1414,6 +1432,14 @@ export class Game {
     const it = itemById(id);
     if (this.progress.credits < priceOf(it) || this.progress.has(id)) return;
     this.progress.credits -= priceOf(it);
+    if (it.berries) {
+      // a consumable: berries go straight in the pantry, and you can buy as many packs as you like
+      this.progress.bait += it.berries;
+      this.progress.save();
+      audio.coin();
+      this.ui.toast(`🍓 +${it.berries} Snack Berries (you have ${this.progress.bait})`);
+      return;
+    }
     this.progress.owned.add(id);
     if (id === 'hydroKit') this.progress.bait += 3;
     this.applyGear();
@@ -1444,7 +1470,7 @@ export class Game {
 
   /** Dev helper: every tool, plenty of credits and berries (console: game.debugGiveAll(), or F9 in dev builds). */
   debugGiveAll() {
-    for (const it of ITEMS) this.progress.owned.add(it.id);
+    for (const it of ITEMS) if (!it.berries) this.progress.owned.add(it.id);
     this.progress.credits += 5000;
     this.progress.bait += 20;
     this.applyGear();
@@ -1494,8 +1520,6 @@ export class Game {
     const planet = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
     const cam = this.camInfo(planet);
     this.events.update(dt, this.time, planet && cam ? { planet, cam, playerDir: this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : null } : null, this.camera.position);
-    // an eclipse dims the sun
-    this.sys.sunLight.intensity = 3.2 * (1 - 0.85 * this.events.eclipse(planet));
   }
 
   private onEventStart(e: RareEvent) {

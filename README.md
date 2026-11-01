@@ -43,7 +43,7 @@ Each system has seven planets: the garden home world plus six of the other eight
 
 Dev helpers (browser console):
 - `game.debugGiveAll()` (or **F9** in dev builds): every tool, +5000 credits, +20 berries
-- `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, eclipse, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus)
+- `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus)
 - `game.balance`: economy knobs (also in `src/game/balance.ts`), e.g. `game.balance.photoReward = 0.3`
 - `game.debugLand(i)`: drop the ship onto planet `i`; `game.debugLand(i, true)` picks a night-side spot
 
