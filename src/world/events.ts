@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import { glowTexture, toon, addOutline } from '../core/gfx';
 import { Rng } from '../core/rng';
 import type { Planet } from './planet';
-import type { PlanetType } from './planetTypes';
+import type { PlanetType, Biome } from './planetTypes';
 import type { PlanetContent } from './planetContent';
 import { Creature, type Species } from './creatures';
 
 /** Rare events: spectacles that turn up on planets for a few minutes. Some are announced on the star chart, some just happen. */
 export type EventKind =
   | 'meteors' | 'comet' | 'skyWhale'
-  | 'migration' | 'ghostParade' | 'fireflies' | 'petals' | 'bubbles' | 'snowfall' | 'rainbow' | 'dustDevil' | 'spores' | 'lavaFountain' | 'crystalChorus';
+  | 'migration' | 'ghostParade' | 'fireflies' | 'petals' | 'bubbles' | 'snowfall' | 'rainbow' | 'dustDevil' | 'spores' | 'lavaFountain' | 'crystalChorus'
+  | 'moonbow' | 'butterflies' | 'glowingTide';
 
 type PT = PlanetType['id'];
 const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
@@ -22,6 +23,10 @@ export interface EventInfo {
   scope: 'sky' | 'ground';
   /** Only happens (and only shows) at night. */
   night?: boolean;
+  /** Only happens (and only shows) by day. */
+  day?: boolean;
+  /** Ground events: which biomes the spot must be in (default lowlands, highlands, shores). */
+  biomes?: Biome[];
   base: number;
   lore: string;
   hint: string;
@@ -41,15 +46,12 @@ export const EVENTS: Record<EventKind, EventInfo> = {
   dustDevil: { name: 'Dust Devil', icon: '🌪️', types: ['dune', 'rad', 'ember'], scope: 'ground', base: 90, lore: 'A spinning column of sand, dancing its way across the land.', hint: 'Dusty worlds. It wanders about, so follow it.' },
   spores: { name: 'Spore Bloom', icon: '🍄', types: ['mycel', 'rad', 'spooky'], scope: 'ground', base: 85, lore: 'Clouds of glowing spores puff up out of the ground and drift skyward.', hint: 'Fungal, radioactive and spooky worlds.' },
   lavaFountain: { name: 'Lava Fountain', icon: '🌋', types: ['ember'], scope: 'ground', base: 110, lore: 'A vent bursts open and flings glowing lava high into the air.', hint: 'Volcanic worlds only.' },
+  moonbow: { name: 'Moonbow', icon: '🌙', types: ['verdant', 'aqua', 'prism', 'glacia'], scope: 'ground', night: true, base: 120, lore: 'A rainbow made of moonlight: pale, silvery and very rarely seen.', hint: 'Only on clear nights, on gentle worlds.' },
+  butterflies: { name: 'Butterfly Cloud', icon: '🦋', types: ['verdant', 'aqua', 'prism', 'mycel'], scope: 'ground', day: true, base: 85, lore: 'Hundreds of bright little wings, tumbling and looping together in the sunshine.', hint: 'Sunny days on garden-like worlds.' },
+  glowingTide: { name: 'Glowing Tide', icon: '🌊', types: ['aqua', 'verdant', 'prism', 'dune'], scope: 'ground', night: true, biomes: ['beach'], base: 110, lore: 'The shallows light up blue with every ripple, as if the sea were full of stars.', hint: 'On the shore, at night.' },
   crystalChorus: { name: 'Crystal Chorus', icon: '🔔', types: ['prism', 'glacia'], scope: 'ground', base: 100, lore: 'The crystals start to hum, sending rings of light rolling across the ground.', hint: 'Crystal and frozen worlds. Listen for the chimes.' },
 };
 export const EVENT_KINDS = Object.keys(EVENTS) as EventKind[];
-
-/** Which events can happen anywhere in this system (for the catalog). */
-export function systemEventKinds(planets: Planet[]): EventKind[] {
-  const types = new Set(planets.map((p) => p.type.id));
-  return EVENT_KINDS.filter((k) => EVENTS[k].types.some((t) => types.has(t)));
-}
 
 /** What the camera is doing this frame. */
 export interface CamInfo {
@@ -127,6 +129,18 @@ const bubbleTexture = () => bubbleTex ??= canvasTex(128, 128, (g) => {
   g.fillStyle = 'rgba(255,255,255,0.9)';
   g.beginPath(); g.ellipse(44, 40, 14, 8, -0.7, 0, Math.PI * 2); g.fill();
 });
+let moonbowTex: THREE.Texture | null = null;
+const moonbowTexture = () => moonbowTex ??= canvasTex(512, 256, (g) => {
+  const cols = ['#ffffff', '#f2eaff', '#e8f4ff', '#eafff2', '#fff8e0'];
+  cols.forEach((c, i) => {
+    g.strokeStyle = c;
+    g.globalAlpha = 0.55 - i * 0.06;
+    g.lineWidth = 18;
+    g.beginPath();
+    g.arc(256, 256, 248 - i * 18, Math.PI, 0);
+    g.stroke();
+  });
+});
 let rainbowTex: THREE.Texture | null = null;
 const rainbowTexture = () => rainbowTex ??= canvasTex(512, 256, (g) => {
   const cols = ['#ff5f6d', '#ffa64d', '#ffe35a', '#7fe08a', '#5fc8f0', '#8a7fff', '#c88aff'];
@@ -193,7 +207,7 @@ export abstract class RareEvent {
 
   /** A ground event is in the photo if its focus is close, in frame, and (if it's a night event) it's dark. */
   protected seenAround(camera: THREE.Camera, cam: CamInfo, local: THREE.Vector3, range: number): boolean {
-    if (!cam.local || (this.info.night && !cam.night) || this.fade < 0.5) return false;
+    if (!cam.local || (this.info.night && !cam.night) || (this.info.day && cam.night) || this.fade < 0.5) return false;
     if (cam.local.distanceTo(local) > range) return false;
     return inFrame(camera, this.planet.group.localToWorld(local.clone()), 1.05);
   }
@@ -695,13 +709,98 @@ class CrystalChorus extends RareEvent {
   seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 3), 120); }
 }
 
+/** A pale, silvery rainbow by moonlight. */
+class Moonbow extends RareEvent {
+  private arc: THREE.Mesh;
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.arc = new THREE.Mesh(new THREE.PlaneGeometry(200, 100), new THREE.MeshBasicMaterial({ map: moonbowTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0, blending: THREE.AdditiveBlending, fog: false }));
+    this.arc.geometry.translate(0, 50, 0);
+    this.frame.add(this.arc);
+  }
+  protected update(_dt: number, _t: number, cam: CamInfo) {
+    (this.arc.material as THREE.MeshBasicMaterial).opacity = (cam.night ? 0.9 : 0) * this.fade;
+    const c = this.frame.worldToLocal(this.planet.group.localToWorld(cam.local!.clone()));
+    this.arc.rotation.y = Math.atan2(c.x, c.z);
+    this.arc.position.y = this.groundY(0, 0) - 8;
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) {
+    if (!cam.local || !cam.night || this.fade < 0.5) return false;
+    return cam.local.distanceTo(this.frame.position) < 700 && inFrame(camera, this.arc.localToWorld(new THREE.Vector3(0, 75, 0)), 1);
+  }
+}
+
+/** A tumbling cloud of bright butterflies, by day. */
+class Butterflies extends RareEvent {
+  private s = new Swarm(180, 0.75, { additive: false, map: petalTexture() });
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    const cols = ['#ff8fb1', '#ffd84a', '#7fd8ff', '#b99cff', '#ff9a5c', '#9fffa8'].map((c) => new THREE.Color(c));
+    for (let i = 0; i < this.s.n; i++) {
+      const x = (Math.random() - 0.5) * 40, z = (Math.random() - 0.5) * 40;
+      this.s.data.set([x, this.groundY(x, z) + 0.6, z, Math.random() * 10], i * 4);
+      this.s.setColor(i, cols[i % cols.length]);
+    }
+  }
+  protected update(_dt: number, t: number, cam: CamInfo) {
+    const s = this.s, d = s.data;
+    s.mat.opacity = (cam.night ? 0 : 1) * this.fade;
+    for (let i = 0; i < s.n; i++) {
+      const o = i * 4, ph = d[o + 3];
+      // loopy, fluttery paths that bob up and down
+      s.pos.set([
+        d[o] + Math.sin(t * 0.7 + ph) * 4 + Math.sin(t * 7 + ph * 3) * 0.15,
+        d[o + 1] + Math.abs(Math.sin(t * 1.3 + ph)) * 2.5 + Math.sin(t * 11 + ph) * 0.1,
+        d[o + 2] + Math.cos(t * 0.55 + ph) * 4,
+      ], i * 3);
+    }
+    s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 2), 90); }
+}
+
+/** Bioluminescent shallows: the sea sparkles blue at night. */
+class GlowingTide extends RareEvent {
+  private s = new Swarm(600, 1.5);
+  private c = new THREE.Color('#7ffcff');
+  private wet: number[] = [];
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    this.s.points.renderOrder = 5; // after the (see-through) sea, or the water would hide the glow
+    const p = this.planet;
+    for (let i = 0; i < this.s.n; i++) {
+      const x = (Math.random() - 0.5) * 90, z = (Math.random() - 0.5) * 90;
+      const w = _v.set(x, 0, z).applyQuaternion(this.frame.quaternion).add(this.frame.position).normalize();
+      if (!p.isLiquidAt(w)) { this.s.pos.set([0, -9999, 0], i * 3); continue; }
+      this.s.pos.set([x, this.groundY(x, z) + 0.25, z], i * 3);
+      this.s.data[i * 4 + 3] = Math.random() * 10;
+      this.wet.push(i);
+    }
+    this.s.flush();
+  }
+  protected update(_dt: number, t: number, cam: CamInfo) {
+    const k = cam.night ? this.fade : 0;
+    for (const i of this.wet) {
+      const x = this.s.pos[i * 3], z = this.s.pos[i * 3 + 2];
+      // ripples of light rolling in towards the shore
+      const wave = Math.max(0, Math.sin(t * 1.4 - (x * 0.12 + z * 0.09)) * 0.7 + Math.sin(t * 3 + this.s.data[i * 4 + 3]) * 0.3);
+      this.s.setColor(i, this.c, k * wave * 1.6);
+    }
+    this.s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.wet.length > 30 && this.seenAround(camera, cam, this.frame.position, 140); }
+}
+
 // ================================================================ manager
 
 /** Starts, runs and ends rare events across the system. */
 export class EventManager {
   readonly active: RareEvent[] = [];
-  private nextAnnounce = 70;
-  private nextLocal = 45;
+  /** Reports come rarely (one every 5–10 minutes of play) so each one feels special. */
+  private nextAnnounce = 300 + Math.random() * 300;
+  private nextLocal = 90;
   onStart: ((e: RareEvent) => void) | null = null;
   onEnd: ((e: RareEvent) => void) | null = null;
 
@@ -724,7 +823,8 @@ export class EventManager {
   }
 
   /** Find a spot on land (optionally at night) for a ground event. */
-  private spot(p: Planet, night: boolean, near?: THREE.Vector3): THREE.Vector3 | null {
+  private spot(p: Planet, info: EventInfo, near?: THREE.Vector3): THREE.Vector3 | null {
+    const biomes = info.biomes ?? ['low', 'high', 'beach'];
     const d = new THREE.Vector3();
     for (let i = 0; i < 300; i++) {
       if (near) {
@@ -733,8 +833,9 @@ export class EventManager {
       } else d.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
       const h = p.heightAt(d);
       const b = p.biomeAt(d.x, d.y, d.z, h);
-      if (b !== 'low' && b !== 'high' && b !== 'beach') continue;
-      if (night && p.sunElevation(d) > -0.25) continue;
+      if (!biomes.includes(b)) continue;
+      if (info.night && p.sunElevation(d) > -0.25) continue;
+      if (info.day && p.sunElevation(d) < 0.2) continue;
       return d.clone();
     }
     return null;
@@ -746,7 +847,7 @@ export class EventManager {
     const dur = announced ? (info.scope === 'sky' ? 240 : 210) : 130;
     let dir: THREE.Vector3 | null = null;
     if (info.scope === 'ground') {
-      dir = this.spot(p, !!info.night, near);
+      dir = this.spot(p, info, near);
       if (!dir) return null;
     }
     const args = [kind, p, time, time + dur, announced, dir, this.hooks] as const;
@@ -766,6 +867,9 @@ export class EventManager {
       case 'spores': e = new Spores(...args); break;
       case 'lavaFountain': e = new LavaFountain(...args); break;
       case 'crystalChorus': e = new CrystalChorus(...args); break;
+      case 'moonbow': e = new Moonbow(...args); break;
+      case 'butterflies': e = new Butterflies(...args); break;
+      case 'glowingTide': e = new GlowingTide(...args); break;
     }
     this.active.push(e);
     this.onStart?.(e);
@@ -783,22 +887,21 @@ export class EventManager {
       if (time >= e.end) { e.dispose(); this.active.splice(i, 1); this.onEnd?.(e); }
     }
     // reports on the star chart every few minutes
-    if (time > this.nextAnnounce) {
-      this.nextAnnounce = time + 150 + Math.random() * 110;
-      if (this.active.filter((e) => e.announced).length < 2) {
-        const p = this.planets[Math.floor(Math.random() * this.planets.length)];
-        const kinds = EVENT_KINDS.filter((k) => this.possible(k, p) && !this.active.some((e) => e.planet === p && e.kind === k));
-        if (kinds.length) this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, true);
-      }
+    if (time > this.nextAnnounce && !this.active.some((e) => e.announced)) {
+      const p = this.planets[Math.floor(Math.random() * this.planets.length)];
+      const kinds = EVENT_KINDS.filter((k) => this.possible(k, p) && !this.active.some((e) => e.planet === p && e.kind === k));
+      const e = kinds.length ? this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, true) : null;
+      // if nothing could start (no suitable spot), try again shortly rather than waiting another 5–10 minutes
+      this.nextAnnounce = time + (e ? 300 + Math.random() * 300 : 20);
     }
     // surprises while exploring: something just starts happening nearby
     if (here?.playerDir && time > this.nextLocal) {
-      this.nextLocal = time + 60 + Math.random() * 60;
+      this.nextLocal = time + 90 + Math.random() * 90;
       const p = here.planet;
       const busy = this.active.some((e) => e.planet === p && !e.announced);
-      if (!busy && Math.random() < 0.45) {
+      if (!busy && Math.random() < 0.4) {
         const night = p.sunElevation(here.playerDir) < -0.15;
-        const kinds = EVENT_KINDS.filter((k) => this.possible(k, p) && (EVENTS[k].scope === 'ground' || (k === 'meteors' && night)) && (!EVENTS[k].night || night));
+        const kinds = EVENT_KINDS.filter((k) => this.possible(k, p) && (EVENTS[k].scope === 'ground' || (k === 'meteors' && night)) && (!EVENTS[k].night || night) && (!EVENTS[k].day || !night));
         if (kinds.length) this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, false, here.playerDir);
       }
     }

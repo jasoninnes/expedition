@@ -6,7 +6,8 @@ import { controls, ACTIONS, RESERVED, type Action } from '../core/bindings';
 import type { Game } from '../main';
 import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
-import { catalogSections } from '../game/catalog';
+import { catalogSections, isSighting } from '../game/catalog';
+import { EVENTS, type EventKind } from '../world/events';
 import { fieldNotes } from '../game/fieldNotes';
 import { fills } from '../game/requests';
 import { PET_COST } from '../ship/pet';
@@ -132,6 +133,18 @@ export function catalogTab(g: Game, body: HTMLElement) {
   const pct = total ? Math.round((found / total) * 100) : 0;
   main.appendChild(el(`<div class="bar-row"><b>Discovered ${found} / ${total}</b><div class="progress"><div style="width:${pct}%"></div></div><b>${pct}%</b></div>`));
   sections.forEach((s) => main.appendChild(s));
+  // rare events you've photographed: bonus pages with no empty slots, so there's no telling how many more are out there
+  const sightings = Object.entries(g.progress.catalog).filter(([id]) => isSighting(id) && EVENTS[id.slice(2) as EventKind]);
+  if (sightings.length) {
+    main.appendChild(el(`<h3>✨ Rare sightings <span class="meta" style="font-weight:500;font-size:14px;opacity:.65">${sightings.length} so far · bonus photos, who knows what else is out there…</span></h3>`));
+    const grid = el('<div class="grid"></div>');
+    for (const [id, got] of sightings) {
+      const card = el(`<div class="card sighting"><img src="${got.thumb}"/><div class="name">${EVENTS[id.slice(2) as EventKind].icon} ${esc(got.name)}</div><div class="meta">${esc(got.planetName)}</div></div>`);
+      selectable(card, grid, () => showNotes(g, side, id));
+      grid.appendChild(card);
+    }
+    main.appendChild(grid);
+  }
 }
 
 export function shopTab(g: Game, body: HTMLElement) {

@@ -251,3 +251,5 @@ button.ghost { background: transparent; color: var(--cream); border: 2px solid r
 .req .status { font-size: 13px; margin-top: 3px; }
 .req .status.ready { color: #3aa66a; font-weight: 700; }
 .req .reward { font-weight: 700; font-size: 17px; background: var(--peach); color: #fff; border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+
+.card.sighting { background: linear-gradient(160deg, #fff8e0, #fff); }
