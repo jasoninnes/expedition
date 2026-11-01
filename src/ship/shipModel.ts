@@ -12,7 +12,39 @@ export interface ShipModel {
   legHeight: number;
 }
 
-/** A chunky, friendly ship: pearl-white hull, bubble canopy, two engine pods. Forward = -Z. */
+/** The main hull: an ellipsoid (radii) centred HULL_Y above the ship's origin (the cabin floor). */
+const HULL = new THREE.Vector3(6, 4.2, 15);
+const HULL_Y = 1.2;
+
+/**
+ * A patch of the hull's own surface, lifted a touch (`lift` as a fraction): for windows and trim that hug its curve.
+ * Spans ship-local heights y0..y1, and either z0..z1 down one side (side -1 left, +1 right) or, with side 0, the whole
+ * front of the nose ahead of z1.
+ */
+function hullPatch(side: -1 | 0 | 1, y0: number, y1: number, z0: number, z1: number, lift: number, mat: THREE.Material): THREE.Mesh {
+  const t0 = Math.acos(THREE.MathUtils.clamp((y1 - HULL_Y) / HULL.y, -1, 1));
+  const t1 = Math.acos(THREE.MathUtils.clamp((y0 - HULL_Y) / HULL.y, -1, 1));
+  const st = Math.sin((t0 + t1) / 2);
+  let phiStart: number, phiLen: number;
+  if (side === 0) {
+    // round the front, from one side to the other (z ahead of z1)
+    const a = Math.asin(THREE.MathUtils.clamp(-z1 / HULL.z / st, -1, 1));
+    phiStart = Math.PI + a;
+    phiLen = Math.PI - 2 * a;
+  } else {
+    // sphere param: x = -cos(phi)·sinθ, z = sin(phi)·sinθ, so the left side is phi near 0 and the right near π
+    const a0 = Math.asin(z0 / HULL.z / st), a1 = Math.asin(z1 / HULL.z / st);
+    phiStart = side < 0 ? a0 : Math.PI - a1;
+    phiLen = a1 - a0;
+  }
+  const g = new THREE.SphereGeometry(1, 48, 8, phiStart, phiLen, t0, t1 - t0);
+  g.scale(HULL.x * (1 + lift), HULL.y * (1 + lift), HULL.z * (1 + lift));
+  const m = new THREE.Mesh(g, mat);
+  m.position.y = HULL_Y;
+  return m;
+}
+
+/** A chunky, friendly ship: pearl-white hull, a wraparound cockpit window, two engine pods. Forward = -Z. */
 export function buildShip(): ShipModel {
   const root = new THREE.Group();
   const hull = new THREE.Group();
@@ -23,51 +55,62 @@ export function buildShip(): ShipModel {
   const dark = toon('#3b3f6b');
 
   const body = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), white);
-  body.scale.set(6, 4.2, 15);
-  body.position.y = 1.2;
+  body.scale.copy(HULL);
+  body.position.y = HULL_Y;
   addOutline(body, 0.25);
   hull.add(body);
   // belly stripe + nose cap
   const stripe = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 8, 48), orange);
   stripe.scale.set(6.05, 4.25, 1);
-  stripe.position.set(0, 1.2, 1.8);
+  stripe.position.set(0, 1.2, 0.6); // the stripes frame the airlock hatch (and the stateroom window opposite)
   hull.add(stripe);
   const stripe2 = stripe.clone();
-  stripe2.position.z = 3.6;
-  stripe2.scale.set(5.9, 4.1, 1);
+  stripe2.position.z = 4.5;
+  stripe2.scale.set(5.78, 4.06, 1); // the hull is a little narrower back here
   stripe2.material = teal;
   hull.add(stripe2);
 
-  // bubble canopy
-  const canopy = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 32, 20),
-    new THREE.MeshToonMaterial({ color: '#8fe0ff', emissive: '#3a9fd0', emissiveIntensity: 0.35, transparent: true, opacity: 0.85, gradientMap: white.gradientMap }),
-  );
-  canopy.scale.set(3.6, 2.4, 4.6);
-  canopy.position.set(0, 3.0, -9.0);
-  hull.add(canopy);
-  const shine = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
-  shine.scale.set(0.9, 0.35, 1.4);
-  shine.position.set(-1.4, 4.6, -10);
-  shine.rotation.z = 0.4;
-  hull.add(shine);
-
-  // portholes
-  for (const [x, z] of [[-5.75, -2.5], [-5.75, 2.6], [5.75, -2.5]] as const) {
-    const p = new THREE.Mesh(new THREE.CircleGeometry(0.8, 20), toon('#ffe9a8', { emissive: '#ffd47a', emissiveIntensity: 0.8 }));
-    p.position.set(x, 2.0, z);
-    p.rotation.y = x < 0 ? -Math.PI / 2 : Math.PI / 2;
-    hull.add(p);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.12, 8, 20), orange);
-    ring.position.copy(p.position);
-    ring.rotation.copy(p.rotation);
-    hull.add(ring);
+  // everything below lines up with the cabin inside (see interior.ts): the same heights, the same places
+  // cockpit: a curved strip of glass wrapping round the nose, at the height of the window band inside
+  const glass = new THREE.MeshToonMaterial({ color: '#8fe0ff', emissive: '#3a9fd0', emissiveIntensity: 0.35, transparent: true, opacity: 0.88, gradientMap: white.gradientMap });
+  hull.add(hullPatch(0, 0.62, 3.23, 0, -7.2, 0.006, orange));
+  hull.add(hullPatch(0, 0.85, 3.0, 0, -7.5, 0.012, glass));
+  const shine = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55 });
+  hull.add(hullPatch(0, 2.55, 2.7, 0, -12.4, 0.016, shine));
+  // the cabin windows: rectangles, warm with the light inside, in orange frames
+  const lit = toon('#ffe9a8', { emissive: '#ffd47a', emissiveIntensity: 0.8 });
+  for (const [side, z0, z1] of [[-1, -4.2, -0.8], [-1, 1.0, 4.2], [1, -4.2, -0.8]] as const) {
+    hull.add(hullPatch(side, 0.82, 2.68, z0 - 0.18, z1 + 0.18, 0.006, orange));
+    hull.add(hullPatch(side, 1.0, 2.5, z0, z1, 0.012, lit));
   }
-  // airlock door (right side)
-  const door = new THREE.Mesh(rbox(0.3, 2.8, 2.0, 0.3), orange);
-  door.position.set(5.75, 1.0, 2.5);
-  door.rotation.z = -0.15;
-  hull.add(door);
+  // the airlock hatch: round, with clamps and a porthole, just like inside
+  const hatch = new THREE.Group();
+  const hp = new THREE.Vector3(0, 1.25, 2.5);
+  hp.x = HULL.x * Math.sqrt(1 - ((hp.y - HULL_Y) / HULL.y) ** 2 - (hp.z / HULL.z) ** 2);
+  const normal = new THREE.Vector3(hp.x / HULL.x ** 2, (hp.y - HULL_Y) / HULL.y ** 2, hp.z / HULL.z ** 2).normalize();
+  hatch.position.copy(hp);
+  hatch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.36, 40).rotateX(Math.PI / 2), orange);
+  disc.position.z = 0.04;
+  addOutline(disc, 0.06);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(1.07, 0.09, 8, 40), dark);
+  collar.position.z = 0.12;
+  const port = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), lit);
+  port.position.set(0, 0.35, 0.23);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 24), dark);
+  rim.position.set(0, 0.35, 0.24);
+  hatch.add(disc, collar, port, rim);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const clamp = new THREE.Mesh(rbox(0.18, 0.3, 0.14, 0.04), toon('#9aa3c7'));
+    clamp.position.set(Math.cos(a) * 1.02, Math.sin(a) * 1.02, 0.24);
+    clamp.rotation.z = a - Math.PI / 2;
+    hatch.add(clamp);
+  }
+  const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 4, 8).rotateZ(Math.PI / 2), dark);
+  handle.position.set(0, -0.2, 0.32);
+  hatch.add(handle);
+  hull.add(hatch);
 
   // wings + engine pods
   const flames: THREE.Sprite[] = [];

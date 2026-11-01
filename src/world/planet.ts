@@ -299,6 +299,25 @@ export class Planet {
     return h00 + t * (h01 - h00) + s * (h11 - h01);
   }
 
+  private _biomeShare: Map<Biome, number> | null = null;
+  /** How much of the surface (0–1) is this biome? Sampled evenly over the sphere, once. */
+  biomeShare(b: Biome): number {
+    if (!this._biomeShare) {
+      const m = new Map<Biome, number>();
+      const N = 4000;
+      const d = new THREE.Vector3();
+      for (let i = 0; i < N; i++) {
+        // a Fibonacci sphere: evenly spread points
+        const y = 1 - ((i + 0.5) / N) * 2, r = Math.sqrt(1 - y * y), a = i * 2.399963229728653;
+        d.set(Math.cos(a) * r, y, Math.sin(a) * r);
+        const k = this.biomeAt(d.x, d.y, d.z, this.heightAt(d));
+        m.set(k, (m.get(k) ?? 0) + 1 / N);
+      }
+      this._biomeShare = m;
+    }
+    return this._biomeShare.get(b) ?? 0;
+  }
+
   private _maxHeight: number | null = null;
   /** The tallest terrain anywhere (m above R): nothing on the ground reaches higher. */
   get maxHeight(): number {

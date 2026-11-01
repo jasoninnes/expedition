@@ -684,26 +684,31 @@ export class Interior {
       strut.position.set(W * 0.985 * Math.cos(f), (SILL + TOP) / 2, Z - B * 0.985 * Math.sin(f));
       this.root.add(strut);
     }
-    // the console: a curved band hugging the window
+    // the console: a U hugging the window and running back along both side walls to the cockpit's back wall
+    // (shape space: x across the ship, y forward from the start of the nose)
+    const back = INT.noseZ + 5; // the cockpit's back wall (z = -5), ends tucked into it
     const sh = new THREE.Shape();
     const N = 48;
+    sh.moveTo(W - 0.1, back);
     for (let i = 0; i <= N; i++) {
       const f = (i / N) * Math.PI;
-      const x = (W - 0.1) * Math.cos(f), y = (B - 0.1) * Math.sin(f);
-      if (i) sh.lineTo(x, y); else sh.moveTo(x, y);
+      sh.lineTo((W - 0.1) * Math.cos(f), (B - 0.1) * Math.sin(f));
     }
+    sh.lineTo(-(W - 0.1), back);
+    sh.lineTo(-(W - DASH), back);
     for (let i = N; i >= 0; i--) {
       const f = (i / N) * Math.PI;
       sh.lineTo((W - DASH) * Math.cos(f), (B - DASH) * Math.sin(f));
     }
+    sh.lineTo(W - DASH, back);
     const dg = new THREE.ExtrudeGeometry(sh, { depth: 0.8, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 4 });
     dg.rotateX(-Math.PI / 2);
     const dash = new THREE.Mesh(dg, wallM);
     dash.position.set(0, 0.05, Z);
     this.root.add(dash);
-    // its square ends, where it meets the side walls
-    this.solid(W - DASH - 0.05, W, Z - 1, Z);
-    this.solid(-W, -W + DASH + 0.05, Z - 1, Z);
+    // its straight runs along the side walls
+    this.solid(W - DASH - 0.05, W, Z, -5);
+    this.solid(-W, -W + DASH + 0.05, Z, -5);
   }
 
   /** A round airlock hatch on the right wall: clamps round the rim, a handle, and a porthole you can see out of. */

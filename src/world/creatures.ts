@@ -88,7 +88,9 @@ const SPECIAL_HINTS: Record<Special, string> = {
 export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: number): Species[] {
   const list: Species[] = [];
   const waterOk = planet.hasLiquid && planet.type.water?.kind === 'water';
-  const kinds: Behavior[] = ['grazer', 'curious', 'skittish', waterOk && rng.chance(0.6) ? 'swimmer' : 'flyer'];
+  // swimmers need a real sea to live in: some dry worlds' seas are tiny, or missing altogether
+  const swim = waterOk && rng.chance(0.6) && planet.biomeShare('sea') > 0.03;
+  const kinds: Behavior[] = ['grazer', 'curious', 'skittish', swim ? 'swimmer' : 'flyer'];
   if (special !== 'none') kinds.push(rng.pick(['grazer', 'curious', 'skittish'] as Behavior[]));
   if (rng.chance(0.6)) kinds.push('giant');
   kinds.forEach((behavior, i) => {
@@ -145,6 +147,13 @@ export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: nu
     shapeBody(list[list.length - 1], r.fork('body'));
   });
   if (planet.type.polarCaps) for (const s of list) if (s.behavior === 'grazer' && rng.chance(0.4)) s.biomes = ['polar', 'low'];
+  // every creature lives somewhere this world really has (its field notes say where, so that had better exist)
+  const real = (b: Biome) => planet.biomeShare(b) > 0.01;
+  for (const s of list) {
+    if (s.gait === 'swim') continue;
+    const ok = s.biomes.filter(real);
+    s.biomes = ok.length ? ok : (['low', 'high', 'beach', 'peak', 'polar'] as Biome[]).filter(real).slice(0, 2);
+  }
   if (planet.type.fauna === 'spooky') list.forEach((s, i) => spookify(s, rng.fork('spooky' + i)));
   if (planet.type.fauna === 'radiant') list.forEach((s, i) => irradiate(s, rng.fork('rad' + i)));
   return list;
@@ -253,6 +262,8 @@ export class Creature implements Subject {
   readonly rig: Rig;
   dir: THREE.Vector3;
   heading: THREE.Vector3;
+  /** Which way the body faces: turns towards `heading` smoothly (never snaps round). */
+  private face = new THREE.Vector3();
   home: THREE.Vector3;
   state: State = 'idle';
   private timer = 0;
@@ -295,6 +306,7 @@ export class Creature implements Subject {
     this.dir = home.clone();
     const t = new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1));
     this.heading = t.sub(this.dir.clone().multiplyScalar(t.dot(this.dir))).normalize();
+    this.face.copy(this.heading);
     this.flyAlt = species.form === 'ghost' ? rng.range(0.5, 1.4) : rng.range(9, 20);
     this.state = species.special === 'bait' ? 'hidden' : 'idle';
     if (species.special === 'uv') {
@@ -563,8 +575,12 @@ export class Creature implements Subject {
       if (this.alt <= 0 && this.vAlt < 0) { this.state = 'wander'; this.pickWander(); this.timer = 6; ctx.sound('splash', this.pitch, this.rig.root.getWorldPosition(_v2)); }
     }
 
+    // --- turning: the body swings round towards the heading; on a big turn it slows right down and turns in place ---
+    const turnLeft = this.turnBody(dt);
+    const turnSlow = THREE.MathUtils.clamp(1.4 - Math.abs(turnLeft), 0.08, 1);
+
     // --- movement on the sphere ---
-    this.speedNow += (speed - this.speedNow) * damp(5, dt);
+    this.speedNow += (speed * turnSlow - this.speedNow) * damp(5, dt);
     if (this.speedNow > 0.01) {
       const next = _v2.copy(this.dir).addScaledVector(this.heading, (this.speedNow * dt) / planet.R).normalize();
       const blocked = s.gait === 'swim' ? !planet.isLiquidAt(next) || planet.heightAt(next) > planet.seaLevel - 1.5 : planet.isLiquidAt(next);
@@ -634,6 +650,20 @@ export class Creature implements Subject {
     this.state = 'migrate';
   }
 
+  /** Swing the body's facing towards the heading at a capped rate (big creatures turn slower). Returns the angle still to go. */
+  private turnBody(dt: number): number {
+    const up = this.dir;
+    this.face.addScaledVector(up, -this.face.dot(up));
+    if (this.face.lengthSq() < 1e-8) this.face.copy(this.heading);
+    this.face.normalize();
+    const cross = _v2.crossVectors(this.face, this.heading).dot(up);
+    const a = Math.atan2(cross, this.face.dot(this.heading));
+    const maxRate = this.species.behavior === 'giant' ? 1.4 : 4.5;
+    const step = THREE.MathUtils.clamp(a * damp(7, dt), -maxRate * dt, maxRate * dt);
+    this.face.applyAxisAngle(up, step).normalize();
+    return a - step;
+  }
+
   private turnToward(targetDir: THREE.Vector3, dt: number, rate: number) {
     const desired = _v2.copy(targetDir).addScaledVector(this.dir, -targetDir.dot(this.dir));
     if (desired.lengthSq() < 1e-12) return;
@@ -687,7 +717,8 @@ export class Creature implements Subject {
     const ground = planet.groundRadius(this.dir);
     const swimOffset = s.gait === 'swim' ? 0 : 0;
     this.rig.root.position.copy(this.dir).multiplyScalar(ground + this.alt + swimOffset);
-    const right = _v.copy(this.dir).cross(this.heading).normalize();
+    const right = _v.copy(this.dir).cross(this.face).normalize();
+    if (right.lengthSq() < 1e-8) right.copy(this.dir).cross(this.heading).normalize();
     _m.makeBasis(right, this.dir, _v2.copy(right).cross(this.dir));
     this.rig.root.quaternion.setFromRotationMatrix(_m);
   }

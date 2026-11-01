@@ -1,4 +1,5 @@
 import { createNoise3D, type NoiseFunction3D } from 'simplex-noise';
+import { kidSafe } from './kidSafe';
 
 export function hashString(s: string): number {
   let h = 1779033703 ^ s.length;
@@ -99,12 +100,18 @@ export const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
 const SYL_A = ['bo', 'mi', 'pu', 'ka', 'lu', 'no', 'fi', 'zu', 'te', 'mo', 'ri', 'po', 'sa', 'wu', 'ne', 'ko', 'ba', 'yu', 'pi', 'do'];
 const SYL_B = ['bble', 'nk', 'ff', 'mble', 'rp', 'zzle', 'nook', 'pip', 'loo', 'mp', 'sk', 'ppet', 'ndle', 'mmy', 'tch', 'ggle', 'rby'];
 export function cuteName(rng: Rng): string {
-  const n = rng.pick(SYL_A) + (rng.chance(0.4) ? rng.pick(SYL_A) : '') + rng.pick(SYL_B);
-  return n[0].toUpperCase() + n.slice(1);
+  // re-roll anything that isn't kid-friendly
+  for (let i = 0; ; i++) {
+    const n = rng.pick(SYL_A) + (rng.chance(0.4) ? rng.pick(SYL_A) : '') + rng.pick(SYL_B);
+    if (kidSafe(n) || i > 30) return n[0].toUpperCase() + n.slice(1);
+  }
 }
 
 const P_A = ['Ver', 'Lum', 'Pell', 'Mor', 'Zan', 'Cael', 'Tio', 'Bram', 'Quil', 'Nim', 'Oro', 'Sel', 'Vash', 'Hal', 'Pim', 'Ery'];
 const P_B = ['ida', 'ora', 'ux', 'eth', 'anni', 'oko', 'ara', 'is', 'emo', 'ola', 'une', 'ith', 'ova', 'abel'];
 export function planetName(rng: Rng): string {
-  return rng.pick(P_A) + rng.pick(P_B) + (rng.chance(0.3) ? ' ' + rng.pick(['II', 'IV', 'Minor', 'Prime', 'b']) : '');
+  for (let i = 0; ; i++) {
+    const n = rng.pick(P_A) + rng.pick(P_B) + (rng.chance(0.3) ? ' ' + rng.pick(['II', 'IV', 'Minor', 'Prime', 'b']) : '');
+    if (kidSafe(n) || i > 30) return n;
+  }
 }

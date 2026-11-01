@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildShip, type ShipModel } from './shipModel';
-import { damp, clamp } from '../core/rng';
+import { damp, clamp, smoothstep } from '../core/rng';
 import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
 import type { SolarSystem } from '../world/system';
@@ -31,6 +31,7 @@ export const SOI_ALT = 1000;
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 
@@ -79,6 +80,30 @@ export class Ship {
   refUp(out: THREE.Vector3): THREE.Vector3 {
     if (isPlanet(this.frame)) return out.copy(this.root.position).normalize();
     return out.set(0, 1, 0);
+  }
+
+  /**
+   * How firmly the ship levels its roll to the reference up (a damping rate, per second). Firm near the ground; hardly at
+   * all high above a planet, so arriving from space doesn't twist you round; gently out in space (back to the orbital plane).
+   */
+  private levelRate(): number {
+    const alt = this.altitude();
+    if (isFinite(alt)) return 1.8 * (1 - smoothstep(120, 800, alt));
+    return 0.6;
+  }
+
+  /** Roll the ship towards level (its up towards the reference up, keeping where it points) at `rate`. */
+  private autoLevel(dt: number, rate: number) {
+    const q = this.root.quaternion;
+    const up = this.refUp(_v3);
+    const fwd = _v.set(0, 0, -1).applyQuaternion(q);
+    const desiredUp = _v2.copy(up).addScaledVector(fwd, -up.dot(fwd));
+    if (desiredUp.lengthSq() < 0.01 || rate <= 0) return;
+    desiredUp.normalize();
+    _m.lookAt(new THREE.Vector3(), fwd, desiredUp);
+    _q.setFromRotationMatrix(_m);
+    q.slerp(_q, damp(rate, dt));
+    q.normalize();
   }
 
   altitude(): number {
@@ -299,24 +324,17 @@ export class Ship {
   private fly(dt: number, input: PilotInput | null) {
     const q = this.root.quaternion;
     const up = this.refUp(new THREE.Vector3());
+    const level = this.levelRate();
     if (input) {
-      // yaw around reference up, pitch around ship's right
-      _q.setFromAxisAngle(up, -input.yaw * 0.0022);
+      // yaw around the reference up once you're levelled to it (your own up until then), pitch around the ship's right
+      const yawAxis = _v.set(0, 1, 0).applyQuaternion(q).lerp(up, clamp(level / 1.8, 0, 1)).normalize();
+      _q.setFromAxisAngle(yawAxis, -input.yaw * 0.0022);
       q.premultiply(_q);
       const right = _v.set(1, 0, 0).applyQuaternion(q);
       _q.setFromAxisAngle(right, -input.pitch * 0.0022);
       q.premultiply(_q);
     }
-    // auto-level roll
-    const fwd = _v.set(0, 0, -1).applyQuaternion(q);
-    const desiredUp = _v2.copy(up).addScaledVector(fwd, -up.dot(fwd));
-    if (desiredUp.lengthSq() > 0.01) {
-      desiredUp.normalize();
-      _m.lookAt(new THREE.Vector3(), fwd, desiredUp);
-      _q.setFromRotationMatrix(_m);
-      q.slerp(_q, damp(2.5, dt));
-    }
-    q.normalize();
+    this.autoLevel(dt, level);
 
     const mv = input ? input.move : new THREE.Vector3();
     const boost = input?.boost ?? false;
@@ -367,10 +385,13 @@ export class Ship {
     const frameQ = this.frameGroup(this.frame).getWorldQuaternion(new THREE.Quaternion());
     const invFrame = frameQ.clone().invert();
     const localDir = travelDir.clone().applyQuaternion(invFrame);
-    const up = this.refUp(new THREE.Vector3());
-    _m.lookAt(new THREE.Vector3(), localDir, Math.abs(localDir.dot(up)) > 0.98 ? new THREE.Vector3(1, 0, 0) : up);
+    // turn to point along it keeping the ship's own roll (no sudden twist when the reference changes)…
+    const shipUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.root.quaternion);
+    _m.lookAt(new THREE.Vector3(), localDir, Math.abs(localDir.dot(shipUp)) > 0.98 ? new THREE.Vector3(1, 0, 0) : shipUp);
     _q.setFromRotationMatrix(_m);
     this.root.quaternion.slerp(_q, damp(1.6, dt));
+    // …and level out gently, the same way as flying by hand
+    this.autoLevel(dt, this.levelRate());
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.root.quaternion);
     const aligned = clamp((fwd.dot(localDir) - 0.85) / 0.15, 0, 1);
 

@@ -847,7 +847,55 @@ export class Landmark implements Subject {
       }
     }
     this.radius = radius;
-    placeOnSurface(this.root, planet, dir, this.kindName === 'isles' || this.kindName === 'skyJellies' ? 0 : 1.5, rng.range(0, 6));
+    const floating = kind === 'isles' || kind === 'skyJellies';
+    placeOnSurface(this.root, planet, dir, floating ? 0 : 1.5, rng.range(0, 6));
+    if (!floating && kind !== 'rainbow') this.reachDown();
+  }
+
+  /**
+   * The landmark sits at the ground height under its centre, so on a slope its base would hang in the air downhill.
+   * Each part that stands on the ground gets a skirt in its own material, flaring down to the lowest ground beneath it.
+   */
+  private reachDown() {
+    const planet = this.planet;
+    const root = this.root;
+    root.updateMatrix();
+    root.updateMatrixWorld(true);
+    const toPlanet = root.matrix.clone();
+    const toLocal = toPlanet.clone().invert();
+    const rootInv = root.matrixWorld.clone().invert();
+    const parts: { box: THREE.Box3; mat: THREE.Material }[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (mat.side === THREE.BackSide || mat.transparent) return; // outlines and see-through bits
+      const box = new THREE.Box3().setFromObject(m).applyMatrix4(rootInv);
+      if (box.min.y < 2 && box.max.y - box.min.y > 0.2) parts.push({ box, mat });
+    });
+    const p = new THREE.Vector3();
+    for (const { box, mat } of parts) {
+      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+      const r = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+      // the lowest ground under this part (root-local height)
+      let low = Infinity;
+      for (const k of [0, 0.5, 1]) {
+        for (let i = 0; i < (k ? 12 : 1); i++) {
+          const a = (i / 12) * Math.PI * 2;
+          p.set(cx + Math.cos(a) * r * k, 0, cz + Math.sin(a) * r * k).applyMatrix4(toPlanet);
+          const d = p.normalize();
+          p.copy(d).multiplyScalar(planet.groundRadius(d)).applyMatrix4(toLocal);
+          low = Math.min(low, p.y);
+        }
+      }
+      const depth = box.min.y - low + 0.8;
+      if (depth < 1.2) continue; // close enough to the ground already
+      const top = r * 0.92;
+      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(top, top + depth * 0.5, depth, 20), mat);
+      skirt.position.set(cx, box.min.y + 0.05 - depth / 2, cz);
+      skirt.name = 'skirt';
+      root.add(skirt);
+    }
   }
 
   private glowMat(color: string, base: number): THREE.MeshToonMaterial {

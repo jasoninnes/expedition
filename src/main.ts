@@ -111,6 +111,8 @@ export class Game {
   private wantLock = false;
   private detector = new Detector(document.getElementById('detector') as HTMLCanvasElement);
   private hudDt = 0;
+  /** The chase camera's downward tilt near a planet (eased). */
+  private camTilt = 0;
   /** Seconds spent on foot this session (for the view-toggle tip). */
   private footTime = 0;
 
@@ -461,7 +463,9 @@ export class Game {
       let tilt = 0;
       const pl = ship.planet;
       if (pl) tilt = Math.min(0.45, Math.acos(Math.min(1, pl.R / ship.root.position.length())) * 0.55);
-      const tq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -tilt);
+      // eased, so arriving at (or leaving) a planet doesn't jolt the view
+      this.camTilt += (tilt - this.camTilt) * damp(1.5, dt);
+      const tq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.camTilt);
       const camQ = this.camBaseQuat.clone().multiply(tq);
       const off = new THREE.Vector3(0, 9, 34).applyQuaternion(camQ);
       cam.position.copy(sp).add(off);
@@ -534,7 +538,7 @@ export class Game {
     if (this.ui.guideActive('outside') && this.ship.state === 'landed') {
       // got up instead of stepping straight out: show them the way
       this.ui.guideDone('outside');
-      this.spine('airlock', `Head to the airlock 🚪 at the back right and press ${KB('use')} to go outside`);
+      this.spine('airlock', `Head to the airlock 🚪 in the back part of the ship and press ${KB('use')} to go outside`);
     }
     this.mode = 'interior';
     this.inWalk.pos.set(0, 0, INT.seat.z + 1.4);
