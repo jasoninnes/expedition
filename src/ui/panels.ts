@@ -6,7 +6,7 @@ import { controls, ACTIONS, RESERVED, type Action } from '../core/bindings';
 import type { Game } from '../main';
 import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
-import { catalogSections, isSighting } from '../game/catalog';
+import { catalogSections, isSighting, type CatalogSection } from '../game/catalog';
 import { EVENTS, type EventKind } from '../world/events';
 import { fieldNotes } from '../game/fieldNotes';
 import { fills } from '../game/requests';
@@ -24,15 +24,15 @@ function el(html: string): HTMLElement {
 }
 
 /** A scrolling main column with a details panel on the right (catalog, camera roll). */
-function splitPane(body: HTMLElement): { main: HTMLElement; side: HTMLElement } {
+function splitPane(body: HTMLElement, into: HTMLElement = body): { main: HTMLElement; side: HTMLElement } {
   const wrap = el('<div class="split"><div class="split-main"></div><div class="split-side"></div></div>');
   body.style.height = '100%';
-  body.appendChild(wrap);
+  into.appendChild(wrap);
   return { main: wrap.children[0] as HTMLElement, side: wrap.children[1] as HTMLElement };
 }
 
 /** Fill the details panel with an entry's field notes; `photo` overrides the catalog photo (camera roll). */
-function showNotes(g: Game, side: HTMLElement, id: string, photo?: PostcardPhoto) {
+function showNotes(g: Game, side: HTMLElement, id: string, photo?: PostcardPhoto, provisional = false) {
   const got = photo ?? g.progress.catalog[id];
   const notes = fieldNotes(g.sys, id, g.progress, !!got);
   side.innerHTML = '';
@@ -44,6 +44,7 @@ function showNotes(g: Game, side: HTMLElement, id: string, photo?: PostcardPhoto
     <div class="fn-kind">${notes.kind}</div>
     <div class="fn-name">${got ? esc(got.name) : '???'}</div>
     ${got && got.stars ? `<div class="stars">${stars(got.stars)}</div>` : ''}
+    ${provisional ? `<div class="fn-roll">📷 On your camera roll. Sell it at the Home Station to report it.</div>` : ''}
     <p class="fn-lead">${notes.lead}</p>
     ${facts ? `<dl class="fn-facts">${facts}</dl>` : ''}
     ${tips}
@@ -102,49 +103,164 @@ export function rollTab(g: Game, body: HTMLElement, canSell: boolean) {
   main.appendChild(grid);
 }
 
+/** A catalog entry as the player knows it: reported (sold, in the catalog) or provisional (only on the camera roll so far). */
+function entryStatus(g: Game, id: string): { photo: PostcardPhoto; provisional: boolean } | null {
+  const c = g.progress.catalog[id];
+  if (c) return { photo: { thumb: c.thumb, name: c.name, stars: c.stars, planetName: c.planetName, photoId: c.photoId }, provisional: false };
+  let best: { thumb: string; name: string; stars: number; planetName: string; photoId: number } | null = null;
+  for (const p of g.progress.roll) {
+    const main = p.subjectId === id;
+    const sc = p.scenery?.find((x) => x.id === id);
+    if (!main && !sc) continue;
+    const stars = main ? p.stars : 0;
+    if (!best || stars > best.stars) best = { thumb: p.thumb, name: main ? p.subjectName : sc!.name, stars, planetName: p.planetName, photoId: p.id };
+  }
+  return best ? { photo: best, provisional: true } : null;
+}
+
+/** A planet drawn as a little CSS globe in its own colours (rings too, if it has them). */
+function globe(p: Planet | null, size: number, icon = ''): string {
+  if (!p) return `<div class="globe icon" style="width:${size}px;height:${size}px;font-size:${size * 0.5}px">${icon}</div>`;
+  const c = p.type.colors;
+  const water = p.type.water && p.type.water.kind !== 'ice' ? `radial-gradient(circle at 62% 66%, ${p.type.water.color} 0 22%, transparent 34%),` : '';
+  const bg = `radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), transparent 32%), ${water} radial-gradient(circle at 45% 45%, ${c.low2} 0%, ${c.low} 35%, ${c.mid} 65%, ${c.high} 100%)`;
+  return `<div class="globe${p.features?.rings ? ' ringed' : ''}" style="width:${size}px;height:${size}px;background:${bg}"></div>`;
+}
+
+/** Catalog: an overview of worlds; click one for its page of photos and placeholders. Opens at the planet you're on. */
 export function catalogTab(g: Game, body: HTMLElement) {
-  const { main, side } = splitPane(body);
-  side.appendChild(notesPrompt('any entry, found or not,'));
-  let found = 0, total = 0;
-  const sections: HTMLElement[] = [];
-  for (const s of catalogSections(g.sys)) {
+  const sections = catalogSections(g.sys);
+  const sec = sections.find((x) => x.key === g.catalogPage);
+  if (g.catalogPage === 'sightings') sightingsPage(g, body, sections);
+  else if (sec) sectionPage(g, body, sections, sec);
+  else catalogHome(g, body, sections);
+}
+
+function openPage(g: Game, body: HTMLElement, key: string | null) {
+  g.catalogPage = key;
+  audio.blip();
+  body.innerHTML = '';
+  body.scrollTop = 0;
+  catalogTab(g, body);
+}
+
+/** Rare events photographed so far (reported or still on the roll). */
+function sightingIds(g: Game): string[] {
+  const ids = new Set(Object.keys(g.progress.catalog).filter(isSighting));
+  for (const p of g.progress.roll) for (const sc of p.scenery ?? []) if (isSighting(sc.id)) ids.add(sc.id);
+  return [...ids].filter((id) => EVENTS[id.slice(2) as EventKind]);
+}
+
+function countFound(g: Game, s: CatalogSection) {
+  let found = 0, roll = 0;
+  for (const e of s.entries) { const st = entryStatus(g, e.id); if (st) { if (st.provisional) roll++; else found++; } }
+  return { found, roll, total: s.entries.length };
+}
+
+function catalogHome(g: Game, body: HTMLElement, sections: CatalogSection[]) {
+  body.style.height = '';
+  let found = 0, roll = 0, total = 0;
+  const counts = sections.map((s) => { const c = countFound(g, s); found += c.found; roll += c.roll; total += c.total; return c; });
+  const pct = total ? Math.round((found / total) * 100) : 0;
+  const pctRoll = total ? Math.round(((found + roll) / total) * 100) : 0;
+  body.appendChild(el(`<div class="bar-row"><b>Discovered ${found} / ${total}</b>${roll ? `<span class="meta">+${roll} on camera roll</span>` : ''}<div class="progress"><div class="roll" style="width:${pctRoll}%"></div><div style="width:${pct}%"></div></div><b>${pct}%</b></div>`));
+  const here = g.catalogHere();
+  const grid = el('<div class="cat-tiles"></div>');
+  sections.forEach((s, i) => {
+    const c = counts[i];
     const p = s.planet;
     const req = p?.type.requirement ? itemById(p.type.requirement) : null;
-    let pf = 0;
-    const grid = el('<div class="grid"></div>');
-    for (const e of s.entries) {
-      total++;
-      const got = g.progress.catalog[e.id];
-      let card: HTMLElement;
-      if (got) {
-        found++; pf++;
-        card = el(`<div class="card"><img src="${got.thumb}"/><div class="name">${esc(got.name)}</div><div class="stars">${stars(got.stars)}</div><div class="meta">${e.kind}</div></div>`);
-      } else {
-        const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? '✿' : e.kind === 'scenery' ? '🌅' : '⛰';
-        card = el(`<div class="card locked"><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`);
-      }
+    const thumbs = s.entries.map((e) => entryStatus(g, e.id)).filter(Boolean).slice(-4).map((st) => `<img src="${st!.photo.thumb}"/>`).join('');
+    const done = c.found === c.total;
+    const tile = el(`<div class="cat-tile${s.key === here ? ' here' : ''}${done ? ' done' : ''}">
+      ${globe(p, 64, '🌅')}
+      <div class="cat-info">
+        <div class="cat-name">${esc(s.title)}${done ? ' 🏆' : ''}</div>
+        <div class="meta">${p ? p.type.label : 'Planets in the sky, your ship'}${req && !g.progress.has(req.id) ? ` · 🔒 ${req.name}` : ''}</div>
+        <div class="progress small"><div class="roll" style="width:${((c.found + c.roll) / c.total) * 100}%"></div><div style="width:${(c.found / c.total) * 100}%"></div></div>
+        <div class="meta">${c.found}/${c.total} found${c.roll ? ` · +${c.roll} 📷` : ''}</div>
+        <div class="cat-thumbs">${thumbs}</div>
+      </div>
+      ${s.key === here ? '<div class="here-badge">📍 You are here</div>' : ''}
+    </div>`);
+    tile.onclick = () => openPage(g, body, s.key);
+    grid.appendChild(tile);
+  });
+  const seen = sightingIds(g);
+  if (seen.length) {
+    const tile = el(`<div class="cat-tile sightings">${globe(null, 64, '✨')}<div class="cat-info"><div class="cat-name">Rare sightings</div><div class="meta">Bonus photos of rare events</div><div class="meta">${seen.length} so far… who knows what else is out there?</div></div></div>`);
+    tile.onclick = () => openPage(g, body, 'sightings');
+    grid.appendChild(tile);
+  }
+  body.appendChild(grid);
+}
+
+/** Top of a catalog page: back to the overview, plus chips to hop straight to any other world. */
+function catalogNav(g: Game, body: HTMLElement, sections: CatalogSection[], active: string): HTMLElement {
+  const nav = el('<div class="cat-nav"><button class="btn cat-back">← All worlds</button><div class="cat-chips"></div></div>');
+  (nav.querySelector('.cat-back') as HTMLElement).onclick = () => openPage(g, body, null);
+  const chips = nav.querySelector('.cat-chips')!;
+  const here = g.catalogHere();
+  const list: { key: string; label: string; planet: Planet | null; icon: string; count: string }[] = sections.map((s) => {
+    const c = countFound(g, s);
+    return { key: s.key, label: s.title, planet: s.planet, icon: '🌅', count: `${c.found + c.roll}/${c.total}` };
+  });
+  if (sightingIds(g).length) list.push({ key: 'sightings', label: 'Rare sightings', planet: null, icon: '✨', count: String(sightingIds(g).length) });
+  for (const it of list) {
+    const chip = el(`<button class="cat-chip${it.key === active ? ' on' : ''}">${globe(it.planet, 18, it.icon)}<span>${esc(it.label)}${it.key === here ? ' 📍' : ''}</span><span class="cnt">${it.count}</span></button>`);
+    chip.onclick = () => openPage(g, body, it.key);
+    chips.appendChild(chip);
+  }
+  // keep the active chip in view
+  requestAnimationFrame(() => chips.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
+  return nav;
+}
+
+function sectionPage(g: Game, body: HTMLElement, sections: CatalogSection[], s: CatalogSection) {
+  const page = el('<div class="cat-page"></div>');
+  body.appendChild(page);
+  page.appendChild(catalogNav(g, body, sections, s.key));
+  const { main, side } = splitPane(body, page);
+  side.appendChild(notesPrompt('any entry, found or not,'));
+  const p = s.planet;
+  const c = countFound(g, s);
+  const req = p?.type.requirement ? itemById(p.type.requirement) : null;
+  const reqTxt = req ? ` · needs ${req.icon} ${req.name}${g.progress.has(req.id) ? ' ✔' : ''}` : '';
+  main.appendChild(el(`<div class="cat-head">${globe(p, 56, '🌅')}<div><div class="cat-title">${esc(s.title)}${c.found === c.total ? ' 🏆' : ''}</div>
+    <div class="meta">${p ? p.type.label : 'Planets seen from other worlds, and your ship'}${reqTxt} · ${c.found}/${c.total} found${c.roll ? ` · +${c.roll} on camera roll` : ''}</div></div></div>`));
+  const grid = el('<div class="grid"></div>');
+  for (const e of s.entries) {
+    const st = entryStatus(g, e.id);
+    let card: HTMLElement;
+    if (st) {
+      card = el(`<div class="card${st.provisional ? ' provisional' : ''}"><img src="${st.photo.thumb}"/>${st.provisional ? '<div class="roll-banner">📷 On camera roll</div>' : ''}<div class="name">${esc(st.photo.name)}</div><div class="stars">${stars(st.photo.stars)}</div><div class="meta">${e.kind}${st.provisional ? ' · sell to report' : ''}</div></div>`);
+      selectable(card, grid, () => showNotes(g, side, e.id, st.photo, st.provisional));
+    } else {
+      const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? '✿' : e.kind === 'scenery' ? '🌅' : '⛰';
+      card = el(`<div class="card locked${g.progress.pins.includes(e.id) ? ' pinned-clue' : ''}"><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`);
       selectable(card, grid, () => showNotes(g, side, e.id));
-      grid.appendChild(card);
     }
-    const reqTxt = req ? ` · needs ${req.icon} ${req.name}${g.progress.has(req.id) ? ' ✔' : ''}` : '';
-    const done = pf === s.entries.length ? ' 🏆' : '';
-    sections.push(el(`<h3>${esc(s.title)}${done} <span class="meta" style="font-weight:500;font-size:14px;opacity:.65">${p ? p.type.label : ''}${reqTxt}${p ? ' · ' : ''}${pf}/${s.entries.length}</span></h3>`), grid);
+    grid.appendChild(card);
   }
-  const pct = total ? Math.round((found / total) * 100) : 0;
-  main.appendChild(el(`<div class="bar-row"><b>Discovered ${found} / ${total}</b><div class="progress"><div style="width:${pct}%"></div></div><b>${pct}%</b></div>`));
-  sections.forEach((s) => main.appendChild(s));
-  // rare events you've photographed: bonus pages with no empty slots, so there's no telling how many more are out there
-  const sightings = Object.entries(g.progress.catalog).filter(([id]) => isSighting(id) && EVENTS[id.slice(2) as EventKind]);
-  if (sightings.length) {
-    main.appendChild(el(`<h3>✨ Rare sightings <span class="meta" style="font-weight:500;font-size:14px;opacity:.65">${sightings.length} so far · bonus photos, who knows what else is out there…</span></h3>`));
-    const grid = el('<div class="grid"></div>');
-    for (const [id, got] of sightings) {
-      const card = el(`<div class="card sighting"><img src="${got.thumb}"/><div class="name">${EVENTS[id.slice(2) as EventKind].icon} ${esc(got.name)}</div><div class="meta">${esc(got.planetName)}</div></div>`);
-      selectable(card, grid, () => showNotes(g, side, id));
-      grid.appendChild(card);
-    }
-    main.appendChild(grid);
+  main.appendChild(grid);
+}
+
+function sightingsPage(g: Game, body: HTMLElement, sections: CatalogSection[]) {
+  const page = el('<div class="cat-page"></div>');
+  body.appendChild(page);
+  page.appendChild(catalogNav(g, body, sections, 'sightings'));
+  const { main, side } = splitPane(body, page);
+  side.appendChild(notesPrompt('a sighting'));
+  const ids = sightingIds(g);
+  main.appendChild(el(`<div class="cat-head">${globe(null, 56, '✨')}<div><div class="cat-title">Rare sightings</div><div class="meta">${ids.length} so far · bonus photos, who knows what else is out there…</div></div></div>`));
+  const grid = el('<div class="grid"></div>');
+  for (const id of ids) {
+    const st = entryStatus(g, id)!;
+    const card = el(`<div class="card sighting${st.provisional ? ' provisional' : ''}"><img src="${st.photo.thumb}"/>${st.provisional ? '<div class="roll-banner">📷 On camera roll</div>' : ''}<div class="name">${EVENTS[id.slice(2) as EventKind].icon} ${esc(st.photo.name)}</div><div class="meta">${esc(st.photo.planetName)}</div></div>`);
+    selectable(card, grid, () => showNotes(g, side, id, st.photo, st.provisional));
+    grid.appendChild(card);
   }
+  main.appendChild(grid);
 }
 
 export function shopTab(g: Game, body: HTMLElement) {
@@ -271,7 +387,7 @@ export function mapTab(g: Game, body: HTMLElement) {
     const p = t as Planet;
     const d = shipPos.distanceTo(t.group.position);
     const sec = isStation ? null : sections.find((x) => x.planet === p)!;
-    const disc = sec ? sec.entries.filter((e) => g.progress.catalog[e.id]).length + '/' + sec.entries.length + (sec.entries.every((e) => g.progress.catalog[e.id]) ? ' 🏆' : '') : '';
+    const disc = sec ? sec.entries.filter((e) => g.progress.known(e.id)).length + '/' + sec.entries.length + (sec.entries.every((e) => g.progress.catalog[e.id]) ? ' 🏆' : '') : '';
     const req = !isStation && p.type.requirement ? itemById(p.type.requirement) : null;
     const reqTxt = req ? (g.progress.has(req.id) ? ` · ${req.icon} ✔` : ` · 🔒 needs ${req.name}`) : '';
     const evs = isStation ? [] : g.events.active.filter((e) => e.announced && e.planet === p);

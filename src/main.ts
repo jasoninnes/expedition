@@ -77,6 +77,8 @@ export class Game {
   readonly player = new PlayerModel();
   /** Economy knobs, exposed for live tuning from the console (game.balance.photoReward = 0.3). */
   readonly balance = BALANCE;
+  /** Which catalog page is showing: a section key, 'sightings', or null for the overview. */
+  catalogPage: string | null = null;
   /** Rare events across the system. */
   events!: EventManager;
   /** The pet aboard ship (rebuilt by the Bio Reconstructor). */
@@ -1332,6 +1334,7 @@ export class Game {
   }
 
   openPause() {
+    this.catalogPage = this.catalogHere();
     this.paused = true;
     this.ui.openPanel('pause', 'Paused', [{ id: 'pause', label: 'Menu' }, { id: 'help', label: 'Controls' }, { id: 'catalog', label: 'Catalog' }], 'pause', (t, b) => {
       if (t === 'pause') pauseTab(this, b);
@@ -1349,12 +1352,20 @@ export class Game {
     this.panelOpened();
   }
 
+  /** The catalog section for the planet you're on (or flying at), if any. */
+  catalogHere(): string | null {
+    const p = this.mode === 'onfoot' ? this.surf.planet : this.ship.planet;
+    return p ? `planet-${p.index}` : null;
+  }
+
   openScience(tab = 'roll') {
+    this.catalogPage = this.catalogHere();
     this.ui.openPanel('science', 'Science Station', [{ id: 'roll', label: 'Camera Roll' }, { id: 'catalog', label: 'Catalog' }, { id: 'requests', label: '📋 Requests' }], tab, (t, b) => (t === 'roll' ? rollTab(this, b, false) : t === 'requests' ? requestsTab(this, b, false) : catalogTab(this, b)));
     this.panelOpened();
   }
 
   openStation() {
+    this.catalogPage = this.catalogHere();
     const hasPhotos = this.progress.roll.length > 0;
     this.ui.openPanel('station', 'Home Station', [{ id: 'sell', label: '📷 Sell Photos' }, { id: 'requests', label: '📋 Requests' }, { id: 'shop', label: '🛍️ Shop' }, { id: 'catalog', label: '📖 Catalog' }], hasPhotos ? 'sell' : 'requests', (t, b) => {
       if (t === 'sell') rollTab(this, b, true);
