@@ -9,7 +9,7 @@ import type { Station } from '../world/station';
 import { catalogSections, isSighting, type CatalogSection } from '../game/catalog';
 import { EVENTS, type EventKind } from '../world/events';
 import { fieldNotes } from '../game/fieldNotes';
-import { fills } from '../game/requests';
+import { fills, activeCount, clockText, MAX_ACCEPTED } from '../game/requests';
 import { PET_COST, PET_LIMIT, AQUARIUM_MAX } from '../ship/pet';
 import { priceOf } from '../game/balance';
 import type { PostcardPhoto } from '../main';
@@ -583,22 +583,48 @@ export function lockerTab(g: Game, body: HTMLElement) {
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
 /** The request board: photos researchers back home would love. Delivered by selling a matching photo at the station. */
+type Request = Game['progress']['requests'][number];
+
 export function requestsTab(g: Game, body: HTMLElement, atStation: boolean) {
   const pr = g.progress;
-  body.appendChild(el(`<div class="recon-info">📋 Researchers back home would love these shots. ${atStation ? 'Sell a matching photo here to deliver it.' : 'Take a matching photo, then sell it at the Home Station to deliver it.'} New requests arrive as you fill them, and 📡 urgent ones pop up when an event is reported.</div>`));
-  const list = [...pr.requests].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
+  const active = activeCount(pr);
+  body.appendChild(el(`<div class="recon-info">📋 Researchers back home would love these shots, and they want them soon. ${atStation ? 'Accept' : 'Accept at Home Station'} up to ${MAX_ACCEPTED} at a time: that starts the clock. Get the shot and sell it at the station before time runs out. Only photos taken after accepting count. <b>${active} of ${MAX_ACCEPTED} accepted.</b></div>`));
+  const rank = (r: Request) => (r.urgent ? 0 : r.left !== undefined ? 1 : 2);
+  const list = [...pr.requests].sort((a, b) => rank(a) - rank(b));
   if (!list.length) { body.appendChild(el(`<div class="empty">No requests right now. Check back soon!</div>`)); return; }
+  const refresh = () => { body.innerHTML = ''; requestsTab(g, body, atStation); };
+  const LEVEL = { easy: 'Easy', medium: 'Tricky', hard: 'Tough' };
+  let section = -1;
   for (const r of list) {
+    // headings between what's under way and what's on offer
+    if (rank(r) !== section) {
+      section = rank(r);
+      body.appendChild(el(`<div class="req-head">${section === 0 ? '📡 Urgent' : section === 1 ? '⏳ Accepted' : `📋 On the board`}</div>`));
+    }
+    const accepted = r.left !== undefined;
     const ready = r.ready || pr.roll.some((p) => fills(r, p));
     const ev = r.eventUid ? g.events.active.find((e) => e.uid === r.eventUid) : null;
-    const status = ready ? `<div class="status ready">✔ You have this shot${atStation ? '. Sell your photos to deliver it!' : '. Sell it at the station!'}</div>`
-      : ev ? `<div class="status">⏳ ${clock(ev.timeLeft(g.time))} left · ${esc(ev.planet.name)}</div>` : '';
+    const level = r.difficulty ? `<span class="req-level ${r.difficulty}">${LEVEL[r.difficulty]}</span>` : '';
+    let status = '';
+    if (r.urgent) {
+      status = ready ? `<div class="status ready">✔ You have this shot${atStation ? '. Sell your photos to deliver it!' : '. Sell it at the station!'}</div>`
+        : ev ? `<div class="status">⏳ ${clock(ev.timeLeft(g.time))} left · ${esc(ev.planet.name)}</div>` : '';
+    } else if (accepted) {
+      status = `<div class="status${ready ? ' ready' : ''}">⏳ ${clockText(r.left!)} left${ready ? ` · ✔ You have this shot${atStation ? '. Sell your photos to deliver it!' : '. Sell it at the station!'}` : ''}</div>`;
+    } else status = `<div class="status">${level} · ⏳ ${clockText(r.limit ?? 360)} once accepted</div>`;
     const pid = `R-${r.id}`;
     const pinned = pr.pins.includes(pid);
-    const row = el(`<div class="req${r.urgent ? ' urgent' : ''}${pinned ? ' pinned' : ''}"><div class="icon">${r.icon}</div><div class="info">${r.text}${status}</div><div class="reward">✦ ${r.reward}</div></div>`);
-    if (!ready) {
-      const b = el(`<button class="btn req-pin ${pinned ? 'pink' : ''}" title="${pinned ? 'Unpin' : 'Pin to your screen'}">📌${pinned ? ' Pinned' : ''}</button>`) as HTMLButtonElement;
-      b.onclick = () => { g.togglePin(pid); body.innerHTML = ''; requestsTab(g, body, atStation); };
+    const row = el(`<div class="req${r.urgent ? ' urgent' : ''}${pinned ? ' pinned' : ''}${accepted ? ' accepted' : ''}"><div class="icon">${r.icon}</div><div class="info">${r.text}${status}</div><div class="reward">✦ ${r.reward}</div></div>`);
+    if (accepted || r.urgent) {
+      if (!ready || accepted) {
+        const b = el(`<button class="btn req-pin ${pinned ? 'pink' : ''}" title="${pinned ? 'Unpin' : 'Pin to your screen'}">📌${pinned ? ' Pinned' : ''}</button>`) as HTMLButtonElement;
+        b.onclick = () => { g.togglePin(pid); refresh(); };
+        row.appendChild(b);
+      }
+    } else if (atStation) {
+      const full = active >= MAX_ACCEPTED;
+      const b = el(`<button class="btn teal req-pin" ${full ? `disabled title="You've accepted ${MAX_ACCEPTED} already"` : ''}>Accept</button>`) as HTMLButtonElement;
+      b.onclick = () => { g.acceptRequest(r); refresh(); };
       row.appendChild(b);
     }
     body.appendChild(row);

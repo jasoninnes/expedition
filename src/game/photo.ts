@@ -28,6 +28,8 @@ export interface ShotEval {
   title: string | null;
   /** Is this a shot of the outside? (Aboard, that means windows fill most of the frame.) */
   outside: boolean;
+  /** How the shot was composed, for requests: 'closeup', 'wide', 'bg-mountains', 'window', 'crescent-2'… */
+  facts: string[];
 }
 
 /** A photo's sale value after the economy multiplier (see balance.ts). */
@@ -105,6 +107,44 @@ function mostlyWindow(camera: THREE.PerspectiveCamera, camPos: THREE.Vector3, se
   return false;
 }
 
+/** Following a line of sight on past a subject: what does it end up on? (Mountains being high ground, or a good big rise some way off.) */
+function lineEndsOn(planet: Planet, from: THREE.Vector3, through: THREE.Vector3, ground: number): 'sky' | 'sea' | 'mountains' | 'land' {
+  const dir = through.clone().sub(from).normalize();
+  const top = planet.R + planet.maxHeight + 0.5;
+  const ad = through.dot(dir);
+  const disc = ad * ad - (through.lengthSq() - top * top);
+  const end = disc > 0 ? -ad + Math.sqrt(disc) : 0;
+  const p = new THREE.Vector3();
+  for (let t = 1; t < end; t += Math.max(1.5, t * 0.03)) {
+    p.copy(through).addScaledVector(dir, t);
+    const rad = p.length();
+    p.divideScalar(rad);
+    const g = planet.groundRadius(p);
+    if (rad >= g) continue;
+    if (planet.isLiquidAt(p)) return 'sea';
+    const biome = planet.biomeAt(p.x, p.y, p.z, planet.heightAt(p));
+    return biome === 'high' || biome === 'peak' || (t > 15 && g - ground > 12) ? 'mountains' : 'land';
+  }
+  return 'sky';
+}
+
+/** What's behind a subject, seen from the camera: along the line through its middle, and the one just above its head. */
+function backgroundOf(planet: Planet, camPos: THREE.Vector3, c: THREE.Vector3, r: number): string[] {
+  const cam = planet.group.worldToLocal(camPos.clone());
+  const s = planet.group.worldToLocal(c.clone());
+  const up = s.clone().normalize();
+  const ground = planet.groundRadius(up);
+  const past = s.clone().addScaledVector(s.clone().sub(cam).normalize(), r * 1.5 + 0.5);
+  const mid = lineEndsOn(planet, cam, past, ground);
+  const above = lineEndsOn(planet, cam, past.clone().addScaledVector(up, r * 1.3), ground);
+  const out: string[] = [];
+  if (mid === 'mountains' || above === 'mountains') out.push('bg-mountains');
+  if (mid === 'sea' || above === 'sea') out.push('bg-sea');
+  // against the sky means all of it: the line through its middle gets clean away
+  if (mid === 'sky') out.push(planet.sunElevation(cam.clone().normalize()) < -0.2 ? 'bg-stars' : 'bg-sky');
+  return out;
+}
+
 /** How well a sphere is framed: 0–1 (size, centring), or null if it's out of frame or too small to count. */
 function framing(camera: THREE.PerspectiveCamera, camPos: THREE.Vector3, tanHalf: number, c: THREE.Vector3, r: number): { q: number; size: number } | null {
   const dist = c.distanceTo(camPos);
@@ -125,10 +165,13 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
   // aboard, it's a shot of the outside only when windows fill most of the frame; otherwise it's of the cabin
   const outside = !scene.sight || mostlyWindow(camera, camPos, scene.sight, !!scene.wasOutside);
+  const facts: string[] = [];
+  if (scene.sight && outside) facts.push('window');
+  if (uvOn) facts.push('uv');
   const scenery = !outside ? [] : [
     // views of a planet's sky are from its surface (or low over it); further out, it's space sights
     ...(planet && camera.getWorldPosition(_c).distanceTo(planet.group.position) < planet.R * 1.5 ? evaluateScenery(camera, planet, progress, scene) : []),
-    ...evaluateSpace(camera, progress, scene),
+    ...evaluateSpace(camera, progress, scene, facts),
     ...eventHits(progress, scene),
   ];
   const sceneryValue = scenery.reduce((a, h) => a + h.value, 0);
@@ -146,7 +189,7 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
     cands.push({ s, q: f.q * facing, size: f.size });
   }
   if (!cands.length) {
-    const base = { scenery, primary: null, extras: 0, subjects: [], isNew: scenery.some((h) => h.isNew), outside };
+    const base = { scenery, primary: null, extras: 0, subjects: [], isNew: scenery.some((h) => h.isNew), outside, facts };
     // your pets, aboard: a portrait under their own names (not a sighting of their species)
     const pets = (scene.pets ?? []).flatMap((p) => {
       const f = framing(camera, camPos, tanHalf, p.c, p.r);
@@ -155,6 +198,8 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
     if (pets.length) {
       const q = pets[0].q;
       const stars = q > 0.7 ? 3 : q > 0.4 ? 2 : 1;
+      facts.push('pet');
+      if (pets.length >= 3) facts.push('pets');
       const title = pets.length === 1 ? pets[0].name : pets.length === 2 ? `${pets[0].name} & ${pets[1].name}` : `${pets[0].name} & friends`;
       return { ...base, quality: q, stars, value: pay(Math.round(10 * STAR_MULT[stars]) + sceneryValue), tags: ['💖 Pet portrait', ...sceneryTags], title: `❤️ ${title}` };
     }
@@ -168,6 +213,10 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   const best = cands[0];
   const primary = best.s;
   const stars = best.q > 0.7 ? 3 : best.q > 0.4 ? 2 : 1;
+  // how it's composed: filling the frame, tiny in a big landscape, and what's behind it
+  if (best.size >= 1) facts.push('closeup');
+  if (best.size <= 0.12) facts.push('wide');
+  facts.push(...backgroundOf(planet!, camPos, primary.worldCenter(new THREE.Vector3()), primary.radius));
   const tags: string[] = [];
   let mult = STAR_MULT[stars];
   const beh = primary.behaviorTag();
@@ -189,7 +238,7 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   tags.push(...sceneryTags);
   return {
     scenery, primary, quality: best.q, stars, value: pay(Math.round(primary.base * mult) + sceneryValue), tags,
-    isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))], title: null, outside,
+    isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))], title: null, outside, facts,
   };
 }
 
@@ -290,7 +339,7 @@ export function bodyBlocks(planets: Planet[], from: THREE.Vector3, to: THREE.Vec
 }
 
 /** Space sights in frame: only out in space (well clear of every planet), and only what shows through a window. */
-function evaluateSpace(camera: THREE.PerspectiveCamera, progress: Progress, ctx: SceneryContext): SceneryHit[] {
+function evaluateSpace(camera: THREE.PerspectiveCamera, progress: Progress, ctx: SceneryContext, facts: string[]): SceneryHit[] {
   const planets = ctx.planets;
   const camPos = camera.getWorldPosition(new THREE.Vector3());
   if (!planets.every((p) => camPos.distanceTo(p.group.position) > p.R * 1.5)) return [];
@@ -313,7 +362,11 @@ function evaluateSpace(camera: THREE.PerspectiveCamera, progress: Progress, ctx:
     if (!inFrame(camera, c, 0.95) || size(c, p.R) < 0.008 || !visible(c, p)) continue;
     inView.push(p);
     const s = size(c, p.R);
-    if (s >= 0.35) add(`SP-orbit-${p.index}`, `🪐 ${p.name} from orbit`);
+    if (s >= 0.35) {
+      add(`SP-orbit-${p.index}`, `🪐 ${p.name} from orbit`);
+      // seen from its night side, the lit part is just a sliver
+      if (_d.copy(camPos).sub(c).normalize().dot(_l.copy(c).negate().normalize()) < -0.5) facts.push(`crescent-${p.index}`);
+    }
     const f = p.features;
     if (f?.moon && s >= 0.12) {
       const mw = f.moon.getWorldPosition(new THREE.Vector3());

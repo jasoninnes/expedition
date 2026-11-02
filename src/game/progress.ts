@@ -22,6 +22,8 @@ export interface Photo {
   planet?: number;
   night?: boolean;
   subjects?: string[];
+  /** How the shot was composed (see ShotEval.facts). */
+  facts?: string[];
 }
 
 export interface CatalogEntry {
@@ -121,8 +123,9 @@ export class Progress {
       p.pets = d.pets ?? (d.pet ? [d.pet] : []);
       if (d.wall?.slots?.length === 6) p.wall = d.wall;
       p.pins = d.pins ?? [];
-      // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll)
-      p.requests = (d.requests ?? []).filter((r: Request) => !r.urgent || r.ready);
+      // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll);
+      // regular ones from before requests had "needs" and time limits are simply replaced by new ones
+      p.requests = (d.requests ?? []).filter((r: Request) => (r.urgent ? r.ready : !!r.need));
       p.nextRequestId = d.nextRequestId ?? 1;
       if (d.suit && (d.suit === 'default' || p.owned.has(d.suit))) p.suit = d.suit;
       return p;

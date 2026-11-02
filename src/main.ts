@@ -14,7 +14,7 @@ import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
 import { pinClue, fieldNotes } from './game/fieldNotes';
 import { EventManager, EVENTS, type CamInfo, type EventKind, type RareEvent } from './world/events';
 import './world/spaceEvents'; // registers the space events
-import { fills, refillRequests, eventRequest } from './game/requests';
+import { fills, isActive, activeCount, refillRequests, eventRequest, clockText, MAX_ACCEPTED, type Request } from './game/requests';
 import { renderPostcard, POSTCARD_TAG, POSTCARD_LINK } from './ui/postcard';
 import { getPhoto } from './game/photoStore';
 import { itemById, ITEMS, type ItemId, type SuitId } from './game/items';
@@ -94,6 +94,10 @@ export class Game {
   private aimPet: ShipPet | null = null;
   private petFocus = new THREE.Vector3();
   private lastPetSound = 0;
+  private pinItems: { id: string; icon: string; title: string; clue: string; timed: boolean }[] = [];
+  private pinSecond = -1;
+  /** Would the photo in the viewfinder fill a request you've taken on? */
+  private previewFills = false;
   // holding the dismiss key: on which pet, how far along, and (once done) waiting for the key to come back up
   private dismissTarget: ShipPet | null = null;
   private dismissHold = 0;
@@ -105,7 +109,8 @@ export class Game {
   /** Game time of the last critter whistle (creatures react once per whistle). */
   private whistleAt = 0;
   private camBaseQuat = new THREE.Quaternion();
-  private orbitYaw = 0.6;
+  /** Looking at the parked ship: starts on its port side (docked, the station's on the other), and the mouse swings it round. */
+  private orbitYaw = -0.9;
   private orbitPitch = 0.25;
   private lastEval: ShotEval | null = null;
   private evalTimer = 0;
@@ -314,6 +319,7 @@ export class Game {
     }
     this.updateEvents(dt);
     this.updateWorld(dt);
+    this.tickRequests(dt);
     this.evaluateFrame(dt);
     this.hudDt = dt;
     this.updateHud();
@@ -433,6 +439,7 @@ export class Game {
         case 'docked':
           audio.chime(3);
           this.ui.toast('Docked at Home Station 🏠');
+          this.orbitYaw = -0.9;
           this.progress.save();
           if (this.mode === 'pilot') this.openStation();
           break;
@@ -893,7 +900,9 @@ export class Game {
     this.ui.fade(true);
     setTimeout(() => {
       if (dest) {
-        // nap through the journey and wake up on arrival
+        // nap through the journey and wake up on arrival (the clock on your requests keeps running while you do)
+        const speed = this.progress.has('engine3') ? 650 : this.progress.has('engine2') ? 420 : 260;
+        this.chargeRequests(this.ship.worldPos().distanceTo(dest.group.position) / speed + 10);
         this.ship.completeAutopilot(this.time);
         this.handleShipEvents();
         this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + 0.3));
@@ -903,6 +912,7 @@ export class Game {
         const local = this.ship.root.position.clone().normalize();
         // advance this planet's spin until the sun is (almost) at the opposite elevation
         const night = this.isNightHere();
+        this.chargeRequests(120);
         for (let i = 0; i < 400; i++) {
           p.spinOffset += 0.02;
           p.update(this.time);
@@ -1141,6 +1151,7 @@ export class Game {
     if (this.shutter) {
       this.shutter = false;
       this.capturePending = this.lastEval = this.shoot();
+      this.previewFills = this.evalFills(this.lastEval);
       return;
     }
     if (!this.framing) return;
@@ -1148,7 +1159,37 @@ export class Game {
     if (this.evalTimer <= 0) {
       this.evalTimer = 0.08;
       this.lastEval = this.shoot();
+      this.previewFills = this.evalFills(this.lastEval);
     }
+  }
+
+  /** The record a shot would make as a photo (the picture and its id aside). */
+  private photoOf(ev: ShotEval, id: number, thumb: string): Photo {
+    const p = this.photoPlanet();
+    const cam = this.camInfo(p);
+    return {
+      id,
+      subjectId: ev.primary?.id ?? null,
+      subjectName: ev.primary?.name ?? ev.title ?? ev.scenery[0]?.name ?? `${p!.name} scenery`,
+      kind: ev.primary?.kind ?? 'none',
+      planetName: p?.name ?? (this.ship.station ? 'Home Station' : 'Deep space'),
+      stars: ev.stars,
+      tags: ev.tags,
+      value: ev.value,
+      isNew: ev.isNew,
+      thumb,
+      extras: ev.extras,
+      scenery: ev.scenery.map((h) => ({ id: h.id, name: h.name })),
+      planet: p?.index,
+      night: !!p && p.sunElevation(cam!.up) < -0.05,
+      subjects: ev.subjects,
+      facts: ev.facts,
+    };
+  }
+
+  private evalFills(ev: ShotEval): boolean {
+    const photo = this.photoOf(ev, this.progress.nextPhotoId, '');
+    return this.progress.requests.some((r) => isActive(r) && !r.ready && fills(r, photo));
   }
 
   /** Third-person camera distance: snaps in when something is in the way, eases back out. */
@@ -1209,25 +1250,7 @@ export class Game {
     captureFull(this.renderer.domElement, this.uvOn).then((b) => b && putPhoto(id, b));
     audio.shutter();
     this.ui.flash();
-    const p = this.photoPlanet();
-    const cam = this.camInfo(p);
-    const photo: Photo = {
-      id,
-      subjectId: ev.primary?.id ?? null,
-      subjectName: ev.primary?.name ?? ev.title ?? ev.scenery[0]?.name ?? `${p!.name} scenery`,
-      kind: ev.primary?.kind ?? 'none',
-      planetName: p?.name ?? (this.ship.station ? 'Home Station' : 'Deep space'),
-      stars: ev.stars,
-      tags: ev.tags,
-      value: ev.value,
-      isNew: ev.isNew,
-      thumb,
-      extras: ev.extras,
-      scenery: ev.scenery.map((h) => ({ id: h.id, name: h.name })),
-      planet: p?.index,
-      night: !!p && p.sunElevation(cam!.up) < -0.05,
-      subjects: ev.subjects,
-    };
+    const photo = this.photoOf(ev, id, thumb);
     this.progress.roll.push(photo);
     this.onPhotoTaken(photo);
     setTimeout(() => {
@@ -1467,7 +1490,7 @@ export class Game {
       const any = !!ev && (rated || ev.scenery.length > 0);
       ui.text('vf-name', ev?.primary ? (known ? ev.primary.name : '???') : ev ? [ev.title, ...ev.scenery.map((h) => h.label)].filter(Boolean).join(' · ') : '');
       ui.text('vf-stars', rated ? '★'.repeat(ev!.stars) + '☆'.repeat(3 - ev!.stars) : '');
-      ui.text('vf-tags', any ? `${rated ? ev!.tags.join(' · ') + '  ' : ''}≈ ✦${ev!.value}` : '');
+      ui.text('vf-tags', any || this.previewFills ? `${this.previewFills ? '📋 Fills a request!  ' : ''}${rated ? ev!.tags.join(' · ') + '  ' : ''}≈ ✦${ev!.value}` : '');
       ui.text('vf-zoom', `${this.zoom.toFixed(1)}×`);
       ui.text('vf-filter', this.uvFilter && this.progress.has('uvFilter') ? '🟣 UV' : '');
       ui.text('vf-film', `📷 ${pr.rollMax - pr.roll.length} left`);
@@ -1863,17 +1886,82 @@ export class Game {
   renderPins() {
     const pr = this.progress;
     // a request that's gone (delivered, or its event ended) takes its pin with it
-    pr.pins = pr.pins.filter((id) => !id.startsWith('R-') || pr.requests.some((r) => `R-${r.id}` === id));
+    pr.pins = pr.pins.filter((id) => !id.startsWith('R-') || pr.requests.some((r) => `R-${r.id}` === id && isActive(r)));
     const pins = pr.pins.map((id) => {
       if (id.startsWith('R-')) {
         const r = pr.requests.find((x) => `R-${x.id}` === id)!;
-        return { id, icon: r.icon, title: `Request · ✦ ${r.reward}`, clue: r.text.replace(/<[^>]+>/g, '') };
+        const text = r.text.replace(/<[^>]+>/g, '');
+        return { id, icon: r.icon, title: `Request · ✦ ${r.reward}`, clue: r.ready && r.left !== undefined ? `✔ Got the shot! Sell it at Home Station: ${text}` : text, timed: r.left !== undefined };
       }
-      return { id, ...pinClue(this.sys, id, pr)! };
+      return { id, ...pinClue(this.sys, id, pr)!, timed: false };
     }).filter((p) => p.clue);
     this.ui.setPins(pins);
-    // …and on the cards above the science station's window
-    this.interior.setPins(pins);
+    this.pinItems = pins;
+    this.showPinTimes();
+  }
+
+  /** Put the time left on the pinned requests' countdowns (and on the cards above the science station's window). */
+  private showPinTimes() {
+    const pr = this.progress;
+    const left = (id: string) => pr.requests.find((r) => `R-${r.id}` === id)?.left ?? 0;
+    for (const p of this.pinItems) if (p.timed) this.ui.pinTime(p.id, clockText(left(p.id)), left(p.id) <= 60);
+    this.interior.setPins(this.pinItems.map((p) => (p.timed ? { ...p, title: `${p.title} · ⏳ ${clockText(left(p.id))}` } : p)));
+  }
+
+  // ---------------------------------------------------------------- timed requests
+
+  /** Take on a request from the board (at the station only): its clock starts now. */
+  acceptRequest(r: Request) {
+    const pr = this.progress;
+    if (r.left !== undefined || activeCount(pr) >= MAX_ACCEPTED) { audio.error(); return; }
+    r.left = r.limit ?? 360;
+    r.since = pr.nextPhotoId;
+    // on your screen, if there's room
+    if (pr.pins.length < 3) pr.pins.push(`R-${r.id}`);
+    audio.blip(true);
+    if (!pr.tips.has('accept')) {
+      pr.tips.add('accept');
+      this.ui.toast(`⏳ The clock's running! Get the shot and sell it back here before it runs out.`, false, 6000);
+    }
+    pr.save();
+    this.renderPins();
+  }
+
+  /** Time passing on the requests you've taken on. (Not while you're in a menu: no rushing the shop.) */
+  private tickRequests(dt: number) {
+    const pr = this.progress;
+    if (!this.input.uiOpen) for (const r of pr.requests) if (r.left !== undefined) r.left -= dt;
+    let expired = false;
+    for (const r of pr.requests) {
+      if (r.left === undefined) continue;
+      if (r.left <= 0) {
+        expired = true;
+        audio.error();
+        this.ui.toast(`⏰ Out of time: ${r.text.replace(/<[^>]+>/g, '')}`, false, 6000);
+      } else if (r.left <= 60 && !r.warned) {
+        r.warned = true;
+        audio.blip();
+        this.ui.toast(`⏳ One minute left to deliver: ${r.text.replace(/<[^>]+>/g, '')}`, false, 5000);
+      }
+    }
+    if (expired) {
+      // a new one takes its place on the board
+      pr.requests = pr.requests.filter((r) => r.left === undefined || r.left > 0);
+      refillRequests(this.sys, pr);
+      pr.save();
+      this.renderPins();
+    }
+    // the countdowns tick over once a second
+    const sec = Math.floor(this.time);
+    if (sec !== this.pinSecond) {
+      this.pinSecond = sec;
+      if (this.pinItems.some((p) => p.timed)) this.showPinTimes();
+    }
+  }
+
+  /** Time skipped by sleeping still counts. */
+  private chargeRequests(seconds: number) {
+    for (const r of this.progress.requests) if (r.left !== undefined) r.left -= seconds;
   }
 
   unpinAll() {
@@ -1898,8 +1986,13 @@ export class Game {
   private onPhotoTaken(photo: Photo) {
     const ids = new Set([photo.subjectId, ...(photo.subjects ?? []), ...(photo.scenery ?? []).map((s) => s.id)].filter(Boolean) as string[]);
     const filled = this.progress.requests.filter((r) => !r.ready && fills(r, photo));
-    for (const r of filled) { r.ready = true; ids.add(`R-${r.id}`); }
-    if (filled.length) setTimeout(() => this.ui.toast(`📋 That photo fills a request! Sell it at the station for ✦ ${filled.reduce((a, r) => a + r.reward, 0)}`, false, 4500), 900);
+    for (const r of filled) {
+      r.ready = true;
+      // an urgent one's pin ticks off now; a timed one's stays, with its countdown, until it's delivered
+      if (r.urgent) ids.add(`R-${r.id}`);
+    }
+    if (filled.some((r) => r.left !== undefined)) this.renderPins();
+    if (filled.length) setTimeout(() => this.ui.toast(`📋 That photo fills a request! Sell it at the station for ✦ ${filled.reduce((a, r) => a + r.reward, 0)}${filled.some((r) => r.left !== undefined) ? ', before time runs out' : ''}`, false, 4500), 900);
     const done = this.progress.pins.filter((id) => ids.has(id));
     if (done.length) this.ui.completePins(done, () => { this.progress.pins = this.progress.pins.filter((id) => !done.includes(id)); this.renderPins(); });
     // that was the last thing left to find here

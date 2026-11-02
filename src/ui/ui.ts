@@ -152,16 +152,24 @@ export class UI {
   }
 
   // ---------- pinned clues ----------
-  setPins(items: { id: string; icon: string; title: string; clue: string }[]) {
+  setPins(items: { id: string; icon: string; title: string; clue: string; timed?: boolean }[]) {
     const box = $('pins');
     box.innerHTML = '';
     for (const it of items) {
       const d = document.createElement('div');
       d.className = 'pin';
       d.dataset.id = it.id;
-      d.innerHTML = `<div class="pin-check">✓</div><div class="pin-body"><div class="pin-title">📌 ${it.icon} ${it.title}</div><div class="pin-clue">${it.clue}</div></div>`;
+      d.innerHTML = `<div class="pin-check">✓</div><div class="pin-body"><div class="pin-title">📌 ${it.icon} ${it.title}${it.timed ? ' <span class="pin-time"></span>' : ''}</div><div class="pin-clue">${it.clue}</div></div>`;
       box.appendChild(d);
     }
+  }
+
+  /** Update a pinned request's countdown. */
+  pinTime(id: string, text: string, low: boolean) {
+    const pin = $('pins').querySelector(`.pin[data-id="${CSS.escape(id)}"]`);
+    const el = pin?.querySelector('.pin-time');
+    if (el && el.textContent !== `⏳ ${text}`) el.textContent = `⏳ ${text}`;
+    pin?.classList.toggle('low', low);
   }
 
   /** Tick off pins (check mark + strike-through), then call `after` once the animation has played. */
