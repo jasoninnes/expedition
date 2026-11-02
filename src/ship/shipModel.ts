@@ -44,6 +44,45 @@ function hullPatch(side: -1 | 0 | 1, y0: number, y1: number, z0: number, z1: num
   return m;
 }
 
+/** Where the airlock hatch sits on the hull (right side, in line with the airlock inside), and which way it faces. */
+export const AIRLOCK = (() => {
+  const at = new THREE.Vector3(0, 1.25, 2.5);
+  at.x = HULL.x * Math.sqrt(1 - ((at.y - HULL_Y) / HULL.y) ** 2 - (at.z / HULL.z) ** 2);
+  const normal = new THREE.Vector3(at.x / HULL.x ** 2, (at.y - HULL_Y) / HULL.y ** 2, at.z / HULL.z ** 2).normalize();
+  return { at, normal };
+})();
+
+/** How far the hatch's front (its handle and clamps) stands out from where it's mounted, at full size. */
+export const HATCH_DEPTH = 0.3;
+
+/** A round airlock hatch, 1 m in radius and facing +Z: clamps, a handle, and a lit porthole. (The station's port has them too.) */
+export function airlockHatch(): THREE.Group {
+  const orange = toon('#ff9f5a');
+  const dark = toon('#3b3f6b');
+  const hatch = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.36, 40).rotateX(Math.PI / 2), orange);
+  disc.position.z = 0.04;
+  addOutline(disc, 0.06);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(1.07, 0.09, 8, 40), dark);
+  collar.position.z = 0.12;
+  const port = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), toon('#ffe9a8', { emissive: '#ffd47a', emissiveIntensity: 0.8 }));
+  port.position.set(0, 0.35, 0.23);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 24), dark);
+  rim.position.set(0, 0.35, 0.24);
+  hatch.add(disc, collar, port, rim);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const clamp = new THREE.Mesh(rbox(0.18, 0.3, 0.14, 0.04), toon('#9aa3c7'));
+    clamp.position.set(Math.cos(a) * 1.02, Math.sin(a) * 1.02, 0.24);
+    clamp.rotation.z = a - Math.PI / 2;
+    hatch.add(clamp);
+  }
+  const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 4, 8).rotateZ(Math.PI / 2), dark);
+  handle.position.set(0, -0.2, 0.32);
+  hatch.add(handle);
+  return hatch;
+}
+
 /** A chunky, friendly ship: pearl-white hull, a wraparound cockpit window, two engine pods. Forward = -Z. */
 export function buildShip(): ShipModel {
   const root = new THREE.Group();
@@ -84,59 +123,36 @@ export function buildShip(): ShipModel {
     hull.add(hullPatch(side, 1.0, 2.5, z0, z1, 0.012, lit));
   }
   // the airlock hatch: round, with clamps and a porthole, just like inside
-  const hatch = new THREE.Group();
-  const hp = new THREE.Vector3(0, 1.25, 2.5);
-  hp.x = HULL.x * Math.sqrt(1 - ((hp.y - HULL_Y) / HULL.y) ** 2 - (hp.z / HULL.z) ** 2);
-  const normal = new THREE.Vector3(hp.x / HULL.x ** 2, (hp.y - HULL_Y) / HULL.y ** 2, hp.z / HULL.z ** 2).normalize();
-  hatch.position.copy(hp);
-  hatch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.36, 40).rotateX(Math.PI / 2), orange);
-  disc.position.z = 0.04;
-  addOutline(disc, 0.06);
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(1.07, 0.09, 8, 40), dark);
-  collar.position.z = 0.12;
-  const port = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), lit);
-  port.position.set(0, 0.35, 0.23);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 24), dark);
-  rim.position.set(0, 0.35, 0.24);
-  hatch.add(disc, collar, port, rim);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const clamp = new THREE.Mesh(rbox(0.18, 0.3, 0.14, 0.04), toon('#9aa3c7'));
-    clamp.position.set(Math.cos(a) * 1.02, Math.sin(a) * 1.02, 0.24);
-    clamp.rotation.z = a - Math.PI / 2;
-    hatch.add(clamp);
-  }
-  const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 4, 8).rotateZ(Math.PI / 2), dark);
-  handle.position.set(0, -0.2, 0.32);
-  hatch.add(handle);
+  const hatch = airlockHatch();
+  hatch.position.copy(AIRLOCK.at);
+  hatch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), AIRLOCK.normal);
   hull.add(hatch);
 
   // wings + engine pods
   const flames: THREE.Sprite[] = [];
   for (const side of [-1, 1]) {
     const wing = new THREE.Mesh(rbox(5, 0.5, 4, 0.25), white);
-    wing.position.set(side * 7.5, 0.2, 5);
+    wing.position.set(side * 7.5, 0.2, 7); // (wings and pods sit aft of the airlock, clear of the station's gangway)
     wing.rotation.z = side * -0.12;
     addOutline(wing, 0.15);
     hull.add(wing);
     const pod = new THREE.Mesh(new THREE.CapsuleGeometry(1.5, 5, 8, 16), white);
     pod.rotation.x = Math.PI / 2;
-    pod.position.set(side * 10, 0.6, 6);
+    pod.position.set(side * 10, 0.6, 8);
     addOutline(pod, 0.15);
     hull.add(pod);
     const band = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.18, 8, 24), orange);
-    band.position.set(side * 10, 0.6, 4.5);
+    band.position.set(side * 10, 0.6, 6.5);
     hull.add(band);
     const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 0.8, 20), dark);
     nozzle.rotation.x = Math.PI / 2;
-    nozzle.position.set(side * 10, 0.6, 10.2);
+    nozzle.position.set(side * 10, 0.6, 12.2);
     hull.add(nozzle);
     const glow = new THREE.Mesh(new THREE.CircleGeometry(1.0, 20), toon('#8ff6ff', { emissive: '#5fe6ff', emissiveIntensity: 1.2 }));
-    glow.position.set(side * 10, 0.6, 10.62);
+    glow.position.set(side * 10, 0.6, 12.62);
     hull.add(glow);
     const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#7ff0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    flame.position.set(side * 10, 0.6, 12);
+    flame.position.set(side * 10, 0.6, 14);
     flame.scale.set(3, 3, 1);
     hull.add(flame);
     flames.push(flame);

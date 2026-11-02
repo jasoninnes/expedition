@@ -26,6 +26,8 @@ export interface ShotEval {
   subjects: string[];
   /** The photo's name when there's no subject to name it after: a pet portrait, the ship's interior, a starscape. */
   title: string | null;
+  /** Is this a shot of the outside? (Aboard, that means windows fill most of the frame.) */
+  outside: boolean;
 }
 
 /** A photo's sale value after the economy multiplier (see balance.ts). */
@@ -83,17 +85,21 @@ export function clearLine(planet: Planet, from: THREE.Vector3, to: THREE.Vector3
   return !occluded(planet, from, to);
 }
 
-/** Is more than half the frame window? Sampled on a grid of rays, stopping as soon as the answer is certain. */
-function mostlyWindow(camera: THREE.PerspectiveCamera, camPos: THREE.Vector3, sees: (world: THREE.Vector3) => boolean): boolean {
+/**
+ * Is more than half the frame window? Sampled on a grid of rays, stopping as soon as the answer is certain.
+ * With `was`, the last look said yes, so it takes a bit less to stay yes: a tiny nudge at the 50% mark can't flip the shot.
+ */
+function mostlyWindow(camera: THREE.PerspectiveCamera, camPos: THREE.Vector3, sees: (world: THREE.Vector3) => boolean, was: boolean): boolean {
   const N = 24;
+  const need = was ? 11 : 13;
   let out = 0, wall = 0;
   for (let i = 0; i < 6; i++) {
     for (let j = 0; j < 4; j++) {
       _p.set((i + 0.5) / 3 - 1, (j + 0.5) / 2 - 1, 0.5).unproject(camera).sub(camPos).setLength(40).add(camPos);
       if (sees(_p)) out++;
       else wall++;
-      if (out > N / 2) return true;
-      if (wall >= N / 2) return false;
+      if (out >= need) return true;
+      if (wall > N - need) return false;
     }
   }
   return false;
@@ -118,7 +124,7 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   const camPos = camera.getWorldPosition(new THREE.Vector3());
   const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
   // aboard, it's a shot of the outside only when windows fill most of the frame; otherwise it's of the cabin
-  const outside = !scene.sight || mostlyWindow(camera, camPos, scene.sight);
+  const outside = !scene.sight || mostlyWindow(camera, camPos, scene.sight, !!scene.wasOutside);
   const scenery = !outside ? [] : [
     // views of a planet's sky are from its surface (or low over it); further out, it's space sights
     ...(planet && camera.getWorldPosition(_c).distanceTo(planet.group.position) < planet.R * 1.5 ? evaluateScenery(camera, planet, progress, scene) : []),
@@ -140,7 +146,7 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
     cands.push({ s, q: f.q * facing, size: f.size });
   }
   if (!cands.length) {
-    const base = { scenery, primary: null, extras: 0, subjects: [], isNew: scenery.some((h) => h.isNew) };
+    const base = { scenery, primary: null, extras: 0, subjects: [], isNew: scenery.some((h) => h.isNew), outside };
     // your pet, aboard: a portrait under its own name (not a sighting of its species)
     const sp = scene.pet;
     const pet = sp && framing(camera, camPos, tanHalf, sp.c, sp.r);
@@ -179,7 +185,7 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   tags.push(...sceneryTags);
   return {
     scenery, primary, quality: best.q, stars, value: pay(Math.round(primary.base * mult) + sceneryValue), tags,
-    isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))], title: null,
+    isNew: isNew || scenery.some((h) => h.isNew), extras, subjects: [...new Set(cands.map((c) => c.s.id))], title: null, outside,
   };
 }
 
@@ -226,6 +232,8 @@ export interface SceneryContext {
   pet?: { name: string; c: THREE.Vector3; r: number };
   /** The home station (world-space sphere), for space sights. */
   station?: { c: THREE.Vector3; r: number };
+  /** Did the last look at this shot count as outside? */
+  wasOutside?: boolean;
 }
 
 /** Rare events in the shot (on a planet or out in space): bonus sightings, never catalog sections. */

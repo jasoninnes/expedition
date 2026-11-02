@@ -99,6 +99,7 @@ export class Game {
   private lastEval: ShotEval | null = null;
   private evalTimer = 0;
   private capturePending: ShotEval | null = null;
+  private shutter = false;
   /** Where plants are tucked away under the parked ship (planet, and the spot's direction), so they come back when it leaves. */
   private tuckedOn: { planet: Planet; dir: THREE.Vector3 } | null = null;
   private currentPlanet: Planet | null = null;
@@ -302,6 +303,7 @@ export class Game {
     }
     this.updateEvents(dt);
     this.updateWorld(dt);
+    this.evaluateFrame(dt);
     this.hudDt = dt;
     this.updateHud();
     audio.update();
@@ -581,7 +583,6 @@ export class Game {
     this.setFov(this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75, dt);
     this.camera.updateMatrixWorld();
     document.getElementById('speedlines')!.style.opacity = '0';
-    this.evaluateFrame(dt);
     if (this.framing) { this.focused = null; return; }
 
     // interactable in focus (in third person: whatever is ahead of the explorer in the camera's heading)
@@ -1002,7 +1003,6 @@ export class Game {
     this.setFov(this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75, dt);
     this.camera.updateMatrixWorld();
     document.getElementById('speedlines')!.style.opacity = '0';
-    this.evaluateFrame(dt);
   }
 
   // ================================================================ camera (on foot, or aboard through the windows)
@@ -1011,7 +1011,7 @@ export class Game {
     const i = this.input;
     const wasFraming = this.framing;
     this.framing = i.rmb && !i.uiOpen;
-    if (this.framing && !wasFraming) { this.zoom = 1; audio.blip(); }
+    if (this.framing && !wasFraming) { this.zoom = 1; this.lastEval = null; this.evalTimer = 0; audio.blip(); }
     if (this.framing) {
       const maxZoom = this.progress.has('zoomLens') ? 6 : 2;
       if (i.wheel) this.zoom = clamp(this.zoom * (i.wheel < 0 ? 1.15 : 1 / 1.15), 1, maxZoom);
@@ -1039,12 +1039,21 @@ export class Game {
     return evaluateShot(this.camera, p ? this.sys.contents[p.index].subjects : [], this.uvOn, this.progress, p, this.sceneryContext());
   }
 
-  /** Live viewfinder evaluation, a few times a second. */
+  /**
+   * Score the shot: for the live viewfinder a dozen times a second and, when the shutter's been pressed, for the photo.
+   * Runs at the very end of the update, so it sees exactly what's about to be drawn: the camera, the ship and the creatures
+   * have all moved for this frame. That way the preview and the photo always agree with the picture, and with each other.
+   */
   private evaluateFrame(dt: number) {
+    if (this.shutter) {
+      this.shutter = false;
+      this.capturePending = this.lastEval = this.shoot();
+      return;
+    }
     if (!this.framing) return;
     this.evalTimer -= dt;
     if (this.evalTimer <= 0) {
-      this.evalTimer = 0.12;
+      this.evalTimer = 0.08;
       this.lastEval = this.shoot();
     }
   }
@@ -1094,7 +1103,7 @@ export class Game {
       this.ui.toast('📷 Camera roll full! Head home to sell your photos', false, 4000);
       return;
     }
-    this.capturePending = this.shoot();
+    this.shutter = true; // taken at the end of this frame's update (see evaluateFrame)
     this.spineDone('frame');
   }
 
@@ -1594,6 +1603,7 @@ export class Game {
     const ship = this.ship;
     const aboard = this.mode === 'interior';
     const camPos = this.camera.position;
+    ship.root.updateWorldMatrix(true, false);
     let sight: SceneryContext['sight'];
     let pet: SceneryContext['pet'];
     if (aboard) {
@@ -1627,7 +1637,7 @@ export class Game {
     const seen = [...(p && cam ? this.events.seen(this.camera, p, cam) : []), ...this.events.seenSpace(this.camera, spaceCam)];
     const events = seen.map((e) => ({ id: e.id, name: e.info.name, label: `${e.info.icon} ${e.info.name}`, base: e.info.base }));
     const station = { c: this.sys.station.group.position, r: 170 };
-    return { planets: this.sys.planets, shipWorld, blockers, events, sight, pet, station };
+    return { planets: this.sys.planets, shipWorld, blockers, events, sight, pet, station, wasOutside: !!this.lastEval?.outside };
   }
 
   /** Dev helper: every tool, plenty of credits and berries (console: game.debugGiveAll(), or F9 in dev builds). */

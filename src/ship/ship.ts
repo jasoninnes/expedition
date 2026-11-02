@@ -9,10 +9,10 @@ import type { Collider } from '../core/physics';
 /** Ship hull pieces as ellipsoids (ship-local centre, radii) for walking into / standing on. */
 const HULL: [THREE.Vector3, THREE.Vector3][] = [
   [new THREE.Vector3(0, 1.2, 0), new THREE.Vector3(6, 4.2, 15)],
-  [new THREE.Vector3(-10, 0.6, 6), new THREE.Vector3(1.6, 1.6, 4)],
-  [new THREE.Vector3(10, 0.6, 6), new THREE.Vector3(1.6, 1.6, 4)],
-  [new THREE.Vector3(-7.5, 0.2, 5), new THREE.Vector3(2.6, 0.45, 2.2)],
-  [new THREE.Vector3(7.5, 0.2, 5), new THREE.Vector3(2.6, 0.45, 2.2)],
+  [new THREE.Vector3(-10, 0.6, 8), new THREE.Vector3(1.6, 1.6, 4)],
+  [new THREE.Vector3(10, 0.6, 8), new THREE.Vector3(1.6, 1.6, 4)],
+  [new THREE.Vector3(-7.5, 0.2, 7), new THREE.Vector3(2.6, 0.45, 2.2)],
+  [new THREE.Vector3(7.5, 0.2, 7), new THREE.Vector3(2.6, 0.45, 2.2)],
   [new THREE.Vector3(0, 5.6, 9.2), new THREE.Vector3(0.4, 1.8, 2)],
 ];
 
@@ -228,6 +228,7 @@ export class Ship {
 
   dock() {
     const st = this.station!;
+    st.extendGangway(true);
     this.animFrom.copy(this.root.position);
     this.animTo.copy(st.dockPos);
     this.qFrom.copy(this.root.quaternion);
@@ -239,6 +240,7 @@ export class Ship {
 
   undock() {
     const st = this.station!;
+    st.extendGangway(false);
     this.animFrom.copy(this.root.position);
     this.animTo.copy(st.dockPos).add(new THREE.Vector3(0, 10, 80));
     this.anim = 0;
@@ -251,6 +253,7 @@ export class Ship {
     this.setFrame(this.sys.station, time);
     this.root.position.copy(this.sys.station.dockPos);
     this.root.quaternion.copy(this.sys.station.dockQuat);
+    this.sys.station.extendGangway(true, true);
     this.vel.set(0, 0, 0);
     this.state = 'docked';
     this.legT = 0;
@@ -348,7 +351,7 @@ export class Ship {
     for (const f of this.model.flames) {
       const s = 2 + this.throttle * 9 + Math.random() * this.throttle * 2;
       f.scale.set(2.5 + this.throttle * 2, s, 1);
-      f.position.z = 11 + s * 0.3;
+      f.position.z = 13 + s * 0.3;
       f.material.opacity = 0.35 + this.throttle * 0.65;
     }
     (this.model.beacon.material as THREE.MeshToonMaterial).emissiveIntensity = Math.sin(time * 4) > 0.3 ? 1.5 : 0.1;

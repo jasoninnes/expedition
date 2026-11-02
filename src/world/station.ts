@@ -1,15 +1,25 @@
 import * as THREE from 'three';
 import { toon, addOutline, glowTexture } from '../core/gfx';
+import { airlockHatch, AIRLOCK, HATCH_DEPTH } from '../ship/shipModel';
 import type { Planet } from './planet';
+
+/** The face of the docking port (station-local z), and where the gangway's hatch reaches when it's out. */
+const PORT_FACE = 152;
+const GANGWAY_TIP = 160;
 
 /** Home base: a sleek white station that orbits near the home planet. */
 export class Station {
   readonly group = new THREE.Group();
   readonly name = 'Home Station';
   readonly ring: THREE.Group;
-  /** Ship docking transform, station-local. */
-  readonly dockPos = new THREE.Vector3(0, 0, 178);
-  readonly dockQuat = new THREE.Quaternion(); // ship forward (-Z) points into the port
+  /** Ship docking transform, station-local: the ship lies side-on to the port, its starboard airlock against the gangway. */
+  readonly dockQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  readonly dockPos = new THREE.Vector3(0, 0, GANGWAY_TIP).sub(AIRLOCK.at.clone().addScaledVector(AIRLOCK.normal, HATCH_DEPTH).applyQuaternion(this.dockQuat));
+  // the telescoping gangway: 0 tucked into the port, 1 reaching out to the ship
+  private gangTube!: THREE.Mesh;
+  private gangHatch!: THREE.Group;
+  private gangT = 0;
+  private gangWant = 0;
   readonly colliders: { c: THREE.Vector3; r: number }[] = [];
   private beacons: THREE.Sprite[] = [];
   readonly angleOffset: number;
@@ -57,17 +67,33 @@ export class Station {
     this.ring.position.z = -40;
     this.group.add(this.ring);
 
-    // docking port at +Z
+    // docking port at +Z, on a neck out of the body
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(10, 12, 26, 24), white);
+    neck.rotation.x = Math.PI / 2;
+    neck.position.z = 129;
+    addOutline(neck, 0.4);
+    this.group.add(neck);
     const port = new THREE.Mesh(new THREE.TorusGeometry(18, 3, 10, 32), teal);
-    port.position.z = 152;
+    port.position.z = PORT_FACE;
     this.group.add(port);
-    const port2 = new THREE.Mesh(new THREE.TorusGeometry(14, 1.5, 8, 32), accent);
-    port2.position.z = 160;
-    this.group.add(port2);
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(12, 16, 12, 24), pearl);
     pad.rotation.x = Math.PI / 2;
-    pad.position.z = 146;
+    pad.position.z = PORT_FACE - 6;
     this.group.add(pad);
+    // on its face, a great big airlock hatch, like the one on the ship…
+    const bigHatch = airlockHatch();
+    bigHatch.scale.set(10, 10, 4);
+    bigHatch.position.z = PORT_FACE;
+    this.group.add(bigHatch);
+    const port2 = new THREE.Mesh(new THREE.TorusGeometry(12.5, 1, 8, 40), accent);
+    port2.position.z = PORT_FACE + 0.5;
+    this.group.add(port2);
+    // …and from its middle a slim gangway telescopes out, ending in a ship-sized hatch to meet the ship's own
+    this.gangTube = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1, 20).rotateX(Math.PI / 2).translate(0, 0, 0.5), pearl);
+    this.gangTube.position.z = PORT_FACE;
+    this.gangHatch = airlockHatch();
+    this.group.add(this.gangTube, this.gangHatch);
+    this.placeGangway();
     // guide lights leading to the port
     for (let i = 0; i < 8; i++) {
       for (const side of [-1, 1]) {
@@ -103,6 +129,20 @@ export class Station {
     this.angleOffset = (home.R * 4 + 1400) / home.orbit.radius;
   }
 
+  /** Send the gangway out to a docking ship, or tuck it away (`now`: without the slow slide). */
+  extendGangway(out: boolean, now = false) {
+    this.gangWant = out ? 1 : 0;
+    if (now) this.gangT = this.gangWant;
+  }
+
+  private placeGangway() {
+    const reach = (GANGWAY_TIP - HATCH_DEPTH - PORT_FACE) * this.gangT;
+    this.gangTube.scale.z = Math.max(0.01, reach);
+    this.gangHatch.position.z = PORT_FACE + reach;
+    // (tucked away, it's hidden inside the big hatch)
+    this.gangHatch.visible = this.gangTube.visible = this.gangT > 0.02;
+  }
+
   centerAt(time: number, out: THREE.Vector3) {
     const o = this.home.orbit;
     const a = o.angle0 + o.angVel * time + this.angleOffset;
@@ -116,6 +156,8 @@ export class Station {
     // face along the orbit, tilted slightly, so the port faces "forward"
     this.group.rotation.set(0, -a, 0);
     this.ring.rotation.z += dt * 0.05;
+    this.gangT += (this.gangWant - this.gangT) * Math.min(1, dt * 1.5);
+    this.placeGangway();
     this.beacons.forEach((b, i) => (b.material.opacity = 0.4 + 0.6 * Math.max(0, Math.sin(time * 4 - Math.floor(i / 2) * 0.6))));
     this.group.updateMatrixWorld(true);
   }

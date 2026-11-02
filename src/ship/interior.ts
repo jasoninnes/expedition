@@ -169,36 +169,8 @@ export class Interior {
 
     // --- cockpit: a rounded nose with a big wraparound window, like the bubble canopy outside ---
     this.buildNose(wallM, floor, trim, glassMat);
-    const seat = new THREE.Group();
-    const cushion = new THREE.Mesh(rbox(1.0, 0.25, 0.9, 0.1), toon('#ff8fa3'));
-    cushion.position.y = 0.55;
-    const back = new THREE.Mesh(rbox(1.0, 1.1, 0.25, 0.1), toon('#ff8fa3'));
-    back.position.set(0, 1.1, 0.42);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.25, 0.45, 8), navy);
-    stem.position.y = 0.22;
-    seat.add(cushion, back, stem);
-    seat.position.copy(INT.seat);
-    this.root.add(seat);
-    // the console curves round under the window; screens on it turn to face the pilot
-    const onDash = (f: number, inset: number, y: number) => new THREE.Vector3((W - inset) * Math.cos(f), y, INT.noseZ - (INT.noseB - inset) * Math.sin(f));
-    for (const [f, c] of [[Math.PI / 2 + 0.5, '#6ff0ff'], [Math.PI / 2, '#9fffa8'], [Math.PI / 2 - 0.5, '#ffb3f0']] as const) {
-      const scr = toon(c, { emissive: c, emissiveIntensity: 0.7 });
-      this.screens.push(scr);
-      const s = new THREE.Mesh(rbox(1.2, 0.6, 0.08, 0.04), scr);
-      s.position.copy(onDash(f, 0.5, 1.15));
-      s.rotation.set(-0.4, Math.atan2(INT.seat.x - s.position.x, INT.seat.z - s.position.z), 0, 'YXZ');
-      this.root.add(s);
-    }
-    for (let i = 0; i < 8; i++) {
-      const c = ['#ff6f91', '#ffd84a', '#5fd0cf'][i % 3];
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), toon(c, { emissive: c, emissiveIntensity: 0.6 }));
-      b.position.copy(onDash(Math.PI / 2 - 0.7 + i * 0.2, 0.95, 0.93));
-      this.root.add(b);
-    }
-    // little dashboard buddy (a bobble-head!)
-    const buddy = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), toon('#ffd59e'));
-    buddy.position.copy(onDash(0.55, 0.45, 1.05));
-    this.root.add(buddy);
+    this.buildPilotChair(navy);
+    this.buildConsolePanels();
 
     // --- science station (left front) ---
     const desk = new THREE.Mesh(rbox(1.0, 0.9, 3.0, 0.15), wallM);
@@ -709,6 +681,138 @@ export class Interior {
     // its straight runs along the side walls
     this.solid(W - DASH - 0.05, W, Z, -5);
     this.solid(-W, -W + DASH + 0.05, Z, -5);
+  }
+
+  /** The pilot's chair: a low bucket seat on a pedestal, with little control panels on its arms. Low enough to see right over. */
+  private buildPilotChair(navy: THREE.Material) {
+    const g = new THREE.Group();
+    const shell = toon('#cfc6e0', { side: THREE.DoubleSide });
+    const pad = toon('#e8788e', { side: THREE.DoubleSide });
+    const metal = toon('#9aa3c7');
+    const led = (c: string) => new THREE.MeshBasicMaterial({ color: c });
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.position.set(x, y, z);
+      g.add(mesh);
+      return mesh;
+    };
+    // pedestal
+    add(new THREE.CylinderGeometry(0.3, 0.4, 0.06, 20), navy, 0, 0.03, 0);
+    add(new THREE.CylinderGeometry(0.08, 0.12, 0.34, 12), metal, 0, 0.22, 0);
+    add(new THREE.CylinderGeometry(0.22, 0.15, 0.07, 16), navy, 0, 0.41, 0);
+    // the seat pan and its cushion
+    add(rbox(0.84, 0.1, 0.78, 0.05), shell, 0, 0.48, 0);
+    add(rbox(0.66, 0.08, 0.62, 0.04), pad, 0, 0.56, -0.03);
+    // the low, curved back wraps round from behind (+Z): an outer shell with padding inside, and a trim along its top edge
+    const arc = (r: number, h: number) => new THREE.CylinderGeometry(r, r, h, 20, 1, true, -1.15, 2.3);
+    add(arc(0.46, 0.5), shell, 0, 0.72, -0.02);
+    add(arc(0.41, 0.4), pad, 0, 0.74, -0.02);
+    const top = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => {
+      const a = -1.15 + (i / 8) * 2.3;
+      return new THREE.Vector3(Math.sin(a) * 0.46, 0.97, Math.cos(a) * 0.46 - 0.02);
+    }));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(top, 20, 0.025, 6), navy));
+    // arms, each ending in a little control panel
+    for (const side of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.025, 0.03, 0.16, 8), metal, side * 0.47, 0.62, 0.02);
+      add(rbox(0.13, 0.05, 0.52, 0.02), metal, side * 0.47, 0.72, -0.06);
+      add(rbox(0.1, 0.012, 0.25, 0.004), navy, side * 0.47, 0.75, -0.17);
+      for (let i = 0; i < 3; i++) {
+        const c = ['#7ff6ff', '#ffd27a', '#ff8fa3'][(i + (side > 0 ? 1 : 0)) % 3];
+        add(new THREE.BoxGeometry(0.018, 0.008, 0.018), led(c), side * 0.47 - 0.028, 0.76, -0.25 + i * 0.05);
+      }
+    }
+    // a stubby flight stick on the right, a throttle slider on the left
+    add(new THREE.CylinderGeometry(0.009, 0.012, 0.07, 8), metal, 0.485, 0.79, -0.13);
+    add(new THREE.SphereGeometry(0.02, 10, 8), led('#ff8fa3'), 0.485, 0.83, -0.13);
+    add(new THREE.BoxGeometry(0.012, 0.006, 0.14), metal, -0.45, 0.758, -0.17);
+    add(new THREE.BoxGeometry(0.035, 0.018, 0.025), led('#7ff6ff'), -0.45, 0.765, -0.14);
+    g.position.copy(INT.seat);
+    this.root.add(g);
+  }
+
+  /** Flat control panels set into the console's top, so nothing stands up in the way of the view. */
+  private buildConsolePanels() {
+    const W = INT.W, Z = INT.noseZ, B = INT.noseB;
+    const solid: THREE.BufferGeometry[] = [];
+    const lights: THREE.BufferGeometry[] = [];
+    const displays: THREE.BufferGeometry[] = [];
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const disc = new THREE.CylinderGeometry(1, 1, 1, 28);
+    const LEDS = ['#7ff6ff', '#ffd27a', '#ff8fa3', '#9fffa8'];
+    const rng = new Rng('console');
+    const TOP = 0.9;
+    type Put = (to: THREE.BufferGeometry[], c: string, lx: number, ly: number, lz: number, sx: number, sy: number, sz: number, geo?: THREE.BufferGeometry) => void;
+    /** One panel: local x runs across it, +z towards the pilot, y up from the console's top. */
+    const panel = (x: number, z: number, ry: number, w: number, d: number, fill: (put: Put) => void) => {
+      const M = mat(x, TOP, z, 1, 1, 1, 0, ry, 0);
+      const put: Put = (to, c, lx, ly, lz, sx, sy, sz, geo = box) => {
+        to.push(colored(geo, c, M.clone().multiply(mat(lx, ly, lz, sx, sy, sz))));
+      };
+      put(solid, '#9aa3c7', 0, 0.006, 0, w + 0.05, 0.012, d + 0.05);
+      put(solid, '#3b3f6b', 0, 0.014, 0, w, 0.012, d);
+      fill(put);
+    };
+    /** Rows of little keys, some of them lit. */
+    const keys = (put: Put, cx: number, cz: number, cols: number, rows: number) => {
+      for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+        const x = cx + (i - (cols - 1) / 2) * 0.085, z = cz + (j - (rows - 1) / 2) * 0.085;
+        if (rng.chance(0.4)) put(lights, rng.pick(LEDS), x, 0.026, z, 0.05, 0.012, 0.05);
+        else put(solid, rng.pick(['#5a5f8f', '#e6ddd2', '#7a7fa8']), x, 0.028, z, 0.058, 0.016, 0.058);
+      }
+    };
+    /** A row of sliders in their grooves. */
+    const sliders = (put: Put, cx: number, cz: number, n: number) => {
+      for (let i = 0; i < n; i++) {
+        const x = cx + (i - (n - 1) / 2) * 0.09;
+        put(solid, '#23264d', x, 0.022, cz, 0.022, 0.004, 0.28);
+        put(solid, '#e6ddd2', x, 0.032, cz + rng.range(-0.1, 0.1), 0.06, 0.018, 0.035);
+      }
+    };
+    /** A flat little readout, with a few lines of "data". */
+    const readout = (put: Put, cx: number, cz: number, w: number, d: number) => {
+      put(displays, '#2f8f96', cx, 0.022, cz, w, 0.004, d);
+      for (let i = 0; i < 3; i++) put(lights, '#bff8ff', cx - w * 0.1 + rng.range(-0.02, 0.02), 0.026, cz + (i - 1) * d * 0.26, w * rng.range(0.4, 0.75), 0.002, 0.012);
+    };
+    // round the curve (angle f along the band; the panels face straight in from it)
+    const onArc = (f: number): [number, number, number] => {
+      const a = W - 0.5, b = B - 0.5;
+      return [a * Math.cos(f), Z - b * Math.sin(f), Math.atan2(-Math.cos(f) / a, Math.sin(f) / b)];
+    };
+    const mid = Math.PI / 2;
+    // the middle panel holds the star chart: a round display with little orbits
+    panel(...onArc(mid), 1.7, 0.6, (put) => {
+      put(displays, '#245a78', 0, 0.022, 0, 0.26, 0.004, 0.26, disc);
+      const ring = (r: number) => new THREE.RingGeometry(r - 0.006, r + 0.006, 36).rotateX(-Math.PI / 2);
+      for (const r of [0.08, 0.15, 0.22]) put(lights, '#7ff6ff', 0, 0.026, 0, 1, 1, 1, ring(r));
+      put(lights, '#ffd27a', 0, 0.028, 0, 0.022, 0.004, 0.022, disc);
+      for (const [r, a] of [[0.08, 0.7], [0.15, 2.6], [0.22, 4.4]] as const) put(lights, '#ff8fa3', Math.cos(a) * r, 0.028, Math.sin(a) * r, 0.014, 0.004, 0.014, disc);
+      keys(put, -0.56, 0, 4, 4);
+      sliders(put, 0.54, 0, 5);
+    });
+    panel(...onArc(mid + 0.62), 1.35, 0.6, (put) => { readout(put, -0.32, 0, 0.5, 0.36); keys(put, 0.32, 0, 6, 4); });
+    panel(...onArc(mid - 0.62), 1.35, 0.6, (put) => { keys(put, -0.32, 0, 6, 4); readout(put, 0.32, 0, 0.5, 0.36); });
+    panel(...onArc(mid + 1.2), 1.1, 0.56, (put) => { sliders(put, -0.24, 0, 4); keys(put, 0.26, 0, 4, 4); });
+    panel(...onArc(mid - 1.2), 1.1, 0.56, (put) => { keys(put, -0.26, 0, 4, 4); sliders(put, 0.24, 0, 4); });
+    // and along the side runs
+    for (const side of [-1, 1]) {
+      panel(side * (W - 0.5), -6.25, -side * Math.PI / 2, 2.0, 0.56, (put) => {
+        readout(put, -0.62, 0, 0.5, 0.34);
+        keys(put, 0.02, 0, 7, 4);
+        sliders(put, 0.68, 0, 4);
+      });
+    }
+    this.root.add(new THREE.Mesh(merge(solid), toon('#ffffff', { vertexColors: true })));
+    // the lights stay on in the dark, like the cockpit's running lights
+    this.root.add(new THREE.Mesh(merge(lights), new THREE.MeshBasicMaterial({ vertexColors: true })));
+    const screen = toon('#ffffff', { vertexColors: true, emissive: '#3fb8c0', emissiveIntensity: 0.7 });
+    this.screens.push(screen);
+    this.root.add(new THREE.Mesh(merge(displays), screen));
+    // little dashboard buddy (a bobble-head!)
+    const buddy = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), toon('#ffd59e'));
+    const [bx, bz] = onArc(0.66);
+    buddy.position.set(bx, 1.04, bz);
+    this.root.add(buddy);
   }
 
   /** A round airlock hatch on the right wall: clamps round the rim, a handle, and a porthole you can see out of. */
