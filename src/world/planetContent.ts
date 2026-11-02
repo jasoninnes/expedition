@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Mist } from './mist';
 import { Rng } from '../core/rng';
 import { toon } from '../core/gfx';
 import type { Planet } from './planet';
@@ -38,6 +39,7 @@ export class PlanetContent {
   readonly baits: { dir: THREE.Vector3; until: number; mesh: THREE.Object3D; alt: number; vAlt: number }[] = [];
   /** Where activity is centred (player or ship), planet-local. */
   focus = new THREE.Vector3();
+  mist: Mist | null = null;
   ctx!: CreatureContext;
 
   constructor(readonly planet: Planet, rng: Rng, special: Special, tier: number, landmarkKinds: LandmarkKind[]) {
@@ -79,6 +81,8 @@ export class PlanetContent {
       f.mount(planet.group);
       this.rare.push(f);
     }
+
+    if (planet.type.haze) this.mist = new Mist(planet.group, planet.type.haze.mist);
 
     const lr = rng.fork('landmarks');
     landmarkKinds.forEach((kind, i) => {

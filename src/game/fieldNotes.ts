@@ -22,7 +22,7 @@ export interface FieldNotes {
 }
 
 const LOW_WORDS: Record<PlanetType['id'], string> = {
-  verdant: 'grassy meadows', dune: 'rolling dunes', glacia: 'snowfields', ember: 'ash plains', mycel: 'mossy hollows',
+  greenhouse: 'steamy jungle', barren: 'dusty plains', verdant: 'grassy meadows', dune: 'rolling dunes', glacia: 'snowfields', ember: 'ash plains', mycel: 'mossy hollows',
   aqua: 'island meadows', prism: 'crystal meadows', rad: 'glowing grasslands', spooky: 'misty graveyards',
 };
 const BIOME_WORDS: Record<Biome, string> = { sea: 'the open sea', beach: 'the shores', low: 'the lowlands', high: 'the highlands', peak: 'the mountain tops', polar: 'the polar ice' };

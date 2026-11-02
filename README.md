@@ -32,6 +32,8 @@ Each system has three to five planets, from the garden world and eight other typ
 
 Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor. The station's own engines carry you there, and your first sight of each new star (its First Light) pays a bonus.
 
+Later systems can also have greenhouse worlds (hazy, misty and steamy; they need the Gas Suit) and barren worlds (craters and a black sky full of stars, with no animals, water or weather).
+
 Your first star is an ordinary sun. After that, each one is binary suns, a red dwarf with long days and longer sunsets, a star inside a nebula, or a black hole among mostly radioactive worlds, and each has a rare event of its own. Stations stay the same (it's the same station, after all).
 
 Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the head of your bed. Leaving early earns no trophy, and the cabinet shows your latest 12.
@@ -57,6 +59,7 @@ Dev helpers (browser console):
 - `game.debugLand(i)`: drop the ship onto planet `i`; `game.debugLand(i, true)` picks a night-side spot
 - `game.debugWarp()`: move straight on to the next system
 - `?star=binary` in the address (also `redDwarf`, `nebula`, `blackHole`): try out a kind of star, in dev builds
+- `?worlds=barren,greenhouse` in the address: choose the worlds to try out, in dev builds
 - `game.debugFinishSystem()`: fill in the catalog but for one thing, with a photo of it to sell (for the trophy)
 
 Tuning knobs: planet size in `src/world/planet.ts` (`R` range), creature density `CREATURE_DENSITY` in `src/world/creatures.ts`, space→planet transition `SOI_ALT` in `src/ship/ship.ts`.

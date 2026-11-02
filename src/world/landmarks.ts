@@ -202,27 +202,27 @@ export type LandmarkKind =
   | 'rainbow' | 'wreck' | 'statue' | 'fallenStar' | 'giantShroom' | 'skyJellies' | 'hotSprings' | 'portal' | 'bigFlower' | 'geode' | 'snowfriend' | 'haunted';
 
 type PT = Planet['type']['id'];
-const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
+const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky', 'greenhouse', 'barren'];
 /** Which planet types each landmark can appear on. */
 export const LANDMARK_TYPES: Record<LandmarkKind, PT[]> = {
   arch: ALL,
-  spire: ['prism', 'glacia', 'verdant', 'dune'],
-  isles: ['verdant', 'prism', 'glacia', 'mycel', 'aqua'],
-  geyser: ['verdant', 'dune', 'ember', 'aqua', 'glacia', 'rad'],
+  spire: ['prism', 'glacia', 'verdant', 'dune', 'barren'],
+  isles: ['verdant', 'prism', 'glacia', 'mycel', 'aqua', 'greenhouse'],
+  geyser: ['verdant', 'dune', 'ember', 'aqua', 'glacia', 'rad', 'greenhouse'],
   stones: ALL,
-  bones: ['dune', 'mycel', 'verdant', 'glacia', 'rad', 'spooky'],
-  bigtree: ['verdant', 'mycel', 'aqua', 'spooky'],
+  bones: ['dune', 'mycel', 'verdant', 'glacia', 'rad', 'spooky', 'barren'],
+  bigtree: ['verdant', 'mycel', 'aqua', 'spooky', 'greenhouse'],
   volcano: ['ember'],
   rainbow: ['verdant', 'aqua', 'prism', 'dune'],
   wreck: ALL,
   statue: ALL,
   fallenStar: ALL,
-  giantShroom: ['verdant', 'mycel', 'aqua', 'ember', 'rad', 'spooky'],
-  skyJellies: ['mycel', 'aqua', 'prism', 'verdant', 'rad'],
-  hotSprings: ['glacia', 'verdant', 'dune', 'ember'],
+  giantShroom: ['verdant', 'mycel', 'aqua', 'ember', 'rad', 'spooky', 'greenhouse'],
+  skyJellies: ['mycel', 'aqua', 'prism', 'verdant', 'rad', 'greenhouse'],
+  hotSprings: ['glacia', 'verdant', 'dune', 'ember', 'greenhouse'],
   portal: ALL,
-  bigFlower: ['verdant', 'prism', 'aqua', 'mycel'],
-  geode: ['prism', 'glacia', 'dune', 'ember', 'rad'],
+  bigFlower: ['verdant', 'prism', 'aqua', 'mycel', 'greenhouse'],
+  geode: ['prism', 'glacia', 'dune', 'ember', 'rad', 'barren'],
   snowfriend: ['glacia'],
   haunted: ['spooky'],
 };

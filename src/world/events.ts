@@ -19,7 +19,7 @@ export type EventKind =
   | 'twinEclipse' | 'flareRibbons' | 'starNursery' | 'stardustSpiral';
 
 type PT = PlanetType['id'];
-const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
+const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky', 'greenhouse', 'barren'];
 
 export interface EventInfo {
   name: string;
@@ -48,18 +48,18 @@ export const EVENTS: Record<EventKind, EventInfo> = {
   meteors: { name: 'Meteor Shower', icon: '☄️', types: ALL, scope: 'sky', night: true, base: 90, lore: 'Streaks of light raining across the night sky. Make a wish!', hint: 'Happens at night. Look up!' },
   comet: { name: 'Comet', icon: '💫', types: ALL, scope: 'sky', base: 80, lore: 'A visiting comet, its glowing tail stretched across the sky.', hint: 'Look up from the surface while it passes overhead.' },
   skyWhale: { name: 'Sky Whale', icon: '🐋', types: ['verdant', 'aqua', 'prism', 'mycel', 'dune', 'glacia'], scope: 'sky', base: 150, lore: 'A gentle giant that swims through the sky, singing as it goes.', hint: 'It glides right around the planet, high above the ground. Listen for its song.' },
-  migration: { name: 'Herd Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
+  migration: { name: 'Herd Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember', 'greenhouse'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
   ghostParade: { name: 'Ghost Parade', icon: '👻', types: ['spooky'], scope: 'ground', night: true, base: 130, lore: 'A procession of little ghosts floating through the night, giggling.', hint: 'Spooky worlds, at night. Fit at least four ghosts in one shot.' },
-  fireflies: { name: 'Firefly Swarm', icon: '✨', types: ['verdant', 'aqua', 'mycel', 'spooky', 'prism'], scope: 'ground', night: true, base: 85, lore: 'Thousands of tiny glowing lights drifting low over the ground.', hint: 'Only at night, on gentle worlds.' },
-  petals: { name: 'Petal Storm', icon: '🌸', types: ['verdant', 'prism', 'aqua'], scope: 'ground', base: 80, lore: 'A warm wind lifts a whirl of petals high into the air.', hint: 'Garden-like worlds.' },
+  fireflies: { name: 'Firefly Swarm', icon: '✨', types: ['verdant', 'aqua', 'mycel', 'spooky', 'prism', 'greenhouse'], scope: 'ground', night: true, base: 85, lore: 'Thousands of tiny glowing lights drifting low over the ground.', hint: 'Only at night, on gentle worlds.' },
+  petals: { name: 'Petal Storm', icon: '🌸', types: ['verdant', 'prism', 'aqua', 'greenhouse'], scope: 'ground', base: 80, lore: 'A warm wind lifts a whirl of petals high into the air.', hint: 'Garden-like worlds.' },
   bubbles: { name: 'Bubble Bloom', icon: '🫧', types: ['aqua', 'verdant', 'prism'], scope: 'ground', base: 85, lore: 'Giant shimmering bubbles rise from the ground and float away.', hint: 'Watery and garden worlds.' },
   snowfall: { name: 'First Snow', icon: '❄️', types: ['glacia', 'verdant', 'spooky', 'prism'], scope: 'ground', base: 70, lore: 'Soft, fat snowflakes drifting quietly down.', hint: 'Cold and gentle worlds.' },
-  rainbow: { name: 'Rainbow Shower', icon: '🌈', types: ['verdant', 'aqua', 'dune', 'prism'], scope: 'ground', base: 95, lore: 'A warm rain shower, and then a perfect rainbow.', hint: 'Wait for the rain to stop, then look for the rainbow.' },
+  rainbow: { name: 'Rainbow Shower', icon: '🌈', types: ['verdant', 'aqua', 'dune', 'prism', 'greenhouse'], scope: 'ground', base: 95, lore: 'A warm rain shower, and then a perfect rainbow.', hint: 'Wait for the rain to stop, then look for the rainbow.' },
   dustDevil: { name: 'Dust Devil', icon: '🌪️', types: ['dune', 'rad', 'ember'], scope: 'ground', base: 90, lore: 'A spinning column of sand, dancing its way across the land.', hint: 'Dusty worlds. It wanders about, so follow it.' },
-  spores: { name: 'Spore Bloom', icon: '🍄', types: ['mycel', 'rad', 'spooky'], scope: 'ground', base: 85, lore: 'Clouds of glowing spores puff up out of the ground and drift skyward.', hint: 'Fungal, radioactive and spooky worlds.' },
+  spores: { name: 'Spore Bloom', icon: '🍄', types: ['mycel', 'rad', 'spooky', 'greenhouse'], scope: 'ground', base: 85, lore: 'Clouds of glowing spores puff up out of the ground and drift skyward.', hint: 'Fungal, radioactive and spooky worlds.' },
   lavaFountain: { name: 'Lava Fountain', icon: '🌋', types: ['ember'], scope: 'ground', base: 110, lore: 'A vent bursts open and flings glowing lava high into the air.', hint: 'Volcanic worlds only.' },
   moonbow: { name: 'Moonbow', icon: '🌙', types: ['verdant', 'aqua', 'prism', 'glacia'], scope: 'ground', night: true, base: 120, lore: 'A rainbow made of moonlight: pale, silvery and very rarely seen.', hint: 'Only on clear nights, on gentle worlds.' },
-  butterflies: { name: 'Butterfly Cloud', icon: '🦋', types: ['verdant', 'aqua', 'prism', 'mycel'], scope: 'ground', day: true, base: 85, lore: 'Hundreds of bright little wings, tumbling and looping together in the sunshine.', hint: 'Sunny days on garden-like worlds.' },
+  butterflies: { name: 'Butterfly Cloud', icon: '🦋', types: ['verdant', 'aqua', 'prism', 'mycel', 'greenhouse'], scope: 'ground', day: true, base: 85, lore: 'Hundreds of bright little wings, tumbling and looping together in the sunshine.', hint: 'Sunny days on garden-like worlds.' },
   glowingTide: { name: 'Glowing Tide', icon: '🌊', types: ['aqua', 'verdant', 'prism', 'dune'], scope: 'ground', night: true, biomes: ['beach'], base: 110, lore: 'The shallows light up blue with every ripple, as if the sea were full of stars.', hint: 'On the shore, at night.' },
   crystalChorus: { name: 'Crystal Chorus', icon: '🔔', types: ['prism', 'glacia'], scope: 'ground', base: 100, lore: 'The crystals start to hum, sending rings of light rolling across the ground.', hint: 'Crystal and frozen worlds. Listen for the chimes.' },
 

@@ -29,6 +29,7 @@ import { BALANCE, costOf } from './game/balance';
 import { ShipPet, separatePets, PET_COST, PET_LIMIT, AQUARIUM_MAX, DISMISS_HOLD } from './ship/pet';
 import type { Species } from './world/creatures';
 import { startWarpTunnel } from './ui/warpTunnel';
+import { PLANET_TYPES, type PlanetType } from './world/planetTypes';
 import { STAR, STARS, type StarKind } from './world/stars';
 import { catalogSections, isSighting, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
 
@@ -796,7 +797,10 @@ export class Game {
 
   /** This system's kind of star. (In dev builds, `?star=blackHole` tries one out.) */
   private pickStar(): StarKind {
-    const asked = new URLSearchParams(location.search).get('star');
+    const params = new URLSearchParams(location.search);
+    const worlds = params.get('worlds')?.split(',').filter((t) => t in PLANET_TYPES) as PlanetType['id'][] | undefined;
+    if (import.meta.env.DEV && worlds?.length) SolarSystem.debugWorlds = worlds;
+    const asked = params.get('star');
     return import.meta.env.DEV && asked && asked in STARS ? asked as StarKind : this.progress.starKind;
   }
 
@@ -1596,6 +1600,7 @@ export class Game {
     if (planet !== this.currentPlanet) {
       for (const p of this.sys.planets) for (const m of p.fogMaterials) { const want = p === planet; if ((m as THREE.MeshToonMaterial).fog !== want) { (m as THREE.MeshToonMaterial).fog = want; m.needsUpdate = true; } }
       this.currentPlanet = planet;
+      for (const c of this.sys.contents) if (c.planet !== planet) c.mist?.setActive(false);
       if (planet) {
         audio.setMood(planet.type.music.root, planet.type.music.scale);
         if (!this.visited.has(planet.index)) {
@@ -1610,6 +1615,7 @@ export class Game {
     if (planet) {
       const content = this.sys.contents[planet.index];
       const camLocal = planet.group.worldToLocal(this.camera.position.clone());
+      content.mist?.update(dt, this.time, camLocal, camLocal.length() - planet.R);
       content.focus.copy(this.mode === 'onfoot' ? this.surf.pos : this.ship.root.position);
       const playerHere = this.mode === 'onfoot' ? this.surf.pos : null;
       content.update(dt, {
@@ -1640,7 +1646,7 @@ export class Game {
     let planet: Planet | null = null;
     for (const p of this.sys.planets) {
       const d = cam.distanceTo(p.group.position);
-      p.atmosphere.visible = d > p.R * 1.22;
+      p.atmosphere.visible = d > p.R * 1.22 && !p.type.airless;
       if (d < p.R + SOI_ALT + 150) planet = p;
     }
     let night = 0;
@@ -1648,6 +1654,7 @@ export class Game {
       const rel = cam.clone().sub(planet.group.position);
       const alt = rel.length() - planet.R;
       density = 1 - smoothstep(planet.R * 0.05, planet.R * 0.9, alt);
+      if (planet.type.airless) density *= 0.3; // (hardly any sky: the stars show through, even by day)
       up = rel.normalize();
       this.sys.sky.update(cam, up, density, planet.type.sky);
       const sunDir = cam.clone().negate().normalize();
@@ -1655,7 +1662,7 @@ export class Game {
       this.sys.sky.horizonColor(this.fogColor);
       const fog = this.scene.fog as THREE.Fog;
       fog.color.copy(this.fogColor);
-      fog.far = THREE.MathUtils.lerp(60000, 2800 - 600 * night, density);
+      fog.far = THREE.MathUtils.lerp(60000, (2800 - 600 * night) / (planet.type.haze?.thickness ?? 1), density);
       fog.near = fog.far * 0.2;
       this.sys.ambient.intensity = (THREE.MathUtils.lerp(0.45, planet.type.nightAmbient + 0.15 * (1 - night), density * night) + density * 0.15) * STAR.ambient;
       this.sys.ambient.color.set(night > 0.5 ? '#9aa8ff' : '#e8e4ff');

@@ -46,6 +46,7 @@ export class Planet {
   terrainMat!: THREE.MeshToonMaterial;
   water: THREE.Mesh | null = null;
   atmosphere!: THREE.Mesh;
+  private craters: { x: number; y: number; z: number; r: number; depth: number }[] = [];
   lod!: THREE.LOD;
   /** Things that want per-frame updates while the player is near (creatures, flora, landmarks). */
   content: { update(dt: number, t: number): void } | null = null;
@@ -71,6 +72,12 @@ export class Planet {
     this.spinRate = (Math.PI * 2) / (rng.range(360, 540) * STAR.dayLength);
     this.tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0.3).normalize(), rng.range(0.1, 0.4));
     this.group.name = name;
+    // (only worlds that have them draw numbers for them, so every other seed comes out as it always did)
+    for (let i = 0; i < (type.craters ?? 0); i++) {
+      const [x, y, z] = rng.dir();
+      const r = rng.range(0.09, 0.26);
+      this.craters.push({ x, y, z, r, depth: r * this.R * rng.range(0.24, 0.38) });
+    }
   }
 
   /** Raw terrain height (metres above R) for a unit direction in planet-local space. */
@@ -85,6 +92,14 @@ export class Planet {
     if (t.dunes) {
       const d = 1 - Math.abs(this.noiseC(x * 14, y * 5, z * 14));
       h += d * d * t.dunes * smoothstep(-0.1, 0.2, c) * (1 - mMask);
+    }
+    for (const k of this.craters) {
+      const gap = 1 - (x * k.x + y * k.y + z * k.z);
+      if (gap > k.r * k.r * 2) continue; // (too far off to matter: the rim's gone by 1.4 radii)
+      const u = Math.sqrt(2 * gap) / k.r;
+      // a smooth bowl with a raised rim
+      if (u < 1) h -= k.depth * (1 - u * u);
+      h += k.depth * 0.3 * Math.exp(-(((u - 1) / 0.2) ** 2));
     }
     // gentle beaches: flatten heights near sea level
     const rel = h - this.seaLevel;
@@ -266,6 +281,11 @@ export class Planet {
         out.lerp(C.mid, smoothstep(hs * 0.3, hs * 0.75, h) * 0.8);
         if (biome === 'high') out.lerp(C.high, smoothstep(hs * 0.75, hs * 1.0, h));
       }
+    }
+    // crater floors are darker, so they show from orbit
+    for (const k of this.craters) {
+      const gap = 1 - (dir.x * k.x + dir.y * k.y + dir.z * k.z);
+      if (gap < k.r * k.r * 0.5) out.lerp(C.seabed, (1 - (2 * gap) / (k.r * k.r)) * 0.7);
     }
     // subtle speckle for richness
     const n = this.noiseC(dir.x * 60, dir.y * 60, dir.z * 60) * 0.04;

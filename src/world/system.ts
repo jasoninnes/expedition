@@ -15,6 +15,9 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)))
 /** The original kinds of world besides the garden. Older generators shuffle exactly this list, so it mustn't change or their seeds would too. */
 const CLASSIC: PlanetType['id'][] = ['dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
 
+/** Everything that can turn up in a system after your first (from generator version 5). */
+const LATER: PlanetType['id'][] = ['verdant', ...CLASSIC, 'greenhouse', 'barren'];
+
 /** Gated worlds tend to sit further out. (Each world draws its place once: a sort that draws random numbers as it goes depends on the browser's sort.) */
 function gatedOutward(types: PlanetType['id'][], rng: Rng) {
   const place = new Map(types.map((t) => [t, (PLANET_TYPES[t].requirement ? 1 : 0) + rng.range(-0.6, 0.6)]));
@@ -27,15 +30,16 @@ function gatedOutward(types: PlanetType['id'][], rng: Rng) {
  * Version 3 starts you with a garden world, one more you can visit without a suit and one that needs a suit (plus up to two
  * more of anything), so a first system can always be finished. After that, any 3–5 worlds: nothing's promised to be easy.
  * Version 4 brings different stars, and black holes bathe most of their worlds in radiation.
+ * Version 5 adds greenhouse and barren worlds, after your first system.
  */
 function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): PlanetType['id'][] {
   if (kind === 'blackHole') {
     const count = rng.int(3, 5);
     const irradiated = rng.int(2, count - 1);
-    const rest = rng.shuffle(['verdant', ...CLASSIC.filter((t) => t !== 'rad')] as PlanetType['id'][]).slice(0, count - irradiated);
+    const rest = rng.shuffle((version >= 5 ? LATER : ['verdant', ...CLASSIC]).filter((t) => t !== 'rad') as PlanetType['id'][]).slice(0, count - irradiated);
     return gatedOutward([...rest, ...Array<PlanetType['id']>(irradiated).fill('rad')], rng);
   }
-  if (version >= 3 && number > 1) return gatedOutward(rng.shuffle<PlanetType['id']>(['verdant', ...CLASSIC]).slice(0, rng.int(3, 5)), rng);
+  if (version >= 3 && number > 1) return gatedOutward(rng.shuffle<PlanetType['id']>(version >= 5 ? [...LATER] : ['verdant', ...CLASSIC]).slice(0, rng.int(3, 5)), rng);
   const others = rng.shuffle([...CLASSIC]);
   let types: PlanetType['id'][];
   if (version >= 3) {
@@ -53,7 +57,7 @@ function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): P
 }
 
 /** The current generator version (saved with each expedition, so older saves keep the systems they had). */
-export const SYSTEM_VERSION = 4;
+export const SYSTEM_VERSION = 5;
 
 /** The whole generated solar system. */
 export class SolarSystem {
@@ -66,6 +70,8 @@ export class SolarSystem {
   private sunLight2: THREE.PointLight | null = null;
   readonly ambient: THREE.AmbientLight;
   readonly rng: Rng;
+  /** Dev builds: `?worlds=barren,greenhouse` chooses the worlds to try out. */
+  static debugWorlds: PlanetType['id'][] | null = null;
 
   /** @param number which system this is on your journey (1 is where you start) */
   constructor(readonly seed: string, readonly scene: THREE.Scene, readonly version = SYSTEM_VERSION, readonly number = 1, readonly kind: StarKind = 'sun') {
@@ -83,7 +89,7 @@ export class SolarSystem {
   async build(onProgress: (f: number, label: string) => void) {
     const rng = this.rng;
     this.sky = new Sky(this.scene, rng.fork('sky'));
-    const types = pickTypes(rng, this.version, this.number, this.kind);
+    const types = SolarSystem.debugWorlds ?? pickTypes(rng, this.version, this.number, this.kind);
 
     const ungated = types.filter((t) => t !== 'verdant' && !PLANET_TYPES[t].requirement);
     const specials = new Map<string, Special>();

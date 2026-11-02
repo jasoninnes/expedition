@@ -31,7 +31,7 @@ export const ITEMS: Item[] = [
   { id: 'coldSuit', name: 'Thermal Suit', icon: '🧣', price: 500, desc: 'Cozy and warm. Lets you explore frozen worlds. Wear it from the suit locker by the airlock.' },
   { id: 'heatSuit', name: 'Heat Suit', icon: '🔥', price: 700, desc: 'Shiny and reflective. Lets you explore volcanic worlds. Wear it from the suit locker by the airlock.' },
   { id: 'radSuit', name: 'Radiation Suit', icon: '☢️', price: 650, desc: 'Lead-lined and very yellow. Lets you explore radioactive worlds. Wear it from the suit locker by the airlock.' },
-  { id: 'sporeMask', name: 'Gas Suit', icon: '🥽', price: 450, desc: 'Sealed up tight with air filters. Lets you explore fungal worlds full of spores. Wear it from the suit locker by the airlock.' },
+  { id: 'sporeMask', name: 'Gas Suit', icon: '🥽', price: 450, desc: 'Sealed up tight with air filters. Lets you explore fungal worlds full of spores, and steamy greenhouse worlds. Wear it from the suit locker by the airlock.' },
   { id: 'jetpack2', name: 'Turbo Jetpack', icon: '🚀', price: 300, desc: 'Double the jetpack fuel and faster flight.' },
   { id: 'engine2', name: 'Engine Upgrade', icon: '⚡', price: 400, desc: 'Faster boost and faster autopilot cruise.' },
   { id: 'engine3', name: 'Engine Upgrade II', icon: '🌠', price: 1100, desc: 'Even faster boost and autopilot. Whoosh!', requires: 'engine2' },

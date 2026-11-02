@@ -87,6 +87,7 @@ const SPECIAL_HINTS: Record<Special, string> = {
 /** Generate the creature roster for a planet. */
 export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: number): Species[] {
   const list: Species[] = [];
+  if (planet.type.fauna === 'none') return list;
   const waterOk = planet.hasLiquid && planet.type.water?.kind === 'water';
   // swimmers need a real sea to live in: some dry worlds' seas are tiny, or missing altogether
   const swim = waterOk && rng.chance(0.6) && planet.biomeShare('sea') > 0.03;

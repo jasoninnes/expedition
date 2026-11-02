@@ -13,7 +13,7 @@ export interface FloraSpec {
 }
 
 export interface PlanetType {
-  id: 'verdant' | 'dune' | 'glacia' | 'ember' | 'mycel' | 'aqua' | 'prism' | 'rad' | 'spooky';
+  id: 'verdant' | 'dune' | 'glacia' | 'ember' | 'mycel' | 'aqua' | 'prism' | 'rad' | 'spooky' | 'greenhouse' | 'barren';
   label: string;
   requirement?: ItemId;
   reqMessage?: string;
@@ -35,8 +35,14 @@ export interface PlanetType {
   music: { root: number; scale: number[] };
   /** Star chart dot colour, when the land colour doesn't say what the world is like (ocean worlds read as blue). */
   mapColor?: string;
-  /** Restyles the creature roster: Halloween monsters, or glowing radioactive mutants. */
-  fauna?: 'spooky' | 'radiant';
+  /** Restyles the creature roster: Halloween monsters, or glowing radioactive mutants. Or there's nobody there at all. */
+  fauna?: 'spooky' | 'radiant' | 'none';
+  /** How much thicker the air is than usual, closing in the view; with drifting mist in this colour. */
+  haze?: { thickness: number; mist: string };
+  /** No air to speak of: a black sky full of stars, even by day. */
+  airless?: boolean;
+  /** How many big impact craters pock the surface. */
+  craters?: number;
 }
 
 const MAJOR_PENTA = [0, 2, 4, 7, 9];
@@ -193,5 +199,38 @@ export const PLANET_TYPES: Record<PlanetType['id'], PlanetType> = {
     ],
     music: { root: 50, scale: HARMONIC_MINOR },
     fauna: 'spooky',
+  },
+  greenhouse: {
+    id: 'greenhouse', label: 'Greenhouse world', requirement: 'sporeMask',
+    reqMessage: "Outside it's sweltering, and the air is too thick to breathe. You need a Gas Suit to go outside.",
+    colors: { seabed: '#6f8f6a', sand: '#d8d29a', low: '#6fa85a', low2: '#94bd5f', mid: '#4f8f5f', high: '#6f8f7a', peak: '#c8d8b8', polar: '#d8e4c0' },
+    water: { color: '#6fc8a8', opacity: 0.86, kind: 'water' },
+    seaLevel: -2, bias: 0.04, continentAmp: 36, mountainAmp: 55, detailAmp: 4, freq: 1.35, polarCaps: false,
+    sky: { day: '#c8ddb0', horizon: '#eef0cc', sunset: '#f0c890', night: '#28382f' },
+    atmosphere: '#d0e8a0', nightAmbient: 0.62, mapColor: '#a8d878',
+    haze: { thickness: 3.2, mist: '#f0f4d8' },
+    flora: [
+      { kind: 'palm', count: 1500, biomes: ['low', 'beach'], colors: ['#4f9f58', '#6cb25a', '#3f8f60'], scale: [1.1, 2.1] },
+      { kind: 'bush', count: 3400, biomes: ['low', 'high', 'beach'], colors: ['#4f9a50', '#74b058', '#3f8a58'], scale: [0.9, 1.9] },
+      { kind: 'lollipop', count: 1300, biomes: ['low', 'high'], colors: ['#5fa858', '#8abf5a', '#e8a860'], scale: [1.1, 2.2] },
+      { kind: 'mushroom', count: 900, biomes: ['low'], colors: ['#f0b878', '#e88f8f', '#d8e088'], scale: [0.9, 2], glow: true },
+      { kind: 'flower', count: 3200, biomes: ['low'], colors: ['#ffb37a', '#ffe27a', '#ff8fb1', '#ffffff'], scale: [1, 1.8] },
+      { kind: 'tuft', count: 7000, biomes: ['low', 'high', 'beach'], colors: ['#6fae5a', '#94c060'], scale: [1, 1.9] },
+    ],
+    music: { root: 53, scale: LYDIAN },
+  },
+  barren: {
+    id: 'barren', label: 'Barren world',
+    colors: { seabed: '#55525f', sand: '#a8a4ac', low: '#9a96a0', low2: '#aaa6ae', mid: '#86828e', high: '#6f6c7a', peak: '#c8c6d0', polar: '#c8c6d0' },
+    water: null,
+    seaLevel: -200, bias: 0.12, continentAmp: 26, mountainAmp: 42, detailAmp: 5, freq: 1.6, polarCaps: false,
+    sky: { day: '#141424', horizon: '#3a3848', sunset: '#6a5a60', night: '#06060f' },
+    atmosphere: '#8a8898', nightAmbient: 0.5, mapColor: '#b8b4bc',
+    fauna: 'none', airless: true, craters: 26,
+    flora: [
+      { kind: 'rock', count: 2600, biomes: ['low', 'high', 'peak'], colors: ['#8a8692', '#73707c', '#a09ca6'], scale: [0.5, 3.2] },
+      { kind: 'crystal', count: 260, biomes: ['low', 'high'], colors: ['#c8c0e8', '#a8d8e8'], scale: [0.4, 1.1], glow: true },
+    ],
+    music: { root: 48, scale: WHOLE_TONE },
   },
 };
