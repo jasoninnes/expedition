@@ -861,8 +861,8 @@ class GlowingTide extends RareEvent {
 /** Starts, runs and ends rare events across the system. */
 export class EventManager {
   readonly active: RareEvent[] = [];
-  /** Reports come rarely (one every 5–10 minutes of play) so each one feels special. */
-  private nextAnnounce = 300 + Math.random() * 300;
+  /** Reports come rarely (one every 8–15 minutes of play) so each one feels special. */
+  private nextAnnounce = 480 + Math.random() * 420;
   private nextLocal = 90;
   private nextSpace = 60;
   onStart: ((e: RareEvent) => void) | null = null;
@@ -987,7 +987,7 @@ export class EventManager {
       const kinds = EVENT_KINDS.filter((k) => (EVENTS[k].scope === 'space') === space && this.possible(k, p) && !this.active.some((e) => e.kind === k));
       const e = kinds.length ? this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, true) : null;
       // if nothing could start (no suitable spot), try again shortly rather than waiting another 5–10 minutes
-      this.nextAnnounce = time + (e ? 300 + Math.random() * 300 : 20);
+      this.nextAnnounce = time + (e ? 480 + Math.random() * 420 : 20);
     }
     // surprises while exploring: something just starts happening nearby
     if (here?.playerDir && time > this.nextLocal) {

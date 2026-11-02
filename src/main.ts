@@ -173,7 +173,7 @@ export class Game {
     };
     addEventListener('pointerdown', startMusic);
     addEventListener('keydown', startMusic);
-    this.sys = new SolarSystem(this.progress.seed, this.scene);
+    this.sys = new SolarSystem(this.progress.seed, this.scene, this.progress.systemVersion);
     const fill = document.getElementById('load-fill')!;
     const label = document.getElementById('load-label')!;
     await this.sys.build((f, l) => { fill.style.width = `${Math.round(f * 100)}%`; label.textContent = l; });
@@ -399,8 +399,6 @@ export class Game {
       else if (this.targetLock) this.setAutopilot(this.targetLock);
       else this.ui.toast(`No target. Look at a planet and press ${KB('target')}, or open the star chart with ${KB('map')}`);
     }
-    // auto-land assist: holding down near the ground
-    if (flying && ship.canLand() && i.key('down') && ship.altitude() < 10) { ship.land(); }
 
     this.chaseCamera(dt);
     audio.setEngine(ship.throttle, Math.min(1, ship.speed / 400));
@@ -1315,7 +1313,9 @@ export class Game {
     if (pl) {
       const local = this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : ship.root.position.clone().normalize();
       const el = pl.sunElevation(local);
-      const tod = el > 0.25 ? '☀️ Day' : el > 0 ? '🌅 Golden hour' : el > -0.25 ? '🌆 Dusk' : '🌙 Night';
+      // the twilight before sunrise is pre-dawn; after sunset, dusk (the planet spins about its local Y)
+      const rising = pl.sunElevation(local.clone().applyAxisAngle(UP, pl.spinRate * 5)) > el;
+      const tod = el > 0.25 ? '☀️ Day' : el > 0 ? '🌅 Golden hour' : el > -0.25 ? (rising ? '🌄 Pre-dawn' : '🌆 Dusk') : '🌙 Night';
       ui.location(pl.name, `${pl.type.label} · ${tod}`);
     } else if (ship.station) ui.location('Home Station', ship.state === 'docked' ? 'Docked' : 'Nearby');
     else ui.location('Deep space', ship.autopilot ? `En route to ${ship.autopilot.name}` : 'Between worlds');
@@ -1550,9 +1550,9 @@ export class Game {
     const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
     const names = done.map((s) => `<b>${esc(s.title)}</b>`);
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-    const what = done.every((s) => s.planet)
-      ? 'Every creature, plant, landmark and view, all in your album.'
-      : done.some((s) => s.planet) ? 'Every last discovery, all in your album.' : 'Every planet in the sky, and a portrait of your trusty ship.';
+    const blurb = (s: CatalogSection) => (s.planet ? 'Every creature, plant, landmark and view' : s.key === 'space' ? 'Every world, moon and wonder, seen from space' : 'Every planet in the sky, and a portrait of your trusty ship');
+    const kinds = new Set(done.map(blurb));
+    const what = kinds.size === 1 ? `${[...kinds][0]}, all in your album.` : 'Every last discovery, all in your album.';
     const html = all
       ? `<div class="trophy">🌟</div><h2>Master Explorer!</h2><p>You completed ${list}, and with it the <b>entire catalog</b> of this solar system!</p><p>Nothing here has escaped your lens. Incredible work.</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`
       : `<div class="trophy">🏆</div><h2>Catalog complete!</h2><p>You completed ${list}!</p><p>${what}</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`;
@@ -1701,12 +1701,9 @@ export class Game {
   }
 
   private onEventStart(e: RareEvent) {
+    // surprises (on planets and out in space) are there for you to spot, or not
+    if (!e.announced) return;
     const space = e.info.scope === 'space';
-    if (!e.announced) {
-      // a surprise out in space: a nudge to go and look, without giving it away
-      if (space && this.mode !== 'onfoot') { audio.chime(2); this.ui.toast('✨ Something is drifting past outside… take a look out of a window!', false, 6000); }
-      return;
-    }
     audio.blip(true);
     const where = !space ? `on ${e.planet.name}` : e.info.where === 'sun' ? 'near the sun' : e.info.where === 'far' ? 'in a faraway star system: look for it from space' : `in space near ${e.planet.name}`;
     this.ui.toast(`📡 Reports of a ${e.info.icon} <b>${e.info.name}</b> ${where}! (star chart)`, false, 6000);

@@ -217,7 +217,7 @@ class Supernova extends SpaceEvent {
 // ---------------------------------------------------------------- star whale pod
 
 class WhalePod extends SpaceEvent {
-  private whales: { w: THREE.Group; tail: THREE.Group; fins: THREE.Object3D[]; a: number; h: number }[] = [];
+  private whales: { w: THREE.Group; tail: THREE.Group; fins: THREE.Object3D[]; a: number; h: number; r: number }[] = [];
   private songT = 3;
   private spin = new THREE.Quaternion();
   constructor(...a: SpaceArgs) {
@@ -229,13 +229,14 @@ class WhalePod extends SpaceEvent {
       // a grown-up or two, and a little one
       whale.scale.setScalar(i === n - 1 ? 4.5 : this.rng.range(6.5, 7.5));
       this.g.add(whale);
-      this.whales.push({ w: whale, tail, fins, a: (i / n) * 0.9, h: this.rng.range(-60, 60) });
+      // spread well out round the loop, at different heights and distances from its middle
+      this.whales.push({ w: whale, tail, fins, a: i * 0.6 + this.rng.range(-0.08, 0.08), h: this.rng.range(-150, 150), r: 700 + this.rng.range(-150, 180) });
     }
   }
   protected update(dt: number, t: number, cam: CamInfo) {
-    const R = 700;
     for (const k of this.whales) {
       // round and round in a big lazy loop, following one another
+      const R = k.r;
       const a = (t - this.start) * 0.035 + k.a;
       const p = new THREE.Vector3(Math.cos(a) * R, k.h + Math.sin(t * 0.3 + k.a * 5) * 20, Math.sin(a) * R).applyQuaternion(this.spin);
       const next = new THREE.Vector3(Math.cos(a + 0.02) * R, k.h, Math.sin(a + 0.02) * R).applyQuaternion(this.spin);

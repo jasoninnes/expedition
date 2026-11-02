@@ -56,6 +56,10 @@ export class Ship {
   private qFrom = new THREE.Quaternion();
   private qTo = new THREE.Quaternion();
   private legT = 1;
+  /** How much further each leg reaches down (metres) to touch the ground beneath it, and how far it has stretched so far. */
+  private legReach = [0, 0, 0, 0];
+  private legReachNow = [0, 0, 0, 0];
+  private legsFitted = false;
   private bank = 0;
   /** Set when something worth a sound/toast happened this frame. */
   events: string[] = [];
@@ -191,12 +195,30 @@ export class Ship {
     this.qFrom.copy(this.root.quaternion);
     _m.lookAt(new THREE.Vector3(), fwd, up);
     this.qTo.setFromRotationMatrix(_m);
+    this.fitLegs(this.animTo, this.qTo);
     this.anim = 0;
     this.state = 'landing';
     this.autopilot = null;
   }
 
+  /** For the ship resting at `pos`/`quat` (planet-local): how far must each leg stretch to reach the ground under it? */
+  private fitLegs(pos: THREE.Vector3, quat: THREE.Quaternion) {
+    const p = this.planet;
+    if (!p) return;
+    const m = new THREE.Matrix4().compose(pos, quat, new THREE.Vector3(1, 1, 1));
+    const inv = m.clone().invert();
+    this.model.legs.forEach((leg, i) => {
+      const foot = new THREE.Vector3(leg.position.x, -this.model.legHeight, leg.position.z).applyMatrix4(m);
+      const d = foot.normalize();
+      const ground = d.multiplyScalar(p.groundRadius(d)).applyMatrix4(inv);
+      this.legReach[i] = clamp(-this.model.legHeight - ground.y, 0, 8);
+    });
+    this.legsFitted = true;
+  }
+
   takeOff() {
+    this.legsFitted = false;
+    this.legReach.fill(0);
     this.animFrom.copy(this.root.position);
     this.animTo.copy(this.root.position).addScaledVector(_v.copy(this.root.position).normalize(), 22);
     this.anim = 0;
@@ -303,7 +325,18 @@ export class Ship {
     // legs extend when landed/landing or low and slow
     const wantLegs = this.state === 'landed' || this.state === 'landing' || (this.state === 'flying' && this.altitude() < 60 && this.speed < 40);
     this.legT += ((wantLegs ? 1 : 0) - this.legT) * damp(3, dt);
-    for (const l of this.model.legs) l.position.y = -1.4 + (1 - this.legT) * 1.6;
+    // set down on uneven ground, each leg stretches until its foot touches; they fold back up on take-off
+    if (this.state === 'landed' && !this.legsFitted) this.fitLegs(this.root.position, this.root.quaternion);
+    const resting = this.state === 'landed' || this.state === 'landing';
+    this.model.legs.forEach((l, i) => {
+      l.position.y = -1.4 + (1 - this.legT) * 1.6;
+      this.legReachNow[i] += ((resting ? this.legReach[i] : 0) - this.legReachNow[i]) * damp(2.5, dt);
+      const { strut, foot } = l.userData as { strut: THREE.Object3D; foot: THREE.Object3D };
+      const len = 2.2 + this.legReachNow[i];
+      strut.scale.y = len / 2.2;
+      strut.position.y = -len / 2;
+      foot.position.y = -len;
+    });
 
     // visual banking & engine flames
     const yawRate = input ? input.yaw : 0;

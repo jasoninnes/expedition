@@ -169,7 +169,12 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   if (extras) { tags.push(`+${extras} co-star${extras > 1 ? 's' : ''}`); mult *= 1 + extras * 0.15; }
   const isNew = !progress.known(primary.id);
   if (isNew) { tags.unshift('NEW!'); mult *= 2; }
-  else if (stars > progress.bestStars(primary.id)) { tags.unshift('Better shot!'); mult *= BALANCE.betterShot; }
+  else if (stars > progress.bestStars(primary.id)) {
+    // pays the difference between this shot and your best one so far (as first photos, so with the new-find bonus)
+    const was = progress.bestStars(primary.id);
+    tags.unshift(`Better shot! ${'★'.repeat(was)}→${'★'.repeat(stars)}`);
+    mult *= 2 * (1 - STAR_MULT[was] / STAR_MULT[stars]) * BALANCE.betterShot;
+  }
   else { tags.push('Duplicate'); mult *= BALANCE.duplicate; }
   tags.push(...sceneryTags);
   return {
@@ -251,10 +256,13 @@ export function spaceCatalog(planets: Planet[]): { id: string; name: string; hin
     { id: 'SP-sun', name: 'The sun, up close', hint: 'Fly as close to the sun as you dare (not too close!).', base: 80 },
     { id: 'SP-sunrise', name: 'Orbital sunrise', hint: 'From space, catch the sun peeking over the edge of a world.', base: 90 },
     { id: 'SP-pair', name: 'Two worlds', hint: 'Two planets in one shot, from space.', base: 70 },
-    { id: 'SP-family', name: 'Family portrait', hint: 'Four or more planets in one shot. You\'ll need to get far away…', base: 120 },
+    { id: 'SP-family', name: 'Family portrait', hint: `${familySize(planets) < 4 ? 'Every world in the system' : 'Four or more planets'} in one shot. You'll need to get far away…`, base: 120 },
   );
   return l;
 }
+
+/** How many worlds a family portrait needs: four, or every one of them in a smaller system. */
+const familySize = (planets: Planet[]) => Math.min(4, planets.length);
 
 /** Does a planet or the sun stand between two world points? (Skipping `except`, the body being photographed.) */
 export function bodyBlocks(planets: Planet[], from: THREE.Vector3, to: THREE.Vector3, except?: Planet): boolean {
@@ -306,7 +314,7 @@ function evaluateSpace(camera: THREE.PerspectiveCamera, progress: Progress, ctx:
     }
   }
   if (inView.length >= 2 && inView.filter((p) => size(p.group.position, p.R) >= 0.03).length >= 2) add('SP-pair', '🪐 Two worlds');
-  if (inView.length >= 4) add('SP-family', '👪 Family portrait');
+  if (inView.length >= familySize(planets)) add('SP-family', '👪 Family portrait');
 
   // the station
   const st = ctx.station;

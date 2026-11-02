@@ -163,6 +163,7 @@ export function buildShip(): ShipModel {
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), orange);
     foot.position.y = -2.2;
     leg.add(strut, foot);
+    leg.userData = { strut, foot }; // the ship stretches the strut to reach uneven ground
     leg.position.set(x, -1.4, z);
     hull.add(leg);
     legs.push(leg);

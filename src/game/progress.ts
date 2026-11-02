@@ -1,5 +1,6 @@
 import type { ItemId, SuitId } from './items';
 import type { Request } from './requests';
+import { SYSTEM_VERSION } from '../world/system';
 
 export interface Photo {
   id: number;
@@ -63,6 +64,9 @@ export class Progress {
   /** Ship interior lights (the switches in the cockpit and airlock). */
   lightsOn = true;
 
+  /** Which version of the system generator made this expedition's star system. */
+  systemVersion = SYSTEM_VERSION;
+
   constructor(seed: string) {
     this.seed = seed;
   }
@@ -89,7 +93,7 @@ export class Progress {
   save() {
     try {
       localStorage.setItem(KEY, JSON.stringify({
-        seed: this.seed, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
+        seed: this.seed, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
         suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pet: this.pet, wall: this.wall, pins: this.pins, requests: this.requests, nextRequestId: this.nextRequestId,
       }));
@@ -104,6 +108,8 @@ export class Progress {
       if (!raw) return null;
       const d = JSON.parse(raw);
       const p = new Progress(d.seed);
+      // saves from before systems had a version were made by the first generator
+      p.systemVersion = d.systemVersion ?? 1;
       Object.assign(p, { credits: d.credits, roll: d.roll ?? [], catalog: d.catalog ?? {}, bait: d.bait ?? 0, hydro: d.hydro ?? [0, 0, 0, 0], totalEarned: d.totalEarned ?? 0, nextPhotoId: d.nextPhotoId ?? 1, tutorialDone: !!d.tutorialDone });
       p.owned = new Set(d.owned ?? []);
       p.tips = new Set(d.tips ?? []);

@@ -123,7 +123,7 @@ export function rollTab(g: Game, body: HTMLElement, canSell: boolean) {
 function tagClass(t: string): string {
   if (t.includes('NEW!')) return 'new';
   if (t === 'Duplicate') return 'dup';
-  if (t === 'Better shot!') return 'better';
+  if (t.startsWith('Better shot!')) return 'better';
   return 'beh';
 }
 

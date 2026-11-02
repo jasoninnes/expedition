@@ -300,7 +300,7 @@ function spaceNotes(sys: SolarSystem, id: string, found: boolean): FieldNotes | 
     'SP-sun': ['☀️', 'The sun, close enough to feel warm through the glass.', 'Fly close to the sun and photograph it.', ['Head towards the middle of the star chart. The ship will stop you before it gets too hot.']],
     'SP-sunrise': ['🌄', 'Sunrise, seen from space: a sliver of light over the curve of a world.', 'The sun peeking over the edge of a world, from space.', ['Put a planet between you and the sun, then shift until the sun just peeks over its edge.']],
     'SP-pair': ['🪐', 'Two worlds, side by side in the dark.', 'Two planets in one shot.', ['Find a spot where a neighbouring world hangs near the planet you\'re visiting.']],
-    'SP-family': ['👪', 'The whole family: four or more worlds in one frame.', 'Four or more planets in one shot.', ['Fly far out, past the outermost orbit, and look back towards the sun with a wide view.']],
+    'SP-family': ['👪', 'The whole family of worlds, together in one frame.', sys.planets.length < 4 ? 'Every world in the system in one shot.' : 'Four or more planets in one shot.', ['Fly far out, past the outermost orbit, and look back towards the sun with a wide view.']],
   };
   const e = n[id];
   if (!e) return null;

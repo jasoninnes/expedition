@@ -238,7 +238,8 @@ export class ShipPet {
       case 'happy':
         if (player && !this.aquatic) this.faceToward(player.x, player.z, dt, 6);
         if (this.hops > 0 && this.alt <= 0.001 && this.vAlt <= 0) { this.vAlt = this.aquatic ? 1.6 : 2.6; this.hops--; }
-        if (this.timer <= 0 && this.alt <= 0.001) { this.state = 'idle'; this.timer = 1.5; }
+        // (flyers never touch down, so they don't wait for that)
+        if (this.timer <= 0 && (this.flying || this.alt <= 0.001)) { this.state = 'idle'; this.timer = 1.5; }
         break;
     }
 

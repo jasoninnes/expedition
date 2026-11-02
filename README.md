@@ -26,7 +26,7 @@ These are the defaults. Every keyboard control can be remapped on the Controls t
 
 ## Worlds and suits
 
-Each system has seven planets: the garden home world plus six of the other eight types (desert, ocean, crystal, spooky, frozen, volcanic, fungal, radioactive). Frozen, volcanic, fungal and radioactive worlds need the matching suit (Thermal, Heat, Gas, Radiation), bought at the station and worn from the suit locker by the airlock. You wear one suit at a time. Stepping out from the pilot seat (X) puts on the right suit automatically. Between 15 October and 7 November, new expeditions always include a spooky world.
+Each system has three to five planets: the garden home world plus two to four of the other eight types (desert, ocean, crystal, spooky, frozen, volcanic, fungal, radioactive). Expeditions saved before this change keep their seven-planet systems. Frozen, volcanic, fungal and radioactive worlds need the matching suit (Thermal, Heat, Gas, Radiation), bought at the station and worn from the suit locker by the airlock. You wear one suit at a time. Stepping out from the pilot seat (X) puts on the right suit automatically. Between 15 October and 7 November, new expeditions always include a spooky world.
 
 ## Code map
 
