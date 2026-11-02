@@ -28,6 +28,7 @@ import { PlayerModel } from './player/playerModel';
 import { BALANCE, costOf } from './game/balance';
 import { ShipPet, separatePets, PET_COST, PET_LIMIT, AQUARIUM_MAX, DISMISS_HOLD } from './ship/pet';
 import type { Species } from './world/creatures';
+import { startWarpTunnel } from './ui/warpTunnel';
 import { catalogSections, isSighting, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
 
 type Mode = 'pilot' | 'interior' | 'onfoot';
@@ -76,6 +77,9 @@ export class Game {
   private archiveMissing = false;
   private saveWarnAt = 0;
   private warping = false;
+  /** The warp's big moment is playing: the game is out of your hands, and the camera follows this script. */
+  private cine: { kind: 'depart' | 'arrive'; t: number; beat: number; carded: boolean; ending: boolean } | null = null;
+  private stopTunnel: (() => void) | null = null;
   /** The catalog id hanging in the cabin right now. */
   private wallShown: string | null = null;
   started = false;
@@ -173,7 +177,7 @@ export class Game {
 
     // The browser itself releases pointer lock on Esc (the key may never reach us), so losing the lock opens the pause menu.
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement && this.started && !this.ui.panelOpen && !this.ui.dialogOpen && !this.wantLock) {
+      if (!document.pointerLockElement && this.started && !this.ui.panelOpen && !this.ui.dialogOpen && !this.wantLock && !this.cine) {
         this.openPause();
         this.escGuard = performance.now();
       }
@@ -182,7 +186,7 @@ export class Game {
     canvas.addEventListener('click', () => { if (this.started && !this.ui.panelOpen && !this.input.locked) this.lock(); });
     // Esc closes the topmost window; only with nothing open does it bring up the pause menu
     addEventListener('keydown', (e) => {
-      if (e.code !== 'Escape' || e.repeat || !this.started) return;
+      if (e.code !== 'Escape' || e.repeat || !this.started || this.cine) return;
       if (performance.now() - this.escGuard < 300) return; // this same Esc just opened the pause menu via the lock release
       if (this.ui.dialogOpen) this.ui.closeDialog();
       else if (this.ui.panelOpen) this.ui.closePanel();
@@ -191,6 +195,12 @@ export class Game {
   }
 
   async init() {
+    // arriving from a warp: the view from inside it, while the new system loads
+    if (this.progress.firstLightDue) {
+      document.getElementById('title')!.classList.add('warping');
+      document.getElementById('load-label')!.textContent = 'Warping to a new star…';
+      this.stopTunnel = startWarpTunnel(document.getElementById('warp-tunnel') as HTMLCanvasElement);
+    }
     document.getElementById('seed-label')!.textContent = `system seed: ${this.progress.seed}${this.progress.systemNumber > 1 ? ` · system ${this.progress.systemNumber}` : ''}`;
     Progress.onSaveFailed = () => {
       if (performance.now() < this.saveWarnAt) return;
@@ -214,7 +224,10 @@ export class Game {
     this.sys = new SolarSystem(this.progress.systemSeed, this.scene, this.progress.systemVersion, this.progress.systemNumber);
     const fill = document.getElementById('load-fill')!;
     const label = document.getElementById('load-label')!;
-    await this.sys.build((f, l) => { fill.style.width = `${Math.round(f * 100)}%`; label.textContent = l; });
+    await this.sys.build((f, l) => {
+      fill.style.width = `${Math.round(f * 100)}%`;
+      if (!this.progress.firstLightDue) label.textContent = l;
+    });
     this.ship = new Ship(this.sys, this.scene);
     this.events = new EventManager(this.sys.planets, {
       scene: this.scene,
@@ -250,6 +263,12 @@ export class Game {
     label.textContent = this.progress.credits || Object.keys(this.progress.catalog).length ? 'Welcome back, Explorer!' : 'Your ship is ready.';
     document.getElementById('title-buttons')!.classList.remove('hidden');
     document.getElementById('btn-play')!.onclick = () => this.start();
+    if (this.progress.firstLightDue) {
+      // (browsers only allow sound and mouse control after a click, so a new page needs one before the show can begin)
+      label.textContent = 'A new star is just ahead…';
+      document.getElementById('btn-play')!.textContent = '✨ Step into First Light';
+      document.getElementById('btn-play')!.onclick = () => this.arrive();
+    }
     document.getElementById('btn-new')!.onclick = () => { if (confirm('Start a brand new solar system? Progress will be lost.')) this.newGame(); };
     let last = performance.now();
     const loop = (now: number) => {
@@ -340,6 +359,13 @@ export class Game {
   private update(dt: number) {
     this.time += dt;
     this.sys.update(this.time, dt);
+    if (this.cine) {
+      this.updateCine(dt);
+      this.updateEvents(dt);
+      this.updateWorld(dt);
+      audio.update();
+      return;
+    }
     this.handleGlobalKeys();
 
     switch (this.mode) {
@@ -780,7 +806,7 @@ export class Game {
     document.getElementById('warp-go')!.onclick = () => void this.warp();
   }
 
-  /** Jump: spend the charge, leave this system behind and arrive in the next one (a fresh page, so nothing of this system lingers). */
+  /** Jump: spend the charge and leave this system behind, then watch the station go. (The next system is a fresh page, so nothing of this one lingers.) */
   private async warp() {
     if (this.warping || !this.progress.has('warpCharge') || this.ship.state !== 'docked') { audio.error(); return; }
     this.warping = true;
@@ -789,9 +815,11 @@ export class Game {
     this.input.uiOpen = true;
     this.input.unlock();
     this.ui.fade(true);
-    audio.whoosh();
+    const pause = new Promise((r) => setTimeout(r, 650));
     if (await this.leaveSystem()) {
-      setTimeout(() => { location.href = location.pathname; }, 800);
+      await pause;
+      this.startCine('depart');
+      this.ui.fade(false);
       return;
     }
     this.warping = false;
@@ -799,6 +827,132 @@ export class Game {
     this.ui.fade(false);
     audio.error();
     this.ui.toast("The warp drive wouldn't start: your photos from this system couldn't be stored, so we've stayed put. Your charge is safe.", false, 8000);
+  }
+
+  private startCine(kind: 'depart' | 'arrive') {
+    this.cine = { kind, t: 0, beat: 0, carded: false, ending: false };
+    this.mode = 'pilot';
+    this.input.uiOpen = true;
+    this.events.quiet();
+    this.ui.show('hud', false);
+    if (kind === 'depart') audio.setEngine(0, 0);
+  }
+
+  /** You've clicked: out of the warp, and the show begins. */
+  private arrive() {
+    audio.start();
+    audio.setMood(57, [0, 2, 4, 7, 9]);
+    this.started = true;
+    this.stopTunnel?.();
+    this.ui.fade(false);
+    document.getElementById('title')!.classList.add('hidden');
+    const flash = document.getElementById('warp-flash')!;
+    flash.classList.add('on');
+    requestAnimationFrame(() => requestAnimationFrame(() => { flash.classList.add('out'); flash.classList.remove('on'); }));
+    this.sys.station.warpOffset = -90000;
+    this.sys.station.warpStretch = 14;
+    this.sys.station.warpCharge = 1;
+    audio.whoosh();
+    this.startCine('arrive');
+    this.lock(); // (while the click still counts: the cursor stays out of the picture)
+  }
+
+  private updateCine(dt: number) {
+    const c = this.cine!;
+    c.t += dt;
+    this.ship.update(dt, this.time, null);
+    if (c.kind === 'depart') this.updateDeparture(c);
+    else this.updateArrival(c);
+  }
+
+  /** Back away to see the whole station, its engines flare, and it's gone: about eight seconds. */
+  private updateDeparture(c: NonNullable<Game['cine']>) {
+    const st = this.sys.station, t = c.t;
+    const q = st.group.quaternion;
+    const base = st.centerAt(this.time, new THREE.Vector3());
+    const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(q).add(base);
+    const u = smoothstep(0, 4.2, t);
+    // out sideways first, to clear the great ring, then round behind the engines
+    const pos = at(38 + 300 * smoothstep(0, 2.1, t), 10 + 95 * u, 232 - 790 * u);
+    const charge = smoothstep(3, 7, t);
+    st.warpCharge = charge;
+    const jump = THREE.MathUtils.clamp((t - 7) / 1.1, 0, 1);
+    st.warpStretch = 1 + 13 * jump * jump;
+    st.warpOffset = 90000 * jump ** 4;
+    // the whole station rumbles as the drive winds up
+    pos.addScalar(Math.sin(this.time * 41) * charge * charge * 1.6);
+    audio.setEngine(charge, charge);
+    if (t > 3 + c.beat * 0.8 && c.beat < 5) { audio.thump(0.2 + c.beat * 0.09); c.beat++; }
+    if (t > 7 && c.beat < 6) { audio.whoosh(); c.beat = 6; }
+    if (t > 7.75 && c.beat < 7) { document.getElementById('warp-flash')!.classList.add('on'); c.beat = 7; }
+    if (t > 8.25 && !c.ending) {
+      c.ending = true;
+      location.href = location.pathname;
+    }
+    this.camera.position.copy(pos);
+    this.camera.up.set(0, 1, 0);
+    // from the ship to the whole station, then straight along its way
+    this.camera.lookAt(at(0, 0, 166).lerp(at(0, 0, 0), u).lerp(at(0, 0, 600), smoothstep(5, 7.5, t)));
+    this.camera.updateMatrixWorld();
+  }
+
+  /** The station drops out of warp, then the camera drifts round it until the new star comes into view: First Light. */
+  private updateArrival(c: NonNullable<Game['cine']>) {
+    const st = this.sys.station, t = c.t;
+    const q = st.group.quaternion;
+    const base = st.centerAt(this.time, new THREE.Vector3());
+    const braking = 1 - (1 - THREE.MathUtils.clamp(t / 1.4, 0, 1)) ** 3;
+    st.warpOffset = -90000 * (1 - braking);
+    st.warpStretch = 1 + 13 * (1 - braking) ** 2;
+    st.warpCharge = 1 - smoothstep(0.8, 3.5, t);
+    const toStar = base.clone().negate().normalize();
+    const side = new THREE.Vector3().crossVectors(toStar, THREE.Object3D.DEFAULT_UP).normalize();
+    const start = new THREE.Vector3(340, 70, 120).applyQuaternion(q).add(base);
+    const end = base.clone().addScaledVector(toStar, -560).addScaledVector(side, 260).add(new THREE.Vector3(0, 120, 0));
+    const u = smoothstep(2.4, 6.2, t);
+    const pos = start.lerp(end, u);
+    const look = base.clone().sub(pos).normalize().lerp(toStar, u).normalize();
+    this.camera.position.copy(pos);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(pos.clone().add(look));
+    this.camera.updateMatrixWorld();
+    if (t > 5 && !c.carded) {
+      c.carded = true;
+      this.firstLight();
+    }
+    if (t > 9.6 && !c.ending) {
+      c.ending = true;
+      this.ui.fade(true);
+      document.getElementById('first-light')!.classList.remove('on');
+    }
+    if (t > 10.3) {
+      this.cine = null;
+      st.warpOffset = 0;
+      st.warpStretch = 1;
+      st.warpCharge = 0;
+      this.input.uiOpen = false;
+      this.events.wake(this.time);
+      this.ui.show('hud', true);
+      this.ui.fade(false);
+      this.lock();
+      this.ui.toast(`Welcome to ${this.sys.starName}! 🌟 Your catalog starts afresh here.`, true, 5000);
+    }
+  }
+
+  /** Your first sight of this star: its name, and a bonus for getting here. */
+  private firstLight() {
+    const pr = this.progress;
+    const bonus = Math.round(BALANCE.firstLight);
+    pr.credits += bonus;
+    pr.totalEarned += bonus;
+    pr.firstLightDue = false;
+    pr.save();
+    audio.fanfare();
+    const card = document.getElementById('first-light')!;
+    card.querySelector('.fl-star')!.textContent = this.sys.starName;
+    card.querySelector('.fl-about')!.textContent = `System ${pr.systemNumber} · ${this.sys.planets.length} worlds to discover`;
+    card.querySelector('.fl-bonus')!.textContent = `+ ✦ ${bonus.toLocaleString()}`;
+    card.classList.add('on');
   }
 
   /** Dev helper: move straight on to the next system (console: game.debugWarp()). */

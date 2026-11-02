@@ -23,6 +23,12 @@ export class Station {
   readonly colliders: { c: THREE.Vector3; r: number }[] = [];
   private beacons: THREE.Sprite[] = [];
   private portGlows: THREE.Sprite[] = [];
+  private flares: THREE.Sprite[] = [];
+  private plumes: THREE.Mesh[] = [];
+  /** The warp: how charged the engines are (0..1), how stretched out the station is, and how far it's gone along its way (metres). */
+  warpCharge = 0;
+  warpStretch = 1;
+  warpOffset = 0;
   readonly angleOffset: number;
 
   constructor(readonly home: Planet) {
@@ -134,6 +140,20 @@ export class Station {
       glow.position.set(x, -14, -135.5);
       glow.rotation.y = Math.PI;
       this.group.add(glow);
+      // the big engines, for warping: a flare at the nozzle and a long plume behind it
+      const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#9ff6ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      flare.position.set(x, -14, -142);
+      flare.visible = false;
+      // (a cone, widest at the nozzle, that fades to nothing at its tip)
+      const plumeGeo = new THREE.ConeGeometry(10, 1, 20, 1, true).translate(0, 0.5, 0).rotateX(-Math.PI / 2);
+      const pos = plumeGeo.attributes.position;
+      plumeGeo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: pos.count * 3 }, (_, i) => (pos.getZ(Math.floor(i / 3)) > -0.5 ? 1 : 0)), 3));
+      const plume = new THREE.Mesh(plumeGeo, new THREE.MeshBasicMaterial({ color: '#9ff0ff', vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+      plume.position.set(x, -14, -136);
+      plume.visible = false;
+      this.group.add(flare, plume);
+      this.flares.push(flare);
+      this.plumes.push(plume);
     }
 
     for (let z = -110; z <= 130; z += 30) this.colliders.push({ c: new THREE.Vector3(0, 0, z), r: 40 });
@@ -157,6 +177,22 @@ export class Station {
     this.gangTube.visible = this.gangT > 0.02;
   }
 
+  private updateFlares(time: number) {
+    const c = this.warpCharge;
+    const on = c > 0.005;
+    const flicker = 1 + Math.sin(time * 37) * 0.06 + Math.sin(time * 61) * 0.05;
+    for (const f of this.flares) {
+      f.visible = on;
+      if (on) f.scale.setScalar((26 + c * c * 190) * flicker);
+    }
+    for (const p of this.plumes) {
+      p.visible = on;
+      if (!on) continue;
+      p.scale.z = (30 + c * c * 300) * flicker;
+      (p.material as THREE.MeshBasicMaterial).opacity = 0.2 + c * 0.5;
+    }
+  }
+
   centerAt(time: number, out: THREE.Vector3) {
     const o = this.home.orbit;
     const a = o.angle0 + o.angVel * time + this.angleOffset;
@@ -169,6 +205,9 @@ export class Station {
     const a = o.angle0 + o.angVel * time + this.angleOffset;
     // face along the orbit, tilted slightly, so the port faces "forward"
     this.group.rotation.set(0, -a, 0);
+    this.group.position.addScaledVector(new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion), this.warpOffset);
+    this.group.scale.z = this.warpStretch;
+    this.updateFlares(time);
     this.ring.rotation.z += dt * 0.05;
     this.gangT += (this.gangWant - this.gangT) * Math.min(1, dt * 1.5);
     this.placeGangway();

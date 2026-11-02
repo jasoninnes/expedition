@@ -30,7 +30,7 @@ Each system has three to five planets, from the garden world and eight other typ
 
 ## Warping to new systems
 
-Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor.
+Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor. The station's own engines carry you there, and your first sight of each new star (its First Light) pays a bonus.
 
 ## Code map
 

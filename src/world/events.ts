@@ -873,6 +873,18 @@ export class EventManager {
   private nextAnnounce = 480 + Math.random() * 420;
   private nextLocal = 90;
   private nextSpace = 60;
+  /** No more reports or surprises for now. */
+  quiet() {
+    this.nextAnnounce = this.nextLocal = this.nextSpace = Infinity;
+  }
+
+  /** Back to normal after `quiet`: the same timings as a new game. */
+  wake(time: number) {
+    this.nextAnnounce = time + 480 + Math.random() * 420;
+    this.nextLocal = time + 90;
+    this.nextSpace = time + 60;
+  }
+
   onStart: ((e: RareEvent) => void) | null = null;
   onEnd: ((e: RareEvent) => void) | null = null;
 

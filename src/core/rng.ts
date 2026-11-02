@@ -107,6 +107,15 @@ export function cuteName(rng: Rng): string {
   }
 }
 
+const S_A = ['Alta', 'Bel', 'Cor', 'Del', 'Ely', 'Fen', 'Isa', 'Lyra', 'Mira', 'Nov', 'Ori', 'Sera', 'Tala', 'Vega', 'Zeph'];
+const S_B = ['ra', 'mir', 'lux', 'nis', 'dara', 'lune', 'phel', 'thea', 'wyn'];
+export function starName(rng: Rng): string {
+  for (let i = 0; ; i++) {
+    const n = rng.pick(S_A) + rng.pick(S_B);
+    if (kidSafe(n) || i > 30) return n;
+  }
+}
+
 const P_A = ['Ver', 'Lum', 'Pell', 'Mor', 'Zan', 'Cael', 'Tio', 'Bram', 'Quil', 'Nim', 'Oro', 'Sel', 'Vash', 'Hal', 'Pim', 'Ery'];
 const P_B = ['ida', 'ora', 'ux', 'eth', 'anni', 'oko', 'ara', 'is', 'emo', 'ola', 'une', 'ith', 'ova', 'abel'];
 export function planetName(rng: Rng): string {

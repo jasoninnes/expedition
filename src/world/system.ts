@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Rng, planetName } from '../core/rng';
+import { Rng, planetName, starName } from '../core/rng';
 import { Planet } from './planet';
 import { PLANET_TYPES, type PlanetType } from './planetTypes';
 import { PlanetContent } from './planetContent';
@@ -116,6 +116,9 @@ export class SolarSystem {
   }
 
   get home() { return this.planets[1]; }
+
+  /** (From its own stream of numbers, so naming stars doesn't disturb what any seed generates.) */
+  get starName() { return starName(new Rng('star:' + this.seed)); }
 
   /** Which planet types a seed produces, without building anything (must mirror the start of build()). */
   static planTypes(seed: string, version = SYSTEM_VERSION, number = 1): PlanetType['id'][] {

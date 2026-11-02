@@ -17,6 +17,8 @@ export const BALANCE = {
   requestReward: 1,
   /** Multiplies shop prices. */
   prices: 1,
+  /** Paid when you first see each new star. */
+  firstLight: 500,
 };
 
 export const priceOf = (it: { price: number }) => Math.round(it.price * BALANCE.prices);

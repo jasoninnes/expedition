@@ -73,6 +73,8 @@ export class Progress {
   /** Which system of your journey you're in (1 is where you started), and which version of the generator made it. */
   systemNumber = 1;
   systemVersion = SYSTEM_VERSION;
+  /** You've warped in, but haven't had your first sight of this star yet. */
+  firstLightDue = false;
 
   /** Told when the game couldn't be saved. */
   static onSaveFailed: (() => void) | null = null;
@@ -100,6 +102,7 @@ export class Progress {
     // unsold photos still sell for what they were worth, but they're no longer of anything here
     this.roll = this.roll.map((p) => ({ ...p, subjectId: null, kind: 'none', scenery: [], planet: undefined, subjects: [], facts: [], isNew: false }));
     this.owned.delete('warpCharge');
+    this.firstLightDue = true;
     this.systemNumber++;
     this.systemVersion = SYSTEM_VERSION;
   }
@@ -126,7 +129,7 @@ export class Progress {
   save() {
     try {
       localStorage.setItem(KEY, JSON.stringify({
-        seed: this.seed, systemNumber: this.systemNumber, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
+        seed: this.seed, systemNumber: this.systemNumber, firstLightDue: this.firstLightDue, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
         suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
       }));
@@ -145,6 +148,7 @@ export class Progress {
       // saves from before systems had a version were made by the first generator
       p.systemVersion = d.systemVersion ?? 1;
       p.systemNumber = d.systemNumber ?? 1;
+      p.firstLightDue = !!d.firstLightDue;
       Object.assign(p, { credits: d.credits, roll: d.roll ?? [], catalog: d.catalog ?? {}, bait: d.bait ?? 0, hydro: d.hydro ?? [0, 0, 0, 0], totalEarned: d.totalEarned ?? 0, nextPhotoId: d.nextPhotoId ?? 1, tutorialDone: !!d.tutorialDone });
       p.owned = new Set(d.owned ?? []);
       p.tips = new Set(d.tips ?? []);
