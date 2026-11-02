@@ -4,6 +4,7 @@ import type { Species } from '../world/creatures';
 import { ACT_TAGS } from '../world/creatureRig';
 import { EVENTS, SPACE_KINDS, type EventKind, type RareEvent } from '../world/events';
 import { BALANCE } from './balance';
+import { STAR } from '../world/stars';
 
 /** How many regular requests the station's board holds, and how many you can have under way at once. */
 export const BOARD_SIZE = 6;
@@ -300,7 +301,7 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
       return make({ key: 'space-rings', icon: '💫', text: `The rings of <b>${p.name}</b> from space, seen from above or below`, difficulty: 'medium', base: 170, need: { scenery: `^SP-rings-${p.index}$` }, planet: p.index });
     },
     () => make({ key: 'station', icon: '🛰️', text: 'A portrait of Home Station from outside: the crew want a new picture for the wall', difficulty: 'easy', base: 90, need: { scenery: '^SP-station$' } }),
-    () => make({ key: 'sun', icon: '☀️', text: 'The sun, up close: fly in as near as the heat allows', difficulty: 'medium', base: 170, need: { scenery: '^SP-sun$' }, to: { x: 0, y: 0, z: 0 } }),
+    () => make({ key: 'sun', icon: STAR.icon, text: `${STAR.Word}, up close: fly in as near as the ${STAR.danger} allows`, difficulty: 'medium', base: 170, need: { scenery: '^SP-sun$' }, to: { x: 0, y: 0, z: 0 } }),
     () => make({ key: 'orbital-sunrise', icon: '🌄', text: 'An orbital sunrise: the sun peeking over the edge of a world, from space', difficulty: 'hard', base: 240, need: { scenery: '^SP-sunrise$' } }),
     () => (sys.planets.length > 1 ? make({ key: 'pair', icon: '🪐', text: 'Two worlds in one shot, from space', difficulty: 'medium', base: 160, need: { scenery: '^SP-pair$' } }) : null),
     () => make({ key: 'family', icon: '👪', text: 'A family portrait of the worlds in this system, from far out past the last orbit', difficulty: 'hard', base: 260, need: { scenery: '^SP-family$' }, extra: 60 }),
@@ -333,7 +334,7 @@ export function refillRequests(sys: SolarSystem, pr: Progress) {
 /** An urgent request for an announced event. */
 export function eventRequest(e: RareEvent, pr: Progress): Request {
   const info = EVENTS[e.kind];
-  const what = `the <b>${info.name}</b> ${info.scope !== 'space' ? `on <b>${e.planet.name}</b>` : info.where === 'sun' ? 'by the sun' : info.where === 'far' ? 'from space' : `in space near <b>${e.planet.name}</b>`}`;
+  const what = `the <b>${info.name}</b> ${info.scope !== 'space' ? `on <b>${e.planet.name}</b>` : info.where === 'sun' ? `by ${STAR.word}` : info.where === 'far' ? 'from space' : `in space near <b>${e.planet.name}</b>`}`;
   return {
     id: pr.nextRequestId++, kind: 'event', key: e.id, icon: info.icon, urgent: true, eventUid: e.uid, what,
     text: `Urgent: ${what}, before ${info.plural ? "they're gone" : "it's over"}!`,

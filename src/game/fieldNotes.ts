@@ -8,6 +8,7 @@ import { itemById } from './items';
 import { KB } from '../ui/ui';
 import { ACT_TAGS } from '../world/creatureRig';
 import { EVENTS, type EventKind } from '../world/events';
+import { STAR, STARS } from '../world/stars';
 
 /** What the catalog's details panel shows for one entry. Strings may contain markup (key badges, bold). */
 export interface FieldNotes {
@@ -296,7 +297,7 @@ function spaceNotes(sys: SolarSystem, id: string, found: boolean): FieldNotes | 
   }
   const n: Record<string, [string, string, string, string[]]> = {
     'SP-station': ['🛰️', 'Home Station: lights on, kettle on, always glad to see you.', 'The station, from outside.', ['Undock and look back at it through a window, while it fills a good part of the view.']],
-    'SP-sun': ['☀️', 'The sun, close enough to feel warm through the glass.', 'Fly close to the sun and photograph it.', ['Head towards the middle of the star chart. The ship will stop you before it gets too hot.']],
+    'SP-sun': [STAR.icon, `${STAR.Word}, as close as you'd want to get.`, `Fly close to ${STAR.word} and photograph it.`, ['Head towards the middle of the star chart. The ship will stop you before it gets too hot.']],
     'SP-sunrise': ['🌄', 'Sunrise, seen from space: a sliver of light over the curve of a world.', 'The sun peeking over the edge of a world, from space.', ['Put a planet between you and the sun, then shift until the sun just peeks over its edge.']],
     'SP-pair': ['🪐', 'Two worlds, side by side in the dark.', 'Two planets in one shot.', ['Find a spot where a neighbouring world hangs near the planet you\'re visiting.']],
     'SP-family': ['👪', 'The whole family of worlds, together in one frame.', sys.planets.length < 4 ? 'Every world in the system in one shot.' : 'Four or more planets in one shot.', ['Fly far out, past the outermost orbit, and look back towards the sun with a wide view.']],
@@ -311,7 +312,7 @@ function spaceNotes(sys: SolarSystem, id: string, found: boolean): FieldNotes | 
 function eventNotes(sys: SolarSystem, kind: EventKind, found: boolean): FieldNotes {
   const e = EVENTS[kind];
   const where = e.scope === 'space'
-    ? (e.where === 'sun' ? 'Out in space, by the sun' : e.where === 'far' ? 'A faraway star system (look from space)' : 'Out in space, between the worlds')
+    ? (e.star ? `Only around ${STARS[e.star].label.toLowerCase().replace(/^(a|an) /, '')}` : e.where === 'sun' ? `Out in space, by ${STAR.word}` : e.where === 'far' ? 'A faraway star system (look from space)' : 'Out in space, between the worlds')
     : sys.planets.filter((p) => e.types.includes(p.type.id)).map((p) => p.name).join(', ');
   const facts: [string, string][] = [['Where', where], ['When', e.night ? 'At night' : e.scope === 'sky' ? 'Any time (look up!)' : 'Any time']];
   return found

@@ -8,6 +8,7 @@ import { Station } from './station';
 import { Sky } from './sky';
 import { PlanetFeatures } from './features';
 import { LANDMARK_KINDS, pickLandmarks, type LandmarkKind } from './landmarks';
+import { STAR, setStar, binarySunAt, type StarKind } from './stars';
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
 
@@ -25,8 +26,15 @@ function gatedOutward(types: PlanetType['id'][], rng: Rng) {
  * Generator version 1 (older saves) made a garden world plus 6 others; version 2 a garden world plus 2–4 others.
  * Version 3 starts you with a garden world, one more you can visit without a suit and one that needs a suit (plus up to two
  * more of anything), so a first system can always be finished. After that, any 3–5 worlds: nothing's promised to be easy.
+ * Version 4 brings different stars, and black holes bathe most of their worlds in radiation.
  */
-function pickTypes(rng: Rng, version: number, number: number): PlanetType['id'][] {
+function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): PlanetType['id'][] {
+  if (kind === 'blackHole') {
+    const count = rng.int(3, 5);
+    const irradiated = rng.int(2, count - 1);
+    const rest = rng.shuffle(['verdant', ...CLASSIC.filter((t) => t !== 'rad')] as PlanetType['id'][]).slice(0, count - irradiated);
+    return gatedOutward([...rest, ...Array<PlanetType['id']>(irradiated).fill('rad')], rng);
+  }
   if (version >= 3 && number > 1) return gatedOutward(rng.shuffle<PlanetType['id']>(['verdant', ...CLASSIC]).slice(0, rng.int(3, 5)), rng);
   const others = rng.shuffle([...CLASSIC]);
   let types: PlanetType['id'][];
@@ -45,7 +53,7 @@ function pickTypes(rng: Rng, version: number, number: number): PlanetType['id'][
 }
 
 /** The current generator version (saved with each expedition, so older saves keep the systems they had). */
-export const SYSTEM_VERSION = 3;
+export const SYSTEM_VERSION = 4;
 
 /** The whole generated solar system. */
 export class SolarSystem {
@@ -54,21 +62,28 @@ export class SolarSystem {
   station!: Station;
   sky!: Sky;
   readonly sunLight: THREE.PointLight;
+  /** The second sun of a binary. */
+  private sunLight2: THREE.PointLight | null = null;
   readonly ambient: THREE.AmbientLight;
   readonly rng: Rng;
 
   /** @param number which system this is on your journey (1 is where you start) */
-  constructor(readonly seed: string, readonly scene: THREE.Scene, readonly version = SYSTEM_VERSION, readonly number = 1) {
+  constructor(readonly seed: string, readonly scene: THREE.Scene, readonly version = SYSTEM_VERSION, readonly number = 1, readonly kind: StarKind = 'sun') {
+    setStar(kind);
     this.rng = new Rng('system:' + seed);
-    this.sunLight = new THREE.PointLight('#fff4e0', 3.2, 0, 0);
+    this.sunLight = new THREE.PointLight(STAR.light, STAR.lightPower, 0, 0);
     this.ambient = new THREE.AmbientLight('#b8c4ff', 0.55);
     scene.add(this.sunLight, this.ambient);
+    if (kind === 'binary') {
+      this.sunLight2 = new THREE.PointLight('#bcdcff', 1.3, 0, 0);
+      scene.add(this.sunLight2);
+    }
   }
 
   async build(onProgress: (f: number, label: string) => void) {
     const rng = this.rng;
     this.sky = new Sky(this.scene, rng.fork('sky'));
-    const types = pickTypes(rng, this.version, this.number);
+    const types = pickTypes(rng, this.version, this.number, this.kind);
 
     const ungated = types.filter((t) => t !== 'verdant' && !PLANET_TYPES[t].requirement);
     const specials = new Map<string, Special>();
@@ -121,13 +136,18 @@ export class SolarSystem {
   get starName() { return starName(new Rng('star:' + this.seed)); }
 
   /** Which planet types a seed produces, without building anything (must mirror the start of build()). */
-  static planTypes(seed: string, version = SYSTEM_VERSION, number = 1): PlanetType['id'][] {
+  static planTypes(seed: string, version = SYSTEM_VERSION, number = 1, kind: StarKind = 'sun'): PlanetType['id'][] {
     const rng = new Rng('system:' + seed);
     rng.fork('sky');
-    return pickTypes(rng, version, number);
+    return pickTypes(rng, version, number, kind);
   }
 
   update(time: number, dt: number) {
+    this.sky.updateStar(time, dt);
+    if (this.sunLight2) {
+      binarySunAt(0, time, this.sunLight.position);
+      binarySunAt(1, time, this.sunLight2.position);
+    }
     for (const p of this.planets) p.update(time);
     this.station.update(time, dt);
   }

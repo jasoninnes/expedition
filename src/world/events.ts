@@ -5,6 +5,7 @@ import type { Planet } from './planet';
 import type { PlanetType, Biome } from './planetTypes';
 import type { PlanetContent } from './planetContent';
 import { Creature, type Species } from './creatures';
+import { STAR, type StarKind } from './stars';
 
 /** Rare events: spectacles that turn up on planets for a few minutes. Some are announced on the star chart, some just happen. */
 export type EventKind =
@@ -13,7 +14,9 @@ export type EventKind =
   | 'moonbow' | 'butterflies' | 'glowingTide'
   // out in space (see spaceEvents.ts)
   | 'spaceComet' | 'asteroids' | 'supernova' | 'whalePod' | 'worldTurtle' | 'nebula' | 'solarFlare' | 'starJellies'
-  | 'ghostShip' | 'roguePlanet' | 'wormhole' | 'mantas' | 'crystals' | 'lanterns' | 'probe' | 'dandelions';
+  | 'ghostShip' | 'roguePlanet' | 'wormhole' | 'mantas' | 'crystals' | 'lanterns' | 'probe' | 'dandelions'
+  // each kind of star has one of its own
+  | 'twinEclipse' | 'flareRibbons' | 'starNursery' | 'stardustSpiral';
 
 type PT = PlanetType['id'];
 const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
@@ -26,6 +29,8 @@ export interface EventInfo {
   scope: 'sky' | 'ground' | 'space';
   /** Space events: near the sun, or far away in another star system (default: near a planet). */
   where?: 'sun' | 'far';
+  /** Only around this kind of star: its signature. */
+  star?: StarKind;
   /** The name is plural ("Star Mantas"). */
   plural?: boolean;
   /** Only happens (and only shows) at night. */
@@ -74,6 +79,11 @@ export const EVENTS: Record<EventKind, EventInfo> = {
   lanterns: { name: 'Lantern Drift', icon: '🏮', types: ALL, scope: 'space', base: 130, lore: 'Thousands of little lanterns, let go at a festival down below, drifting up into space.', hint: 'Look just above the planet\'s atmosphere.' },
   probe: { name: 'Friendly Probe', icon: '🛰️', types: ALL, scope: 'space', base: 110, lore: 'A curious little probe, wandering the system on its own. It always turns to watch you go by. Beep boop!', hint: 'Tiny, and always on the move. Look for its soft golden glow, then get close.' },
   dandelions: { name: 'Star Dandelions', icon: '🌼', types: ALL, scope: 'space', plural: true, base: 120, lore: 'Fluffy star-seed puffs drifting along, glowing softly. Make a wish!', hint: 'Fit at least three puffs in one shot.' },
+
+  twinEclipse: { name: 'Twin Eclipse', icon: '🌘', types: ALL, scope: 'space', where: 'sun', star: 'binary', base: 190, lore: 'A wandering dark moon slides across one of the twin suns, and a ring of fire blazes out around it.', hint: 'Only around binary suns. Look towards them from anywhere in space.' },
+  flareRibbons: { name: 'Flare Ribbons', icon: '🎀', types: ALL, scope: 'space', where: 'sun', star: 'redDwarf', plural: true, base: 190, lore: 'Long, slow ribbons of fire looping off a red dwarf and curling back again, like a great burning flower.', hint: 'Only around red dwarfs. Fly in towards the star and fit them all in.' },
+  starNursery: { name: 'Star Nursery', icon: '🐣', types: ALL, scope: 'space', star: 'nebula', base: 190, lore: 'Inside a warm knot of cloud, baby stars are blinking on for the very first time.', hint: 'Only inside a nebula. Hang back a little and fit the whole cloud in.' },
+  stardustSpiral: { name: 'Stardust Spiral', icon: '🕳️', types: ALL, scope: 'space', where: 'sun', star: 'blackHole', base: 190, lore: 'A long ribbon of stardust, spiralling round and round on its way down into the dark.', hint: 'Only around black holes. Look towards the hole from anywhere in space.' },
 };
 export const SPACE_KINDS = (Object.keys(EVENTS) as EventKind[]).filter((k) => EVENTS[k].scope === 'space');
 export const EVENT_KINDS = Object.keys(EVENTS) as EventKind[];
@@ -893,6 +903,8 @@ export class EventManager {
   /** Can this event happen on this planet right now? (Parades and migrations need someone to march.) */
   private possible(kind: EventKind, p: Planet): boolean {
     if (!EVENTS[kind].types.includes(p.type.id)) return false;
+    if (EVENTS[kind].star && EVENTS[kind].star !== STAR.id) return false;
+    if (kind === 'solarFlare' && STAR.id === 'blackHole') return false; // (nothing to flare)
     if (kind === 'migration') return !!this.marcher(p, false);
     if (kind === 'ghostParade') return !!this.marcher(p, true);
     return true;
@@ -973,7 +985,7 @@ export class EventManager {
     const dur = announced ? 360 : 150;
     const rnd = () => new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.3, Math.random() - 0.5).normalize();
     let offset: THREE.Vector3;
-    if (info.where === 'sun') offset = rnd().multiplyScalar(1400);
+    if (info.where === 'sun') offset = rnd().multiplyScalar(STAR.radius);
     else if (info.where === 'far') offset = new THREE.Vector3(Math.random() - 0.5, 0.15 + Math.random() * 0.35, Math.random() - 0.5).normalize().multiplyScalar(150000);
     else if (near) offset = near.clone().sub(p.group.position);
     else {
@@ -1005,7 +1017,9 @@ export class EventManager {
       // about two in five reports are of something out in space
       const space = Math.random() < 0.4;
       const kinds = EVENT_KINDS.filter((k) => (EVENTS[k].scope === 'space') === space && this.possible(k, p) && !this.active.some((e) => e.kind === k));
-      const e = kinds.length ? this.start(kinds[Math.floor(Math.random() * kinds.length)], p, time, true) : null;
+      // this star's own signature comes up about half the time, when it's a report from space
+      const signature = space && Math.random() < 0.5 ? kinds.find((k) => EVENTS[k].star) : undefined;
+      const e = kinds.length ? this.start(signature ?? kinds[Math.floor(Math.random() * kinds.length)], p, time, true) : null;
       // if nothing could start (no suitable spot), try again shortly rather than waiting another 5–10 minutes
       this.nextAnnounce = time + (e ? 480 + Math.random() * 420 : 20);
     }
@@ -1030,7 +1044,7 @@ export class EventManager {
         const at = travel.pos.clone().addScaledVector(travel.dir, Math.max(2500, travel.speed * (12 + Math.random() * 8))).addScaledVector(side, 300 + Math.random() * 450);
         // not inside the sun, nor a planet
         const clear = at.length() > 3500 && this.planets.every((p) => p.group.position.distanceTo(at) > p.R * 3);
-        const kinds = SPACE_KINDS.filter((k) => !EVENTS[k].where && k !== 'lanterns' && !this.active.some((e) => e.kind === k));
+        const kinds = SPACE_KINDS.filter((k) => !EVENTS[k].where && k !== 'lanterns' && (!EVENTS[k].star || EVENTS[k].star === STAR.id) && !this.active.some((e) => e.kind === k));
         if (clear && kinds.length) {
           const near = this.planets.reduce((a, b) => (a.group.position.distanceTo(at) < b.group.position.distanceTo(at) ? a : b));
           this.start(kinds[Math.floor(Math.random() * kinds.length)], near, time, false, at);

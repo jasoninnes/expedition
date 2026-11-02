@@ -3,6 +3,7 @@ import { buildShip, type ShipModel } from './shipModel';
 import { damp, clamp, smoothstep } from '../core/rng';
 import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
+import { STAR } from '../world/stars';
 import type { SolarSystem } from '../world/system';
 import type { Collider } from '../core/physics';
 
@@ -405,7 +406,7 @@ export class Ship {
     const dir = toStop.clone().normalize();
     // gently steer around anything in the way (sun and other planets)
     const avoid = new THREE.Vector3();
-    const bodies: [THREE.Vector3, number][] = [[new THREE.Vector3(), 2600]];
+    const bodies: [THREE.Vector3, number][] = [[new THREE.Vector3(), STAR.keepOut + 600]];
     for (const p of this.sys.planets) if (p !== target) bodies.push([p.group.position, p.R * 2.4]);
     for (const [c, r] of bodies) {
       const rel = wp.clone().sub(c);
@@ -525,8 +526,8 @@ export class Ship {
     }
     if (!this.frame) {
       const d = this.root.position.length();
-      if (d < 2000) {
-        this.root.position.multiplyScalar(2000 / d);
+      if (d < STAR.keepOut) {
+        this.root.position.multiplyScalar(STAR.keepOut / d);
         const n = _v.copy(this.root.position).normalize();
         const vn = this.vel.dot(n);
         if (vn < 0) this.vel.addScaledVector(n, -vn * 1.5);

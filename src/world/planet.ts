@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { NoiseFunction3D } from 'simplex-noise';
 import { Rng, makeNoise, fbm, ridged, smoothstep, clamp } from '../core/rng';
 import { toonRamp } from '../core/gfx';
+import { STAR } from './stars';
 import type { Biome, PlanetType } from './planetTypes';
 import type { PlanetFeatures } from './features';
 
@@ -66,8 +67,8 @@ export class Planet {
     this.noiseB = makeNoise(rng);
     this.noiseC = makeNoise(rng);
     this.noiseM = makeNoise(rng);
-    // A "day" lasts 6–9 minutes.
-    this.spinRate = (Math.PI * 2) / rng.range(360, 540);
+    // A "day" lasts 6–9 minutes (longer around some stars).
+    this.spinRate = (Math.PI * 2) / (rng.range(360, 540) * STAR.dayLength);
     this.tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0.3).normalize(), rng.range(0.1, 0.4));
     this.group.name = name;
   }

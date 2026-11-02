@@ -166,6 +166,7 @@ button.ghost { background: transparent; color: var(--cream); border: 2px solid r
 .map-go { min-height: 44px; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .map-go .btn { font-size: 16px; padding: 10px 14px; }
 .map-go .btn .key { background: rgba(255,255,255,0.3); }
+.map-star { padding: 4px 8px 10px; font-size: 15px; }
 .map-warp { display: flex; flex-direction: column; }
 .map-warp:empty { display: none; }
 .map-warp .btn { font-size: 16px; padding: 10px 14px; }

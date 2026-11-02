@@ -4,6 +4,7 @@ import type { Progress } from './progress';
 import type { Planet } from '../world/planet';
 import { clamp, hashString } from '../core/rng';
 import { BALANCE } from './balance';
+import { STAR } from '../world/stars';
 
 export interface SceneryHit {
   id: string;
@@ -302,7 +303,6 @@ function eventHits(progress: Progress, ctx: SceneryContext): SceneryHit[] {
 
 // ---------------------------------------------------------------- space sights
 
-const SUN_R = 1400;
 
 /** The "Space sights" catalog: every planet from orbit (with its moon, and its rings, if it has them), the station, the sun… */
 export function spaceCatalog(planets: Planet[]): { id: string; name: string; hint: string; base: number }[] {
@@ -314,7 +314,7 @@ export function spaceCatalog(planets: Planet[]): { id: string; name: string; hin
   }
   l.push(
     { id: 'SP-station', name: 'Home Station from space', hint: 'Your home away from home, seen from outside.', base: 40 },
-    { id: 'SP-sun', name: 'The sun, up close', hint: 'Fly as close to the sun as you dare (not too close!).', base: 80 },
+    { id: 'SP-sun', name: `${STAR.Word}, up close`, hint: `Fly as close to ${STAR.word} as you dare (not too close!).`, base: 80 },
     { id: 'SP-sunrise', name: 'Orbital sunrise', hint: 'From space, catch the sun peeking over the edge of a world.', base: 90 },
     { id: 'SP-pair', name: 'Two worlds', hint: 'Two planets in one shot, from space.', base: 70 },
     { id: 'SP-family', name: 'Family portrait', hint: `${familySize(planets) < 4 ? 'Every world in the system' : 'Four or more planets'} in one shot. You'll need to get far away…`, base: 120 },
@@ -335,7 +335,7 @@ export function bodyBlocks(planets: Planet[], from: THREE.Vector3, to: THREE.Vec
     return _l.copy(from).addScaledVector(seg, t).distanceTo(c) < r;
   };
   for (const p of planets) if (p !== except && test(p.group.position, p.R + p.maxHeight * 0.5)) return true;
-  return to.lengthSq() > 1 && test(_p.set(0, 0, 0), SUN_R);
+  return to.lengthSq() > 1 && test(_p.set(0, 0, 0), STAR.blocks);
 }
 
 /** Space sights in frame: only out in space (well clear of every planet), and only what shows through a window. */
@@ -388,7 +388,7 @@ function evaluateSpace(camera: THREE.PerspectiveCamera, progress: Progress, ctx:
   // the sun: up close, and rising over the edge of a world
   const sun = _w.set(0, 0, 0);
   if (inFrame(camera, sun, 0.95)) {
-    if (camPos.length() < 6500 && visible(sun)) add('SP-sun', '☀️ The sun, up close');
+    if (camPos.length() < 6500 && visible(sun)) add('SP-sun', `${STAR.icon} ${STAR.Word}, up close`);
     const toSun = camPos.clone().negate().normalize();
     for (const p of inView) {
       const toP = p.group.position.clone().sub(camPos);

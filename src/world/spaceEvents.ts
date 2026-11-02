@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { glowTexture, toon, addOutline, rbox } from '../core/gfx';
 import { Rng } from '../core/rng';
 import { RareEvent, Swarm, inFrame, buildWhale, spaceFactories, UP, type CamInfo, type SpaceArgs } from './events';
+import { STAR, BINARY, binarySunAt } from './stars';
 
 /**
  * Rare events out in space: comets, whale pods, a turtle carrying a world… They turn up a few kilometres from a planet, or by
@@ -788,6 +789,139 @@ class Dandelions extends SpaceEvent {
   seen(camera: THREE.Camera, cam: CamInfo) { return this.count(camera, cam, this.puffs.map((k) => k.p), 25, 0.02) >= 3; }
 }
 
+// ---------------------------------------------------------------- twin eclipse (binary suns)
+
+class TwinEclipse extends SpaceEvent {
+  private moon: THREE.Mesh;
+  private corona: THREE.Sprite;
+  private flare: THREE.Sprite;
+  private sunNow = new THREE.Vector3();
+  constructor(...a: SpaceArgs) {
+    super(...a);
+    this.offset.set(0, 0, 0);
+    const size = BINARY[0].size;
+    this.moon = new THREE.Mesh(new THREE.CircleGeometry(size * 0.98, 48), new THREE.MeshBasicMaterial({ color: '#07050f', side: THREE.DoubleSide, fog: false }));
+    this.corona = glowSprite('#ffe2a0', size * 5, 0);
+    this.flare = glowSprite('#ffffff', size * 3, 0);
+    this.g.add(this.corona, this.moon, this.flare);
+  }
+  protected update(_dt: number, t: number, cam: CamInfo) {
+    binarySunAt(0, t, this.sunNow);
+    const toCam = _v.copy(cam.world).sub(this.sunNow).normalize();
+    // it crosses the sun's face once a minute, always between it and you, wherever you are
+    const across = Math.sin(((t - this.start) * Math.PI * 2) / 60) * BINARY[0].size * 2.4;
+    const side = new THREE.Vector3().crossVectors(toCam, UP).normalize();
+    this.moon.position.copy(this.sunNow).addScaledVector(toCam, BINARY[0].size + 40).addScaledVector(side, across);
+    this.moon.lookAt(cam.world);
+    const covered = 1 - THREE.MathUtils.smoothstep(Math.abs(across), 0, BINARY[0].size * 1.4);
+    this.corona.position.copy(this.sunNow);
+    this.flare.position.copy(this.moon.position).addScaledVector(side, -BINARY[0].size * Math.sign(across || 1));
+    (this.corona.material as THREE.SpriteMaterial).opacity = 0.25 + covered * 0.75;
+    (this.flare.material as THREE.SpriteMaterial).opacity = covered > 0.2 && covered < 0.8 ? 0.9 : 0;
+  }
+  focusWorld(out: THREE.Vector3) { return out.copy(this.sunNow); }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.sunNow, BINARY[0].size * 2, 0.03); }
+}
+
+// ---------------------------------------------------------------- flare ribbons (red dwarf)
+
+class FlareRibbons extends SpaceEvent {
+  private ribbons: { g: THREE.Group; ph: number; rate: number }[] = [];
+  constructor(...a: SpaceArgs) {
+    super(...a);
+    this.offset.set(0, 0, 0);
+    const R = STAR.radius, r = this.rng;
+    const count = 18;
+    for (let i = 0; i < count; i++) {
+      const g = new THREE.Group();
+      // low, wide loops of fire, like a great burning flower
+      const reach = r.range(420, 820);
+      const height = r.range(520, 1250);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-reach, -90, 0), new THREE.Vector3(-reach * 0.75, height * 0.75, 0), new THREE.Vector3(0, height, reach * 0.12), new THREE.Vector3(reach * 0.75, height * 0.75, 0), new THREE.Vector3(reach, -90, 0),
+      ]);
+      for (const [w, c, op] of [[r.range(22, 40), '#ffe9c0', 0.8], [85, '#ff8a4a', 0.28], [190, '#ff3a5a', 0.1]] as const) {
+        g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, w, 8), glowBasic(c, op)));
+      }
+      // spread evenly over the whole star (a golden spiral), each turned its own way
+      const y = 1 - ((i + 0.5) / count) * 2;
+      const a = i * 2.39996;
+      const d = new THREE.Vector3(Math.cos(a) * Math.sqrt(1 - y * y), y, Math.sin(a) * Math.sqrt(1 - y * y));
+      g.quaternion.setFromUnitVectors(UP, d);
+      g.rotateY(r.range(0, Math.PI));
+      g.position.copy(d).multiplyScalar(R * 0.97);
+      this.g.add(g);
+      this.ribbons.push({ g, ph: r.range(0, 6), rate: r.range(0.14, 0.28) });
+    }
+  }
+  protected update(_dt: number, t: number) {
+    for (const k of this.ribbons) k.g.scale.set(1, 0.7 + 0.3 * Math.sin((t - this.start) * k.rate + k.ph), 1);
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 3200, 0.06); }
+}
+
+// ---------------------------------------------------------------- star nursery (nebula)
+
+class StarNursery extends SpaceEvent {
+  private babies: { s: THREE.Sprite; ph: number; rate: number; size: number }[] = [];
+  constructor(...a: SpaceArgs) {
+    super(...a);
+    const r = this.rng;
+    for (let i = 0; i < 22; i++) {
+      const s = glowSprite(r.pick(['#ff7ac8', '#b06fff', '#6f9fff', '#ff9a8a']), r.range(300, 760), r.range(0.05, 0.12));
+      s.position.set(r.range(-1, 1) * 480, r.range(-1, 1) * 240, r.range(-1, 1) * 480);
+      this.g.add(s);
+    }
+    for (let i = 0; i < 40; i++) {
+      const size = r.range(36, 95);
+      const s = glowSprite(r.pick(['#ffffff', '#fff1a8', '#bfe8ff']), size, 0);
+      s.position.set(r.range(-1, 1) * 420, r.range(-1, 1) * 200, r.range(-1, 1) * 420);
+      this.g.add(s);
+      this.babies.push({ s, ph: r.range(0, 1), rate: r.range(0.04, 0.12), size });
+    }
+  }
+  protected update(_dt: number, t: number) {
+    // each one blinks on, burns bright for a while, and settles down to a twinkle
+    for (const b of this.babies) {
+      const u = (t * b.rate + b.ph) % 1;
+      const on = THREE.MathUtils.smoothstep(u, 0, 0.1) * (1 - THREE.MathUtils.smoothstep(u, 0.75, 1));
+      (b.s.material as THREE.SpriteMaterial).opacity = on * (0.75 + Math.sin(t * 5 + b.ph * 20) * 0.25);
+      b.s.scale.setScalar(b.size * (0.6 + on * 0.6 + (u < 0.12 ? (0.12 - u) * 14 : 0)));
+    }
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 560, 0.1); }
+}
+
+// ---------------------------------------------------------------- stardust spiral (black hole)
+
+class StardustSpiral extends SpaceEvent {
+  private dust = new Swarm(1400, 130);
+  constructor(...a: SpaceArgs) {
+    super(...a);
+    this.offset.set(0, 0, 0);
+    const near = new THREE.Color('#fff1d0'), far = new THREE.Color('#a88aff');
+    for (let i = 0; i < this.dust.n; i++) {
+      this.dust.data[i * 4] = Math.random();
+      this.dust.data[i * 4 + 1] = (Math.random() - 0.5) * 2;
+      this.dust.setColor(i, near.clone().lerp(far, Math.random()));
+    }
+    this.g.add(this.dust.points);
+    this.g.rotation.set(0.28, 0, 0.12);
+  }
+  protected update(_dt: number, t: number) {
+    const d = this.dust;
+    for (let i = 0; i < d.n; i++) {
+      // two arms winding in, faster and faster as they near the hole
+      const u = (d.data[i * 4] + t * 0.025) % 1;
+      const rad = STAR.radius * 1.15 + (1 - u) ** 1.6 * 6000;
+      const a = (i % 2) * Math.PI + (1 - u) * 11 + t * 0.12 + d.data[i * 4 + 1] * 0.22;
+      d.pos.set([Math.cos(a) * rad, d.data[i * 4 + 1] * (60 + (1 - u) * 240), Math.sin(a) * rad], i * 3);
+    }
+    d.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 4500, 0.06); }
+}
+
 // ---------------------------------------------------------------- registration
 
 Object.assign(spaceFactories, {
@@ -807,4 +941,8 @@ Object.assign(spaceFactories, {
   lanterns: (...a: SpaceArgs) => new Lanterns(...a),
   probe: (...a: SpaceArgs) => new Probe(...a),
   dandelions: (...a: SpaceArgs) => new Dandelions(...a),
+  twinEclipse: (...a: SpaceArgs) => new TwinEclipse(...a),
+  flareRibbons: (...a: SpaceArgs) => new FlareRibbons(...a),
+  starNursery: (...a: SpaceArgs) => new StarNursery(...a),
+  stardustSpiral: (...a: SpaceArgs) => new StardustSpiral(...a),
 });

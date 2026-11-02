@@ -1,6 +1,7 @@
 import type { ItemId, SuitId } from './items';
 import type { Request } from './requests';
 import { SYSTEM_VERSION } from '../world/system';
+import { starKindFor, type StarKind } from '../world/stars';
 
 /** A pet aboard ship: which animal it was rebuilt from, and what you called it. */
 export interface PetRecord { speciesId: string; name: string }
@@ -44,6 +45,7 @@ export interface Trophy {
   system: number;
   star: string;
   sun: string;
+  kind?: StarKind;
   worlds: { color: string; rings: boolean; moon: boolean }[];
 }
 
@@ -90,6 +92,11 @@ export class Progress {
 
   constructor(seed: string) {
     this.seed = seed;
+  }
+
+  /** The star here: only systems made by version 4 of the generator onwards are special, and never your first. */
+  get starKind(): StarKind {
+    return this.systemVersion >= 4 ? starKindFor(this.seed, this.systemNumber) : 'sun';
   }
 
   /** `seed` is your whole journey's; each system has its own, grown from it. */

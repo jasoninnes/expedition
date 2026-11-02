@@ -29,6 +29,7 @@ import { BALANCE, costOf } from './game/balance';
 import { ShipPet, separatePets, PET_COST, PET_LIMIT, AQUARIUM_MAX, DISMISS_HOLD } from './ship/pet';
 import type { Species } from './world/creatures';
 import { startWarpTunnel } from './ui/warpTunnel';
+import { STAR, STARS, type StarKind } from './world/stars';
 import { catalogSections, isSighting, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
 
 type Mode = 'pilot' | 'interior' | 'onfoot';
@@ -223,7 +224,7 @@ export class Game {
     };
     addEventListener('pointerdown', startMusic);
     addEventListener('keydown', startMusic);
-    this.sys = new SolarSystem(this.progress.systemSeed, this.scene, this.progress.systemVersion, this.progress.systemNumber);
+    this.sys = new SolarSystem(this.progress.systemSeed, this.scene, this.progress.systemVersion, this.progress.systemNumber, this.pickStar());
     const fill = document.getElementById('load-fill')!;
     const label = document.getElementById('load-label')!;
     await this.sys.build((f, l) => {
@@ -519,7 +520,7 @@ export class Game {
           audio.whoosh();
           break;
         case 'hot':
-          if (Math.random() < 0.02) this.ui.toast('☀️ Too hot! Steer away from the sun');
+          if (Math.random() < 0.02) this.ui.toast(STAR.danger === 'heat' ? `☀️ Too hot! Steer away from ${STAR.word}` : `🕳️ Too close! Steer away from ${STAR.word}`);
           break;
       }
     }
@@ -793,6 +794,12 @@ export class Game {
     return true;
   }
 
+  /** This system's kind of star. (In dev builds, `?star=blackHole` tries one out.) */
+  private pickStar(): StarKind {
+    const asked = new URLSearchParams(location.search).get('star');
+    return import.meta.env.DEV && asked && asked in STARS ? asked as StarKind : this.progress.starKind;
+  }
+
   /** Have you catalogued this whole system? */
   private finished() {
     return catalogSections(this.sys).every((s) => s.entries.every((e) => this.progress.catalog[e.id]));
@@ -806,6 +813,7 @@ export class Game {
       system: pr.systemNumber,
       star: this.sys.starName,
       sun: '#ffd27a',
+      kind: this.sys.kind,
       worlds: this.sys.planets.map((p) => ({ color: p.type.mapColor ?? p.type.colors.low, rings: !!p.features?.rings, moon: !!p.features?.moon })),
     });
     this.interior.setTrophies(pr.trophies);
@@ -960,7 +968,7 @@ export class Game {
       this.ui.show('hud', true);
       this.ui.fade(false);
       this.lock();
-      this.ui.toast(`Welcome to ${this.sys.starName}! 🌟 Your catalog starts afresh here.`, true, 5000);
+      this.ui.toast(`Welcome to ${this.sys.starName}! 🌟 ${STAR.welcome}`, true, 6000);
     }
   }
 
@@ -975,7 +983,7 @@ export class Game {
     audio.fanfare();
     const card = document.getElementById('first-light')!;
     card.querySelector('.fl-star')!.textContent = this.sys.starName;
-    card.querySelector('.fl-about')!.textContent = `System ${pr.systemNumber} · ${this.sys.planets.length} worlds to discover`;
+    card.querySelector('.fl-about')!.textContent = `${STAR.label} · System ${pr.systemNumber} · ${this.sys.planets.length} worlds to discover`;
     card.querySelector('.fl-bonus')!.textContent = `+ ✦ ${bonus.toLocaleString()}`;
     card.classList.add('on');
   }
@@ -1649,14 +1657,14 @@ export class Game {
       fog.color.copy(this.fogColor);
       fog.far = THREE.MathUtils.lerp(60000, 2800 - 600 * night, density);
       fog.near = fog.far * 0.2;
-      this.sys.ambient.intensity = THREE.MathUtils.lerp(0.45, planet.type.nightAmbient + 0.15 * (1 - night), density * night) + density * 0.15;
+      this.sys.ambient.intensity = (THREE.MathUtils.lerp(0.45, planet.type.nightAmbient + 0.15 * (1 - night), density * night) + density * 0.15) * STAR.ambient;
       this.sys.ambient.color.set(night > 0.5 ? '#9aa8ff' : '#e8e4ff');
     } else {
       this.sys.sky.update(cam, up, 0);
       const fog = this.scene.fog as THREE.Fog;
       fog.far = 1e9;
       fog.near = 1e8;
-      this.sys.ambient.intensity = 0.45;
+      this.sys.ambient.intensity = 0.45 * STAR.ambient;
       this.sys.ambient.color.set('#b8c4ff');
     }
     this.lantern.position.copy(cam);
@@ -2149,7 +2157,7 @@ export class Game {
     if (!e.announced) return;
     const space = e.info.scope === 'space';
     audio.blip(true);
-    const where = !space ? `on ${e.planet.name}` : e.info.where === 'sun' ? 'near the sun' : e.info.where === 'far' ? 'in a faraway star system: look for it from space' : `in space near ${e.planet.name}`;
+    const where = !space ? `on ${e.planet.name}` : e.info.where === 'sun' ? `near ${STAR.word}` : e.info.where === 'far' ? 'in a faraway star system: look for it from space' : `in space near ${e.planet.name}`;
     this.ui.toast(`📡 Reports of ${articleFor(e.info)}${e.info.icon} <b>${e.info.name}</b> ${where}! (star chart)`, false, 6000);
     const req = eventRequest(e, this.progress);
     // (you may still be holding the shot for the same event last time, waiting to sell it)

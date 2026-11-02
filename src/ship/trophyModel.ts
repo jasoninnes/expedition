@@ -24,10 +24,33 @@ export function buildTrophy(t: Trophy): { root: THREE.Group; orbiters: { pivot: 
   sys.position.y = 0.2;
   sys.rotation.x = 0.42;
   root.add(sys);
-  sys.add(new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 12), holoMat(t.sun, 1)));
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: t.sun, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
-  glow.scale.setScalar(0.17);
-  sys.add(glow);
+  const glow = (color: string, size: number, x = 0) => {
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
+    g.scale.setScalar(size);
+    g.position.x = x;
+    return g;
+  };
+  const star = (color: string, r: number, x = 0) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), holoMat(color, 1));
+    m.position.x = x;
+    return m;
+  };
+  // the same kind of star as the real thing
+  if (t.kind === 'binary') {
+    const pair = new THREE.Group();
+    pair.add(star('#ffe9a8', 0.026, -0.024), glow('#ffd27a', 0.11, -0.024), star('#bfe0ff', 0.018, 0.034), glow('#8fc4ff', 0.09, 0.034));
+    sys.add(pair);
+    orbiters.push({ pivot: pair, rate: 1.4 });
+  } else if (t.kind === 'blackHole') {
+    const disc = new THREE.Mesh(new THREE.RingGeometry(0.028, 0.058, 32), new THREE.MeshBasicMaterial({ color: '#ffb08a', transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+    disc.rotation.x = Math.PI / 2;
+    sys.add(new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), new THREE.MeshBasicMaterial({ color: '#0a0614' })), disc, glow('#b48aff', 0.15));
+  } else if (t.kind === 'redDwarf') {
+    sys.add(star('#ff7a4a', 0.042), glow('#ff5a3a', 0.2));
+  } else {
+    sys.add(star(t.sun, 0.036), glow(t.sun, 0.17));
+    if (t.kind === 'nebula') sys.add(glow('#d86fff', 0.42), glow('#5f8fff', 0.3, 0.06));
+  }
 
   t.worlds.forEach((w, i) => {
     const radius = THREE.MathUtils.lerp(0.075, 0.195, t.worlds.length > 1 ? i / (t.worlds.length - 1) : 0.5);

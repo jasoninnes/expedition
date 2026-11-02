@@ -12,6 +12,7 @@ import { fieldNotes } from '../game/fieldNotes';
 import { fills, isActive, activeCount, clockText, MAX_ACCEPTED } from '../game/requests';
 import { PET_COST, PET_LIMIT, AQUARIUM_MAX } from '../ship/pet';
 import { costOf } from '../game/balance';
+import { STAR } from '../world/stars';
 import type { PostcardPhoto } from '../main';
 
 const stars = (n: number) => (n ? '★'.repeat(n) + '☆'.repeat(3 - n) : '');
@@ -455,9 +456,11 @@ export function mapTab(g: Game, body: HTMLElement) {
     entries.set(t, entry);
     list.appendChild(entry);
   }
+  // which star this is, at the top
+  list.prepend(el(`<div class="map-star">${STAR.icon} <b>${esc(g.sys.starName)}</b> · ${STAR.label}</div>`));
   // reports from beyond the planets: by the sun, or in a faraway star system
   for (const e of g.events.active.filter((x) => x.announced && x.info.where)) {
-    list.prepend(el(`<div class="map-entry"><div class="map-event">📡 ${e.info.icon} ${e.info.name} ${e.info.where === 'sun' ? 'by the sun' : '· visible from anywhere in space'} · ${clock(e.timeLeft(g.time))} left</div></div>`));
+    list.prepend(el(`<div class="map-entry"><div class="map-event">📡 ${e.info.icon} ${e.info.name} ${e.info.where === 'sun' ? `by ${STAR.word}` : '· visible from anywhere in space'} · ${clock(e.timeLeft(g.time))} left</div></div>`));
   }
   select(g.ship.autopilot ?? g.mapSelection);
   // once the station's warp drive is charged: it only works with you docked, and at the controls
@@ -478,8 +481,8 @@ export function mapTab(g: Game, body: HTMLElement) {
     const X = (v: THREE.Vector3) => w / 2 + v.x * sc;
     const Y = (v: THREE.Vector3) => h / 2 + v.z * sc;
     c.clearRect(0, 0, w, h);
-    c.fillStyle = '#ffe9a0';
-    c.shadowColor = '#ffcf6a';
+    c.fillStyle = STAR.chartColor;
+    c.shadowColor = STAR.chartGlow;
     c.shadowBlur = 30;
     c.beginPath(); c.arc(w / 2, h / 2, 14 * devicePixelRatio, 0, Math.PI * 2); c.fill();
     c.shadowBlur = 0;
