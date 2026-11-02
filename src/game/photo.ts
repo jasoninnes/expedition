@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Subject } from './subject';
 import type { Progress } from './progress';
 import type { Planet } from '../world/planet';
-import { clamp } from '../core/rng';
+import { clamp, hashString } from '../core/rng';
 import { BALANCE } from './balance';
 
 export interface SceneryHit {
@@ -403,19 +403,21 @@ function evaluateSpace(camera: THREE.PerspectiveCamera, progress: Progress, ctx:
   return hits;
 }
 
+const sunView = (p: Planet, kind: 'sunrise' | 'sunset') => (kind === 'sunrise'
+  ? { id: `${p.index}-S-sunrise`, name: `Sunrise on ${p.name}`, hint: 'Catch the sun peeking over the horizon.', base: 45 }
+  : { id: `${p.index}-S-sunset`, name: `Sunset on ${p.name}`, hint: 'Catch the sun going down.', base: 45 });
+
 /** Catalog entries for scenery shots: per-planet ones, plus global ones (keyed 'global'). */
 export function sceneryCatalog(planets: Planet[]): Map<number | 'global', { id: string; name: string; hint: string; base: number }[]> {
   const out = new Map<number | 'global', { id: string; name: string; hint: string; base: number }[]>();
   for (const p of planets) {
-    const l = [
-      { id: `${p.index}-S-sunrise`, name: `Sunrise on ${p.name}`, hint: 'Catch the sun peeking over the horizon.', base: 45 },
-      { id: `${p.index}-S-sunset`, name: `Sunset on ${p.name}`, hint: 'Catch the sun going down.', base: 45 },
-      { id: `${p.index}-S-stars`, name: `Starry night on ${p.name}`, hint: 'Look up at the night sky.', base: 30 },
-    ];
+    const l: { id: string; name: string; hint: string; base: number }[] = [];
     const f = p.features;
     if (f?.rings) l.push({ id: `${p.index}-S-rings`, name: `Rings of ${p.name}`, hint: 'Something sweeps across the sky here…', base: 60 });
-    if (f?.moon) l.push({ id: `${p.index}-S-moon`, name: f.moonName, hint: 'Something drifts through the sky here…', base: 55 });
+    if (f?.moon) l.push({ id: `${p.index}-S-moon`, name: f.moonName, hint: 'Something orbits this world…', base: 55 });
     if (f?.aurora) l.push({ id: `${p.index}-S-aurora`, name: `Aurora over ${p.name}`, hint: 'Something dances near the poles at night…', base: 75 });
+    // a world with nothing special in its sky gets one of these instead
+    if (!l.length) l.push(sunView(p, hashString(p.name) % 2 ? 'sunrise' : 'sunset'));
     out.set(p.index, l);
   }
   out.set('global', [
@@ -447,7 +449,6 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
   const camPos = camera.getWorldPosition(new THREE.Vector3());
   const camLocal = planet.group.worldToLocal(camPos.clone());
   const up = camLocal.clone().normalize();
-  const fwdWorld = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
   const upWorld = up.clone().applyQuaternion(planet.group.quaternion);
 
@@ -459,11 +460,13 @@ function evaluateScenery(camera: THREE.PerspectiveCamera, planet: Planet, progre
       // is the sun climbing? (the planet spins about its local Y)
       const later = up.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), planet.spinRate * 5);
       const rising = planet.sunElevation(later) > el;
-      add(`${planet.index}-S-${rising ? 'sunrise' : 'sunset'}`, rising ? '🌄 Sunrise' : '🌅 Sunset');
+      const view = sunView(planet, rising ? 'sunrise' : 'sunset');
+      const label = rising ? '🌄 Sunrise' : '🌅 Sunset';
+      // not a catalog view on most worlds, so it earns nothing there, but requests for a sunset shot still need to see it
+      if (cat.some((x) => x.id === view.id)) add(view.id, label);
+      else hits.push({ id: view.id, name: view.name, label, value: 0, isNew: false });
     }
   }
-  // starry night: dark out and looking up
-  if (el < -0.2 && fwdWorld.dot(upWorld) > 0.5) add(`${planet.index}-S-stars`, '✨ Starry night');
 
   // other planets hanging in the sky
   for (const o of ctx.planets) {

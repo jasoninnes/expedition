@@ -27,7 +27,7 @@ import { PlayerModel } from './player/playerModel';
 import { BALANCE, priceOf } from './game/balance';
 import { ShipPet, separatePets, PET_COST, PET_LIMIT, AQUARIUM_MAX, DISMISS_HOLD } from './ship/pet';
 import type { Species } from './world/creatures';
-import { catalogSections, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
+import { catalogSections, isSighting, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
 
 type Mode = 'pilot' | 'interior' | 'onfoot';
 
@@ -68,6 +68,8 @@ export class Game {
   progress: Progress;
   mode: Mode = 'interior';
   time = 0;
+  /** The catalog id hanging in the cabin right now. */
+  private wallShown: string | null = null;
   started = false;
   paused = false;
   framing = false;
@@ -202,6 +204,9 @@ export class Game {
     });
     this.events.onStart = (e) => this.onEventStart(e);
     this.events.onEnd = (e) => this.onEventEnd(e);
+    // pinned clues for views that are no longer on the list come off
+    const listed = new Set(catalogSections(this.sys).flatMap((s) => s.entries.map((e) => e.id)));
+    this.progress.pins = this.progress.pins.filter((id) => !id.includes('-S-') || listed.has(id));
     // photos already taken go by each critter's current name (older saves may hold a name that's since changed)
     for (const c of this.sys.contents) for (const s of c.species) {
       const got = this.progress.catalog[s.id];
@@ -653,7 +658,7 @@ export class Game {
     });
     I.register({ id: 'cocoa', pos: new THREE.Vector3(3.5, 1.2, -1.4), radius: 1.0, label: () => `${KB('use')} Make cocoa`, action: () => { audio.blip(true); this.ui.toast('You make a warm mug of cocoa. ☕ So cozy.'); } });
     I.register({ id: 'bed', pos: new THREE.Vector3(-3.1, 0.7, 2.6), radius: 1.4, label: () => `${KB('use')} ${this.ship.autopilot ? `Nap until we reach ${this.ship.autopilot.name}` : this.ship.planet ? 'Sleep until ' + (this.isNightHere() ? 'morning' : 'night') : 'Take a nap'}`, action: () => this.sleep() });
-    I.register({ id: 'photos', pos: new THREE.Vector3(-2.5, 1.8, 4.85), radius: 1.2, label: () => `${KB('use')} Photo wall · choose your photos`, action: () => this.openPhotoWall() });
+    I.register({ id: 'photos', pos: new THREE.Vector3(-2.6, 1.65, 4.85), radius: 1.4, label: () => `${KB('use')} Photo wall · change your photo`, action: () => this.openPhotoWall() });
     I.register({
       id: 'cargo', pos: new THREE.Vector3(0.4, 1.6, 8.5), radius: 1.5, label: () => `${KB('use')} Equipment`,
       action: () => { this.ui.openPanel('cargo', 'Cargo Hold', [{ id: 'gear', label: 'Equipment' }], 'gear', (_t, b) => gearTab(this, b)); this.panelOpened(); },
@@ -1640,6 +1645,7 @@ export class Game {
     let discoveries = 0;
     const now = Date.now();
     const kept = new Set(Object.values(pr.catalog).map((c) => c.photoId));
+    const listed = new Set(sections.flatMap((s) => s.entries.map((e) => e.id)));
     for (const p of pr.roll) {
       total += p.value;
       if (p.subjectId) {
@@ -1651,7 +1657,8 @@ export class Game {
         }
       }
       for (const sc of p.scenery ?? []) {
-        if (!pr.catalog[sc.id]) { discoveries++; pr.catalog[sc.id] = { name: sc.name, stars: 0, thumb: p.thumb, planetName: p.planetName, at: now, photoId: p.id }; kept.add(p.id); }
+        // (a sunset on a world where that isn't a catalog view is only of interest to requests)
+        if (!pr.catalog[sc.id] && (listed.has(sc.id) || isSighting(sc.id))) { discoveries++; pr.catalog[sc.id] = { name: sc.name, stars: 0, thumb: p.thumb, planetName: p.planetName, at: now, photoId: p.id }; kept.add(p.id); }
       }
     }
     // full-size copies are only kept for photos the catalog still uses
@@ -1830,12 +1837,13 @@ export class Game {
     // aboard and out between the worlds, things sometimes drift across your path
     const ship = this.ship;
     const travelling = this.mode !== 'onfoot' && !ship.planet && !ship.station && (ship.state === 'flying' || !!ship.autopilot);
-    let travel: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null;
+    let travel: { pos: THREE.Vector3; dir: THREE.Vector3; speed: number } | null = null;
     if (travelling) {
       const pos = ship.worldPos();
       const vel = ship.vel.clone().applyQuaternion(ship.worldQuat().multiply(ship.root.quaternion.clone().invert()));
+      const speed = vel.length();
       const dir = vel.lengthSq() > 400 ? vel.normalize() : new THREE.Vector3(0, 0, -1).applyQuaternion(ship.worldQuat());
-      travel = { pos, dir };
+      travel = { pos, dir, speed };
     }
     this.events.update(dt, this.time, planet && cam ? { planet, cam, playerDir: this.mode === 'onfoot' ? this.surf.pos.clone().normalize() : null } : null, this.camera.position, travel);
   }
@@ -2062,23 +2070,24 @@ export class Game {
     return sec.entries.every((e) => !!this.progress.catalog[e.id] || snapped.has(e.id));
   }
 
-  /** Fill the cabin photo wall: pinned frames stay put, the rest follow the preset (most recent or highest rated). */
+  /** Hang the cabin's photo: your own choice, or whatever the preset picks (most recent or highest rated). */
   refreshPhotoWall() {
     const { catalog, wall } = this.progress;
     const order = Object.keys(catalog);
     const recency = (id: string) => catalog[id].at ?? order.indexOf(id);
-    const ranked = [...order].sort((a, b) => wall.preset === 'best'
-      ? catalog[b].stars - catalog[a].stars || recency(b) - recency(a)
-      : recency(b) - recency(a));
-    for (const s of wall.slots) if (s.pinned && (!s.id || !catalog[s.id])) s.pinned = false;
-    const taken = new Set(wall.slots.filter((s) => s.pinned).map((s) => s.id));
-    const pool = ranked.filter((id) => !taken.has(id));
-    for (const s of wall.slots) if (!s.pinned) s.id = pool.shift() ?? null;
-    this.interior.setPhotos(wall.slots.map((s) => (s.id ? catalog[s.id].thumb : null)));
+    if (wall.preset !== 'manual' || !wall.id || !catalog[wall.id]) {
+      wall.id = [...order].sort((a, b) => (wall.preset === 'best' ? catalog[b].stars - catalog[a].stars : 0) || recency(b) - recency(a))[0] ?? null;
+    }
+    if (wall.id === this.wallShown) return;
+    const id = this.wallShown = wall.id;
+    const got = id ? catalog[id] : null;
+    this.interior.setPhoto(got?.thumb ?? null);
+    // the thumbnail's too small for a frame this big: use the full-size copy, where there is one
+    if (got?.photoId !== undefined) void getPhoto(got.photoId).then((blob) => { if (blob && this.wallShown === id) this.interior.setPhoto(URL.createObjectURL(blob)); });
   }
 
   openPhotoWall() {
-    this.ui.openPanel('wall', 'Photo Wall', [{ id: 'wall', label: '🖼️ Frames' }], 'wall', (_t, b) => photoWallTab(this, b));
+    this.ui.openPanel('wall', 'Photo Wall', [{ id: 'wall', label: '🖼️ Your photo' }], 'wall', (_t, b) => photoWallTab(this, b));
     this.panelOpened();
   }
 }

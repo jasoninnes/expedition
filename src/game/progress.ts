@@ -36,8 +36,8 @@ export interface CatalogEntry {
   photoId?: number;
 }
 
-/** One frame on the cabin photo wall: a catalog id (or empty), and whether it's pinned against the presets. */
-export interface WallSlot { id: string | null; pinned: boolean }
+/** The cabin's photo: what chooses it (newest, best, or you), and the catalog id it's showing. */
+export interface PhotoWall { preset: 'recent' | 'best' | 'manual'; id: string | null }
 
 const KEY = 'expedition-save-v1';
 
@@ -59,8 +59,7 @@ export class Progress {
   tips = new Set<string>();
   /** The pet rebuilt by the Bio Reconstructor (a species you've photographed), if any. */
   pets: PetRecord[] = [];
-  /** Cabin photo wall: how unpinned frames are filled, and the six frames. */
-  wall: { preset: 'recent' | 'best'; slots: WallSlot[] } = { preset: 'recent', slots: Array.from({ length: 6 }, () => ({ id: null, pinned: false })) };
+  wall: PhotoWall = { preset: 'recent', id: null };
   /** The station's request board. */
   requests: Request[] = [];
   /** Requests that recently left the board, and the seconds of play until they can be offered again. */
@@ -123,7 +122,10 @@ export class Progress {
       p.lightsOn = d.lightsOn ?? true;
       // (saves from when you could only keep one pet have it as `pet`)
       p.pets = d.pets ?? (d.pet ? [d.pet] : []);
-      if (d.wall?.slots?.length === 6) p.wall = d.wall;
+      // (the wall used to have six frames: a pinned photo stays up, or else it carries on with the same preset)
+      const pinned = d.wall?.slots?.find((s: { id: string | null; pinned: boolean }) => s.pinned && s.id);
+      if (pinned) p.wall = { preset: 'manual', id: pinned.id };
+      else if (d.wall) p.wall = { preset: d.wall.preset ?? 'recent', id: d.wall.id ?? null };
       p.pins = d.pins ?? [];
       // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll);
       // regular ones from before requests had "needs" and time limits are simply replaced by new ones

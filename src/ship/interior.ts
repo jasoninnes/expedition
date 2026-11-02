@@ -54,7 +54,9 @@ export class Interior {
   readonly interactables: Interactable[] = [];
   private holo: THREE.Mesh;
   private plants: THREE.Group[] = [];
-  private photoFrames: THREE.Mesh[] = [];
+  private photoFrame!: THREE.Mesh;
+  private photoPic!: THREE.Mesh;
+  private photoUrl: string | null = null;
   private gear = new Map<ItemId, THREE.Object3D>();
   private screens: THREE.MeshToonMaterial[] = [];
   readonly windowGlass: THREE.Mesh[] = [];
@@ -248,19 +250,15 @@ export class Interior {
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), toon('#fff1a8', { emissive: '#ffe27a', emissiveIntensity: 1 }));
     lamp.position.set(-3.7, 1.2, 0.5);
     this.root.add(lamp);
-    // photo wall on the stateroom's back wall (facing -Z)
-    for (let i = 0; i < 6; i++) {
-      const frame = new THREE.Mesh(rbox(0.75, 0.62, 0.05, 0.02), toon('#ffffff'));
-      const col = i % 3, row = Math.floor(i / 3);
-      frame.position.set(-3.45 + col * 0.95, 1.4 + row * 0.8, 4.88);
-      this.root.add(frame);
-      const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.47), new THREE.MeshBasicMaterial({ color: '#d8d0e8' }));
-      pic.position.set(frame.position.x, frame.position.y + 0.03, 4.85);
-      pic.rotation.y = Math.PI;
-      pic.visible = false;
-      this.root.add(pic);
-      this.photoFrames.push(pic);
-    }
+    // one big photo on the stateroom's back wall (facing -Z), centred on the wall above the foot of the bed
+    this.photoFrame = new THREE.Mesh(rbox(1, 1, 0.05, 0.02), toon('#ffffff'));
+    this.photoFrame.position.set(-2.6, 1.65, 4.88);
+    this.photoPic = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#d8d0e8' }));
+    this.photoPic.position.set(-2.6, 1.65, 4.85);
+    this.photoPic.rotation.y = Math.PI;
+    this.photoPic.visible = false;
+    this.root.add(this.photoFrame, this.photoPic);
+    this.fitPhoto(1.6);
 
     // --- airlock (right rear) ---
     this.buildHatch(navy, glassMat);
@@ -1030,20 +1028,29 @@ export class Interior {
     });
   }
 
-  setPhotos(urls: (string | null)[]) {
-    this.photoFrames.forEach((f, i) => {
-      const url = urls[i];
-      const mat = f.material as THREE.MeshBasicMaterial;
-      if (!url) { f.visible = false; return; }
-      if (mat.userData.url === url) { f.visible = true; return; }
-      new THREE.TextureLoader().load(url, (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        mat.map = tex;
-        mat.color.set('#ffffff');
-        mat.needsUpdate = true;
-        mat.userData.url = url;
-        f.visible = true;
-      });
+  /** Size the frame to a photo's shape: as wide as fits comfortably on the wall, or as tall. */
+  private fitPhoto(aspect: number) {
+    const w = Math.min(1.9, 1.45 * aspect);
+    this.photoPic.scale.set(w, w / aspect, 1);
+    this.photoFrame.scale.set(w + 0.16, w / aspect + 0.16, 1);
+  }
+
+  /** Hang a photo (a data or blob URL), or none. */
+  setPhoto(url: string | null) {
+    this.photoUrl = url;
+    if (!url) { this.photoPic.visible = false; return; }
+    new THREE.TextureLoader().load(url, (tex) => {
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+      if (this.photoUrl !== url) { tex.dispose(); return; }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = this.photoPic.material as THREE.MeshBasicMaterial;
+      mat.map?.dispose();
+      mat.map = tex;
+      mat.color.set('#ffffff');
+      mat.needsUpdate = true;
+      const img = tex.image as { width: number; height: number };
+      this.fitPhoto(img.width / img.height);
+      this.photoPic.visible = true;
     });
   }
 

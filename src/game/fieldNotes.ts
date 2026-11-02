@@ -266,9 +266,8 @@ function sceneryNotes(sys: SolarSystem, id: string, found: boolean, pr: Progress
   const notes: Record<string, [string, string, string, string[]]> = {
     sunrise: ['🌅', `The first light of day on ${p.name}.`, 'Catch the sun peeking over the horizon.', ['Be outside as night turns to day, face the sun as it clears the horizon, and frame it.', bed]],
     sunset: ['🌇', `The sun going down over ${p.name}.`, 'Catch the sun going down.', ['Watch for 🌅 Golden hour, then face the sun as it touches the horizon and frame it.', bed]],
-    stars: ['✨', `The night sky over ${p.name}, full of stars.`, 'Look up at the night sky.', ['Wait for 🌙 Night, then point your camera up at the stars.', bed]],
     rings: ['💫', `The rings of ${p.name}, sweeping across the sky.`, 'Something sweeps across the sky here…', ['Look up from the surface and frame the rings across the sky.']],
-    moon: ['🌙', `${f?.moonName.replace(' (moon)', '') ?? 'A little moon'}, ${p.name}'s little moon.`, 'Something drifts through the sky here…', ['Look up from the surface and wait for it to drift into view.']],
+    moon: ['🌙', `${f?.moonName.replace(' (moon)', '') ?? 'A little moon'}, ${p.name}'s little moon.`, 'Something orbits this world…', ['Look up from the surface and wait for it to drift into view.']],
     aurora: ['🌌', `Shimmering curtains of light over ${p.name}'s poles.`, 'Something dances near the poles at night…', ['Head towards either pole at night and look up.', bed]],
   };
   const n = notes[m[2]];

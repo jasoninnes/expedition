@@ -633,62 +633,42 @@ export function requestsTab(g: Game, body: HTMLElement, atStation: boolean) {
   }
 }
 
-/** Cabin photo wall: six frames filled by a preset (most recent / highest rated), each frame pinnable or hand-picked. */
+/** The cabin's photo: the newest, the best, or (Manual) whichever one you click. */
 export function photoWallTab(g: Game, body: HTMLElement) {
   const { wall, catalog } = g.progress;
-  const rerender = () => { g.refreshPhotoWall(); g.progress.save(); body.innerHTML = ''; photoWallTab(g, body); };
   g.refreshPhotoWall();
   if (!Object.keys(catalog).length) {
     body.appendChild(el(`<div class="empty">No photos in your catalog yet.<br/>Sell some at the Home Station and they'll appear here.</div>`));
     return;
   }
-  const head = el(`<div class="bar-row"><div style="flex:1">Choose what hangs on your wall. <b>Pinned</b> frames stay put; the rest follow the preset.</div><div class="seg"></div></div>`);
+  const head = el(`<div class="bar-row"><div class="wall-note" style="flex:1"></div><div class="seg"></div></div>`);
+  const note = head.querySelector('.wall-note')!;
   const seg = head.querySelector('.seg')!;
-  for (const [id, label] of [['recent', '🕒 Most recent'], ['best', '⭐ Highest rated']] as const) {
-    const b = el(`<button class="${wall.preset === id ? 'on' : ''}">${label}</button>`) as HTMLButtonElement;
-    b.onclick = () => { wall.preset = id; audio.blip(); rerender(); };
+  const NOTES = { recent: 'Your wall shows your <b>most recent</b> photo.', best: 'Your wall shows your <b>highest rated</b> photo.', manual: 'Click any photo to hang it on your wall.' };
+  const choices = (['recent', 'best', 'manual'] as const).map((id) => {
+    const b = el(`<button>${{ recent: '🕒 Most recent', best: '⭐ Highest rated', manual: '✋ Manual' }[id]}</button>`) as HTMLButtonElement;
+    b.onclick = () => { wall.preset = id; audio.blip(); show(); };
     seg.appendChild(b);
-  }
+    return { id, b };
+  });
   body.appendChild(head);
   const grid = el('<div class="grid wall-grid"></div>');
-  wall.slots.forEach((slot, i) => {
-    const got = slot.id ? catalog[slot.id] : null;
-    const card = el(`<div class="card${slot.pinned ? ' pinned' : ''}">${got ? `<img src="${got.thumb}"/>` : '<div class="sil">🖼️</div>'}<div class="name">${got ? esc(got.name) : 'Empty frame'}</div><div class="meta">Frame ${i + 1}${got && got.stars ? ' · ' + stars(got.stars) : ''}</div><div class="wall-btns"></div></div>`);
-    const btns = card.querySelector('.wall-btns')!;
-    const pin = el(`<button class="btn ${slot.pinned ? 'pink' : ''}">${slot.pinned ? '📌 Pinned' : '📌 Pin'}</button>`) as HTMLButtonElement;
-    pin.disabled = !slot.id;
-    pin.onclick = () => { slot.pinned = !slot.pinned; audio.blip(slot.pinned); rerender(); };
-    const change = el(`<button class="btn teal">Change…</button>`) as HTMLButtonElement;
-    change.onclick = () => pickForFrame(g, body, i, rerender);
-    btns.append(pin, change);
+  const cards = Object.entries(catalog).reverse().map(([id, c]) => {
+    const card = el(`<div class="card pickable"><img src="${c.thumb}"/><div class="name">${esc(c.name)}</div><div class="meta">${esc(c.planetName)} ${stars(c.stars)}</div></div>`);
+    // (clicking a photo is always a choice of your own, whichever setting you were on)
+    card.onclick = () => { wall.preset = 'manual'; wall.id = id; audio.blip(true); show(); };
     grid.appendChild(card);
+    return { id, card };
   });
   body.appendChild(grid);
-}
-
-/** Choose any catalog photo for one frame (it gets pinned so the presets leave it alone). */
-function pickForFrame(g: Game, body: HTMLElement, i: number, done: () => void) {
-  const { wall, catalog } = g.progress;
-  body.innerHTML = '';
-  const head = el(`<div class="bar-row"><div style="flex:1;font-size:17px">Pick a photo for <b>frame ${i + 1}</b></div></div>`);
-  const back = el(`<button class="btn">Cancel</button>`) as HTMLButtonElement;
-  back.onclick = done;
-  head.appendChild(back);
-  body.appendChild(head);
-  const grid = el('<div class="grid"></div>');
-  for (const [id, c] of Object.entries(catalog).reverse()) {
-    const card = el(`<div class="card pickable"><img src="${c.thumb}"/><div class="name">${esc(c.name)}</div><div class="meta">${esc(c.planetName)} ${stars(c.stars)}</div></div>`);
-    card.onclick = () => {
-      // if it's already in another frame, swap the two
-      const other = wall.slots.find((s, k) => k !== i && s.id === id);
-      if (other) { other.id = wall.slots[i].id; other.pinned = !!other.id && other.pinned; }
-      wall.slots[i] = { id, pinned: true };
-      audio.blip(true);
-      done();
-    };
-    grid.appendChild(card);
-  }
-  body.appendChild(grid);
+  const show = () => {
+    g.refreshPhotoWall();
+    g.progress.save();
+    note.innerHTML = NOTES[wall.preset];
+    for (const { id, b } of choices) b.classList.toggle('on', wall.preset === id);
+    for (const { id, card } of cards) card.classList.toggle('hanging', wall.id === id);
+  };
+  show();
 }
 
 /** Bio Reconstructor: rebuild one of the animals you've photographed as a ship pet, or rename / release the current one. */

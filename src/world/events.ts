@@ -72,7 +72,7 @@ export const EVENTS: Record<EventKind, EventInfo> = {
   mantas: { name: 'Star Mantas', icon: '🪽', types: ALL, scope: 'space', plural: true, base: 140, lore: 'A flock of glowing mantas gliding through space on wide, slow wings.', hint: 'They glide in a big circle. Fit at least three in one shot.' },
   crystals: { name: 'Crystal Drift', icon: '💎', types: ALL, scope: 'space', base: 120, lore: 'Giant crystals tumbling slowly through space, glittering in the sunlight.', hint: 'Catch them with the sun shining through.' },
   lanterns: { name: 'Lantern Drift', icon: '🏮', types: ALL, scope: 'space', base: 130, lore: 'Thousands of little lanterns, let go at a festival down below, drifting up into space.', hint: 'Look just above the planet\'s atmosphere.' },
-  probe: { name: 'Friendly Probe', icon: '🛰️', types: ALL, scope: 'space', base: 110, lore: 'A curious little probe that came over to say hello. Beep boop!', hint: 'It likes to follow ships around. Look out of the window.' },
+  probe: { name: 'Friendly Probe', icon: '🛰️', types: ALL, scope: 'space', base: 110, lore: 'A curious little probe, wandering the system on its own. It always turns to watch you go by. Beep boop!', hint: 'Tiny, and always on the move. Look for its soft golden glow, then get close.' },
   dandelions: { name: 'Star Dandelions', icon: '🌼', types: ALL, scope: 'space', plural: true, base: 120, lore: 'Fluffy star-seed puffs drifting along, glowing softly. Make a wish!', hint: 'Fit at least three puffs in one shot.' },
 };
 export const SPACE_KINDS = (Object.keys(EVENTS) as EventKind[]).filter((k) => EVENTS[k].scope === 'space');
@@ -230,9 +230,6 @@ export abstract class RareEvent {
   focusWorld(out: THREE.Vector3): THREE.Vector3 {
     return this.planet.group.localToWorld(this.focusLocal(out));
   }
-
-  /** The ship is travelling (at `pos`, heading `dir`): surprises out in space keep pace with it (see spaceEvents.ts). */
-  travelWith(_pos: THREE.Vector3, _dir: THREE.Vector3, _dt: number) {}
 
   tick(dt: number, t: number, cam: CamInfo) {
     const u = (t - this.start) / (this.end - this.start);
@@ -982,9 +979,9 @@ export class EventManager {
 
   /**
    * @param here the planet the player is at (on foot or in the ship), with camera info; null in deep space
-   * @param travel aboard the ship out in space: where it is and which way it's heading (surprise space events turn up ahead)
+   * @param travel aboard the ship out in space: where it is, which way it's heading and how fast (surprise space events turn up ahead)
    */
-  update(dt: number, time: number, here: { planet: Planet; cam: CamInfo; playerDir: THREE.Vector3 | null } | null, camWorld: THREE.Vector3, travel: { pos: THREE.Vector3; dir: THREE.Vector3 } | null = null) {
+  update(dt: number, time: number, here: { planet: Planet; cam: CamInfo; playerDir: THREE.Vector3 | null } | null, camWorld: THREE.Vector3, travel: { pos: THREE.Vector3; dir: THREE.Vector3; speed: number } | null = null) {
     // end finished events
     for (let i = this.active.length - 1; i >= 0; i--) {
       const e = this.active[i];
@@ -1017,19 +1014,18 @@ export class EventManager {
       const busy = this.active.some((e) => e.info.scope === 'space' && !e.announced);
       if (!busy && Math.random() < 0.55) {
         const side = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.4, Math.random() - 0.5).projectOnPlane(travel.dir).normalize();
-        // ahead and off to one side: it keeps pace with the ship and slides back past the windows within a minute or two
-        const at = travel.pos.clone().addScaledVector(travel.dir, 1200 + Math.random() * 1000).addScaledVector(side, 300 + Math.random() * 450);
+        // ahead and off to one side, far enough off (however fast you're going) to grow into being and be spotted before you reach it
+        const at = travel.pos.clone().addScaledVector(travel.dir, Math.max(2500, travel.speed * (12 + Math.random() * 8))).addScaledVector(side, 300 + Math.random() * 450);
         // not inside the sun, nor a planet
         const clear = at.length() > 3500 && this.planets.every((p) => p.group.position.distanceTo(at) > p.R * 3);
         const kinds = SPACE_KINDS.filter((k) => !EVENTS[k].where && k !== 'lanterns' && !this.active.some((e) => e.kind === k));
         if (clear && kinds.length) {
           const near = this.planets.reduce((a, b) => (a.group.position.distanceTo(at) < b.group.position.distanceTo(at) ? a : b));
-          this.start(kinds[Math.floor(Math.random() * kinds.length)], near, time, false, at)?.travelWith(travel.pos, travel.dir, 0);
+          this.start(kinds[Math.floor(Math.random() * kinds.length)], near, time, false, at);
         }
       }
     }
     for (const e of this.active) {
-      if (travel && !e.announced) e.travelWith(travel.pos, travel.dir, dt);
       const cam = e.info.scope !== 'space' && here && here.planet === e.planet ? here.cam : { world: camWorld, local: null, up: UP, night: false };
       e.tick(dt, time, cam);
     }

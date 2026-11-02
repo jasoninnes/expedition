@@ -225,9 +225,7 @@ button.ghost { background: transparent; color: var(--cream); border: 2px solid r
 .name-form .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
 
 /* ---------- photo wall ---------- */
-.wall-grid .card.pinned { outline: 3px solid var(--pink); outline-offset: 2px; }
-.wall-btns { display: flex; gap: 6px; margin-top: 8px; }
-.wall-btns .btn { flex: 1; padding: 6px 8px; font-size: 13px; }
+.wall-grid .card.hanging { outline: 3px solid var(--pink); outline-offset: 2px; }
 
 /* ---------- pinned clues ---------- */
 #pins { position: absolute; top: 66px; left: 16px; display: flex; flex-direction: column; gap: 6px; max-width: 290px; }

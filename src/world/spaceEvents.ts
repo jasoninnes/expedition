@@ -4,8 +4,9 @@ import { Rng } from '../core/rng';
 import { RareEvent, Swarm, inFrame, buildWhale, spaceFactories, UP, type CamInfo, type SpaceArgs } from './events';
 
 /**
- * Rare events out in space: comets, whale pods, a turtle carrying a world… They float a few kilometres from a planet (and
- * follow it round its orbit), or by the sun, or far away in another star system. Importing this module registers them.
+ * Rare events out in space: comets, whale pods, a turtle carrying a world… They turn up a few kilometres from a planet, or by
+ * the sun, or far away in another star system, and then go their own way: to visit one, you have to fly there (and maybe give
+ * chase). Importing this module registers them.
  */
 
 const _v = new THREE.Vector3();
@@ -46,8 +47,10 @@ abstract class SpaceEvent extends RareEvent {
   /** Everything the event shows, positioned at the event's centre each frame. */
   protected g = new THREE.Group();
   protected rng: Rng;
-  /** Where it sits relative to its planet (or, by the sun or far away, relative to the middle of the system). */
+  /** Where it starts, relative to `from`. */
   protected offset: THREE.Vector3;
+  /** The fixed point in space it's measured from: where its planet was, or the middle of the system. (Lanterns alone stay with their planet.) */
+  private from: THREE.Vector3;
   /** Some events wander: world metres per second. */
   protected drift = new THREE.Vector3();
   protected now: number;
@@ -56,31 +59,16 @@ abstract class SpaceEvent extends RareEvent {
     const [kind, planet, start, end, announced, offset, hooks] = a;
     super(kind, planet, start, end, announced, null, hooks);
     this.offset = offset.clone();
+    this.from = kind === 'lanterns' ? planet.group.position : this.info.where ? new THREE.Vector3() : planet.group.position.clone();
     this.now = start;
     this.rng = new Rng(this.uid * 7727);
     hooks.scene.add(this.g);
     this.centre(this.g.position);
   }
 
-  /** A surprise keeps pace with the travelling ship, sliding slowly back past the windows; where it was last, once you stop. */
-  private pace: { rel: THREE.Vector3; vel: THREE.Vector3; at: THREE.Vector3 } | null = null;
-
-  travelWith(pos: THREE.Vector3, dir: THREE.Vector3, dt: number) {
-    if (this.announced) return;
-    if (!this.pace) {
-      const at = this.centre(new THREE.Vector3());
-      this.pace = { rel: at.clone().sub(pos), vel: dir.clone().multiplyScalar(-20), at };
-    }
-    this.pace.rel.addScaledVector(this.pace.vel, dt);
-    this.pace.at.copy(pos).add(this.pace.rel);
-  }
-
   /** The event's centre (world), right now. */
   protected centre(out: THREE.Vector3): THREE.Vector3 {
-    if (this.pace) out.copy(this.pace.at);
-    else if (this.info.where) out.copy(this.offset);
-    else out.copy(this.planet.group.position).add(this.offset);
-    return out.addScaledVector(this.drift, this.now - this.start);
+    return out.copy(this.from).add(this.offset).addScaledVector(this.drift, this.now - this.start);
   }
 
   focusWorld(out: THREE.Vector3) { return out.copy(this.g.position); }
@@ -128,11 +116,13 @@ abstract class SpaceEvent extends RareEvent {
 
 class GreatComet extends SpaceEvent {
   private tails: THREE.Object3D[] = [];
+  /** Radians per second round the sun. */
+  private orbit = 0;
   constructor(...a: SpaceArgs) {
     super(...a);
     // it swings round the sun, so there's some chasing to do
     const at = this.centre(new THREE.Vector3());
-    this.drift.set(-at.z, 0, at.x).normalize().multiplyScalar(this.rng.range(28, 40) * (this.rng.chance(0.5) ? 1 : -1));
+    this.orbit = (this.rng.range(60, 90) / Math.max(1, Math.hypot(at.x, at.z))) * (this.rng.chance(0.5) ? 1 : -1);
     this.g.add(glowSprite('#bff4ff', 300), glowSprite('#ffffff', 90));
     for (const [len, rad, op] of [[1800, 180, 0.22], [3000, 320, 0.1], [2400, 60, 0.35]] as const) {
       const cone = new THREE.ConeGeometry(rad, len, 18, 1, true).translate(0, -len / 2, 0);
@@ -142,6 +132,9 @@ class GreatComet extends SpaceEvent {
       this.g.add(tail);
       this.tails.push(tail);
     }
+  }
+  protected centre(out: THREE.Vector3) {
+    return super.centre(out).applyAxisAngle(UP, (this.orbit ?? 0) * (this.now - this.start));
   }
   protected update() {
     // the tail always streams away from the sun
@@ -158,6 +151,7 @@ class AsteroidDrift extends SpaceEvent {
   constructor(...a: SpaceArgs) {
     super(...a);
     const r = this.rng;
+    this.drift.set(...r.dir()).multiplyScalar(8);
     // a few lumpy rock shapes, reused
     const shapes = [0, 1, 2, 3].map(() => {
       const geo = new THREE.IcosahedronGeometry(1, 1);
@@ -224,6 +218,8 @@ class WhalePod extends SpaceEvent {
     super(...a);
     const n = this.rng.int(3, 4);
     this.spin.setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.rng.range(-0.3, 0.3));
+    // the whole pod swims along as it loops
+    this.drift.set(...this.rng.dir()).setY(0).normalize().multiplyScalar(12);
     for (let i = 0; i < n; i++) {
       const { whale, tail, fins } = buildWhale(this.rng);
       // a grown-up or two, and a little one
@@ -239,7 +235,8 @@ class WhalePod extends SpaceEvent {
       const R = k.r;
       const a = (t - this.start) * 0.035 + k.a;
       const p = new THREE.Vector3(Math.cos(a) * R, k.h + Math.sin(t * 0.3 + k.a * 5) * 20, Math.sin(a) * R).applyQuaternion(this.spin);
-      const next = new THREE.Vector3(Math.cos(a + 0.02) * R, k.h, Math.sin(a + 0.02) * R).applyQuaternion(this.spin);
+      // (facing the way it's really going: round the loop, plus the pod's own travel)
+      const next = new THREE.Vector3(Math.cos(a + 0.02) * R, k.h, Math.sin(a + 0.02) * R).applyQuaternion(this.spin).addScaledVector(this.drift, 0.02 / 0.035);
       k.w.position.copy(p);
       k.w.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(next, p, UP));
       k.tail.rotation.x = Math.sin(t * 0.8 + k.a * 4) * 0.3;
@@ -419,6 +416,7 @@ class StarJellies extends SpaceEvent {
   constructor(...a: SpaceArgs) {
     super(...a);
     const r = this.rng;
+    this.drift.set(...r.dir()).multiplyScalar(4);
     const bellGeo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
     for (let i = 0; i < 12; i++) {
       const c = r.pick(['#ff9fe0', '#9fd8ff', '#c8a8ff', '#9fffd8']);
@@ -640,6 +638,7 @@ class Crystals extends SpaceEvent {
   constructor(...a: SpaceArgs) {
     super(...a);
     const r = this.rng;
+    this.drift.set(...r.dir()).multiplyScalar(5);
     const geo = new THREE.OctahedronGeometry(1, 0);
     for (let i = 0; i < 26; i++) {
       const c = r.pick(['#9fe7ff', '#c4b0ff', '#ffb3e6', '#b8fff0', '#fff1a8']);
@@ -703,15 +702,11 @@ class Lanterns extends SpaceEvent {
 class Probe extends SpaceEvent {
   private probe = new THREE.Group();
   private light: THREE.Sprite;
-  private pos = new THREE.Vector3();
-  private side: THREE.Vector3;
+  private halo: THREE.Sprite;
   private beepT = 2;
-  private following = false;
   constructor(...a: SpaceArgs) {
     super(...a);
-    const r = this.rng;
-    this.pos.copy(this.g.position);
-    this.side = new THREE.Vector3(r.range(-1, 1), 0, r.range(-1, 1)).normalize();
+    this.drift.set(...this.rng.dir()).multiplyScalar(12);
     const gold = toon('#ffd27a');
     const body = ball(gold, 2.4, 2.4, 2.4, 0, 0, 0, 0.06);
     const dish = new THREE.Mesh(new THREE.SphereGeometry(3, 16, 8, 0, Math.PI * 2, 0, Math.PI / 3), toon('#ffffff', { side: THREE.DoubleSide }));
@@ -732,20 +727,14 @@ class Probe extends SpaceEvent {
     this.light.position.y = 6.2;
     this.probe.add(body, dish, ant, this.light);
     this.probe.scale.setScalar(1.6);
-    this.g.add(this.probe);
-  }
-  protected centre(out: THREE.Vector3) {
-    return this.pos ? out.copy(this.pos) : super.centre(out);
+    // tiny, so it wears a soft glow that shows from a long way off (and fades as you close in, to let you see it)
+    this.halo = glowSprite('#ffd27a', 220, 0.7);
+    this.g.add(this.probe, this.halo);
   }
   protected update(dt: number, t: number, cam: CamInfo) {
-    // it waits until you're close, then comes over and keeps you company
-    const d = this.pos.distanceTo(cam.world);
-    if (d < 2500) this.following = true;
-    if (this.following) {
-      const want = _v.copy(cam.world).addScaledVector(this.side, 45).add(new THREE.Vector3(0, 6, 0));
-      this.pos.lerp(want, 1 - Math.exp(-dt * (d > 300 ? 1.2 : 0.6)));
-    }
-    this.g.position.copy(this.pos);
+    // it goes its own way, but always turns to watch you go by
+    const d = this.g.position.distanceTo(cam.world);
+    (this.halo.material as THREE.SpriteMaterial).opacity = 0.7 * THREE.MathUtils.smoothstep(d, 80, 450);
     this.probe.lookAt(cam.world);
     this.probe.position.y = Math.sin(t * 1.2) * 1.2;
     this.light.visible = Math.sin(t * 5) > 0;
