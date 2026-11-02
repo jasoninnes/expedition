@@ -2,6 +2,9 @@ import type { ItemId, SuitId } from './items';
 import type { Request } from './requests';
 import { SYSTEM_VERSION } from '../world/system';
 
+/** A pet aboard ship: which animal it was rebuilt from, and what you called it. */
+export interface PetRecord { speciesId: string; name: string }
+
 export interface Photo {
   id: number;
   subjectId: string | null;
@@ -53,7 +56,7 @@ export class Progress {
   /** One-off tips already shown. */
   tips = new Set<string>();
   /** The pet rebuilt by the Bio Reconstructor (a species you've photographed), if any. */
-  pet: { speciesId: string; name: string } | null = null;
+  pets: PetRecord[] = [];
   /** Cabin photo wall: how unpinned frames are filled, and the six frames. */
   wall: { preset: 'recent' | 'best'; slots: WallSlot[] } = { preset: 'recent', slots: Array.from({ length: 6 }, () => ({ id: null, pinned: false })) };
   /** The station's request board. */
@@ -95,7 +98,7 @@ export class Progress {
       localStorage.setItem(KEY, JSON.stringify({
         seed: this.seed, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
-        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pet: this.pet, wall: this.wall, pins: this.pins, requests: this.requests, nextRequestId: this.nextRequestId,
+        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, pins: this.pins, requests: this.requests, nextRequestId: this.nextRequestId,
       }));
     } catch (e) {
       console.warn('Save failed', e);
@@ -114,7 +117,8 @@ export class Progress {
       p.owned = new Set(d.owned ?? []);
       p.tips = new Set(d.tips ?? []);
       p.lightsOn = d.lightsOn ?? true;
-      p.pet = d.pet ?? null;
+      // (saves from when you could only keep one pet have it as `pet`)
+      p.pets = d.pets ?? (d.pet ? [d.pet] : []);
       if (d.wall?.slots?.length === 6) p.wall = d.wall;
       p.pins = d.pins ?? [];
       // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll)

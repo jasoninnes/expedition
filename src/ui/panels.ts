@@ -10,7 +10,7 @@ import { catalogSections, isSighting, type CatalogSection } from '../game/catalo
 import { EVENTS, type EventKind } from '../world/events';
 import { fieldNotes } from '../game/fieldNotes';
 import { fills } from '../game/requests';
-import { PET_COST } from '../ship/pet';
+import { PET_COST, PET_LIMIT, AQUARIUM_MAX } from '../ship/pet';
 import { priceOf } from '../game/balance';
 import type { PostcardPhoto } from '../main';
 
@@ -666,20 +666,25 @@ function pickForFrame(g: Game, body: HTMLElement, i: number, done: () => void) {
 /** Bio Reconstructor: rebuild one of the animals you've photographed as a ship pet, or rename / release the current one. */
 export function reconstructorTab(g: Game, body: HTMLElement) {
   const pr = g.progress;
-  const pet = g.pet;
-  const head = el(`<div class="bar-row"><div style="flex:1;font-size:17px">${pet
-    ? `🐾 Your pet: <b>${esc(pet.name)}</b> <span class="meta">(${esc(pet.species.name)} from ${esc(pet.species.planet.name)}${pet.aquatic ? ', in the aquarium' : ''})</span>`
-    : 'No pet yet. Rebuild one of the animals you\'ve photographed!'}</div></div>`);
-  if (pet) {
-    const rn = el(`<button class="btn">Rename</button>`) as HTMLButtonElement;
-    rn.onclick = () => nameForm(g, body, `Rename ${pet.name}`, pet.name, 'Save', (n) => { g.renamePet(n); body.innerHTML = ''; reconstructorTab(g, body); });
-    const rl = el(`<button class="btn">Release</button>`) as HTMLButtonElement;
-    rl.onclick = () => { if (confirm(`Send ${pet.name} back into the photo archive? Their photo stays in your catalog.`)) { g.releasePet(); body.innerHTML = ''; reconstructorTab(g, body); } };
-    head.append(rn, rl);
+  const aboard = g.pets.map((p) => p.pet).filter((p) => p.solid);
+  body.appendChild(el(`<div class="bar-row"><div style="flex:1;font-size:17px">${aboard.length
+    ? `🐾 <b>Your pets</b> <span class="meta">${aboard.length} of ${PET_LIMIT}</span>`
+    : 'No pets yet. Rebuild one of the animals you\'ve photographed!'}</div></div>`));
+  if (aboard.length) {
+    const roster = el('<div class="pet-roster"></div>');
+    for (const pet of aboard) {
+      const row = el(`<div class="pet-row"><div class="pet-name"><b>${esc(pet.name)}</b> <span class="meta">${esc(pet.species.name)} from ${esc(pet.species.planet.name)}${pet.aquatic ? ' · in the aquarium' : ''}</span></div></div>`);
+      const rn = el(`<button class="btn">Rename</button>`) as HTMLButtonElement;
+      rn.onclick = () => nameForm(g, body, `Rename ${pet.name}`, pet.name, 'Save', (n) => { g.renamePet(pet, n); body.innerHTML = ''; reconstructorTab(g, body); });
+      const rl = el(`<button class="btn">Dismiss</button>`) as HTMLButtonElement;
+      rl.onclick = () => { if (confirm(`Send ${pet.name} back into the photo archive? Their photo stays in your catalog.`)) { g.releasePet(pet); body.innerHTML = ''; reconstructorTab(g, body); } };
+      row.append(rn, rl);
+      roster.appendChild(row);
+    }
+    body.appendChild(roster);
   }
-  body.appendChild(head);
   const enough = pr.bait >= PET_COST;
-  body.appendChild(el(`<div class="recon-info">🧬 The reconstructor rebuilds a living animal from the data in your photo, so no real critters are taken from their homes. Each rebuild uses <b>🍓 ${PET_COST} Snack Berries</b> (you have ${pr.bait})${pr.has('hydroKit') ? '.' : '. Grow them with a Hydroponics Kit from the shop.'} You can keep one pet at a time; water creatures live in the aquarium.</div>`));
+  body.appendChild(el(`<div class="recon-info">🧬 The reconstructor rebuilds a living animal from the data in your photo, so no real critters are taken from their homes. Each rebuild uses <b>🍓 ${PET_COST} Snack Berries</b> (you have ${pr.bait})${pr.has('hydroKit') ? '.' : '. Grow them with a Hydroponics Kit from the shop.'} You can keep up to ${PET_LIMIT} pets, as many of a kind as you like; water creatures live in the aquarium, which holds ${AQUARIUM_MAX}. To dismiss one, point at it and hold ${KB('dismiss')}.</div>`));
   const list = g.petCandidates();
   if (!list.length) {
     body.appendChild(el(`<div class="empty">No animals in your catalog yet.<br/>Photograph some creatures and sell the photos at the station to add them.</div>`));
@@ -688,15 +693,16 @@ export function reconstructorTab(g: Game, body: HTMLElement) {
   const grid = el('<div class="grid"></div>');
   for (const s of list) {
     const got = pr.catalog[s.id];
-    const isPet = pet?.species === s;
-    const card = el(`<div class="card${isPet ? ' selected' : ''}"><img src="${got.thumb}"/><div class="name">${esc(s.name)}</div><div class="meta">${esc(s.planet.name)}${s.gait === 'swim' ? ' · lives in the aquarium' : ''}</div></div>`);
-    if (isPet) card.appendChild(el(`<div class="owned" style="margin-top:6px">Your pet ✔</div>`));
-    else {
-      const b = el(`<button class="btn teal" style="margin-top:6px">Rebuild · 🍓 ${PET_COST}</button>`) as HTMLButtonElement;
-      b.disabled = !enough;
-      b.onclick = () => nameForm(g, body, `Name your new ${s.name}`, g.suggestPetName(), 'Rebuild 🧬', (n) => g.rebuildPet(s.id, n));
-      card.appendChild(b);
-    }
+    const have = aboard.filter((p) => p.species === s).length;
+    const card = el(`<div class="card${have ? ' selected' : ''}"><img src="${got.thumb}"/><div class="name">${esc(s.name)}</div><div class="meta">${esc(s.planet.name)}${s.gait === 'swim' ? ' · lives in the aquarium' : ''}</div></div>`);
+    if (have) card.appendChild(el(`<div class="owned" style="margin-top:6px">🐾 ${have} aboard</div>`));
+    const blocked = g.petBlocked(s);
+    const b = el(`<button class="btn teal" style="margin-top:6px">Rebuild · 🍓 ${PET_COST}</button>`) as HTMLButtonElement;
+    b.disabled = !enough || !!blocked;
+    if (blocked) b.title = blocked;
+    b.onclick = () => nameForm(g, body, `Name your new ${s.name}`, g.suggestPetName(), 'Rebuild 🧬', (n) => g.rebuildPet(s.id, n));
+    card.appendChild(b);
+    if (blocked) card.appendChild(el(`<div class="meta">${esc(blocked)}</div>`));
     grid.appendChild(card);
   }
   body.appendChild(grid);

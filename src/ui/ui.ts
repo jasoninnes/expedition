@@ -64,6 +64,11 @@ export class UI {
     setTimeout(() => el.remove(), 400);
   }
 
+  /** How far round the hold-to-confirm ring in the prompt has filled (0–1). */
+  promptHold(p: number) {
+    this.promptEl.style.setProperty('--hold', String(p));
+  }
+
   prompt(html: string | null) {
     if (!html) { this.promptEl.classList.add('hidden'); return; }
     this.promptEl.classList.remove('hidden');

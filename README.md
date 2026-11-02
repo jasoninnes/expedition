@@ -18,7 +18,7 @@ These are the defaults. Every keyboard control can be remapped on the Controls t
 | | |
 |---|---|
 | **Flying** | Mouse steer · W/S forward/back · A/D strafe · Space/C up/down · Shift boost · L land/dock/take off · T target · R autopilot · M star chart (click a world, then L to engage autopilot; only from the pilot seat or the chart beside it) · E get up |
-| **In the ship** | WASD walk · E use stations (pilot seat, star chart, science station, galley hydroponics, bed, photo wall, cargo, suit locker, airlock, light switches in the cockpit and airlock, Bio Reconstructor) · near your pet: E pet, B give a Snack Berry |
+| **In the ship** | WASD walk · E use stations (pilot seat, star chart, science station, galley hydroponics, bed, photo wall, cargo, suit locker, airlock, light switches in the cockpit and airlock, Bio Reconstructor) · near a pet: E pet, B give a Snack Berry, hold Q to dismiss |
 | **On foot** | WASD · Shift sprint · C crouch · Space jump, hold for jetpack · E board ship · B drop bait · R recall ship |
 | **Camera** | Hold right-click to frame · left-click or E to snap · wheel to zoom · F for the UV filter · works aboard too, through the windows |
 | **View** | V first/third person (on foot and inside the ship; remembered) · wheel camera distance · framing a photo is always first person |
@@ -35,7 +35,7 @@ Each system has three to five planets: the garden home world plus two to four of
 - `src/ship/`: ship model, flight/landing/docking/autopilot, walkable interior
 - `src/world/creatureRig.ts`: creature bodies built from body plans (blob, quad, long neck, stacked, tall, segmented, shell, tentacles) and the shared animator with idle acts
 - `src/world/events.ts`: rare events on planets (reported on the star chart, or surprises while exploring) and the event manager; `src/world/spaceEvents.ts`: rare events out in space (surprises turn up ahead of the ship while travelling)
-- `src/ship/pet.ts`: the ship pet: wanders between rooms on a waypoint graph, follows you, naps, gets petted and fed
+- `src/ship/pet.ts`: ship pets (up to 20, up to 4 of them swimmers in the aquarium): wander between rooms on a waypoint graph, follow you, nap, get petted and fed
 - `src/player/walker.ts`: interior and spherical-gravity surface walking + jetpack
 - `src/core/bindings.ts`: remappable key bindings and control options (saved per browser)
 - `src/player/playerModel.ts`: the explorer model and its walk/crouch/jump/jetpack/swim animation

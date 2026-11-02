@@ -48,6 +48,8 @@ export const INT = {
 export class Interior {
   readonly scene = new THREE.Scene();
   readonly root = new THREE.Group();
+  /** Pets and what goes with them. They don't count as blocking the view (see viewRays), so even a crowd costs nothing there. */
+  readonly petLayer = new THREE.Group();
   readonly walls: Box2[] = [];
   readonly interactables: Interactable[] = [];
   private holo: THREE.Mesh;
@@ -90,6 +92,7 @@ export class Interior {
 
   constructor() {
     this.scene.add(this.root);
+    this.root.add(this.petLayer);
     this.root.matrixAutoUpdate = false;
     this.amb = new THREE.AmbientLight('#ffe8d6', 0.55);
     this.scene.add(this.amb);
@@ -1098,21 +1101,22 @@ export class Interior {
   }
 
   /**
-   * Line-of-sight tests against the cabin as it stands right now (walls, furniture, the pet…; glass and other see-through
-   * things don't count, nor does anything inside `skip`). The tester gives the distance along a world-space ray to the
-   * first solid surface, or Infinity if the ray gets out of the ship (through a window).
+   * Line-of-sight tests against the cabin as it stands right now (walls, furniture…; glass and other see-through things
+   * don't count, nor do the pets). The tester gives the distance along a world-space ray to the first solid surface, or
+   * Infinity if the ray gets out of the ship (through a window).
    */
-  viewRays(skip?: THREE.Object3D): (o: THREE.Vector3, d: THREE.Vector3, far: number) => number {
-    const skipped = new Set<THREE.Object3D>();
-    skip?.traverse((o) => skipped.add(o));
+  viewRays(): (o: THREE.Vector3, d: THREE.Vector3, far: number) => number {
     const solid: THREE.Object3D[] = [];
-    this.root.traverseVisible((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || skipped.has(o)) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      if (mats.every((m) => m.transparent && m.opacity < 0.6)) return;
-      solid.push(o);
-    });
+    for (const child of this.root.children) {
+      if (child === this.petLayer) continue;
+      child.traverseVisible((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        if (mats.every((m) => m.transparent && m.opacity < 0.6)) return;
+        solid.push(o);
+      });
+    }
     // broad phase: each mesh's box in cabin space (cheap to test); exact triangles only for the few boxes a ray passes through
     const inv = this.root.matrixWorld.clone().invert();
     const rel = new THREE.Matrix4();

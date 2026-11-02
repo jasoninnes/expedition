@@ -8,7 +8,7 @@ import type { Station } from './world/station';
 import { Ship, SOI_ALT } from './ship/ship';
 import { Interior, INT, type Interactable } from './ship/interior';
 import { InteriorWalker, SurfaceWalker } from './player/walker';
-import { Progress, type Photo } from './game/progress';
+import { Progress, type Photo, type PetRecord } from './game/progress';
 import { evaluateShot, captureCanvas, captureFull, clearLine, bodyBlocks, type ShotEval, type SceneryContext } from './game/photo';
 import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
 import { pinClue, fieldNotes } from './game/fieldNotes';
@@ -25,7 +25,7 @@ import type { Collider } from './core/physics';
 import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, lockerTab, reconstructorTab, photoWallTab, requestsTab } from './ui/panels';
 import { PlayerModel } from './player/playerModel';
 import { BALANCE, priceOf } from './game/balance';
-import { ShipPet, PET_COST } from './ship/pet';
+import { ShipPet, separatePets, PET_COST, PET_LIMIT, AQUARIUM_MAX, DISMISS_HOLD } from './ship/pet';
 import type { Species } from './world/creatures';
 import { catalogSections, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
 
@@ -40,6 +40,9 @@ const _m = new THREE.Matrix4();
 
 const VIEW_KEY = 'expedition-view';
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** A player-typed name, made safe to show in the HUD's HTML. */
+const safeName = (n: string) => n.replace(/[<>&]/g, '');
 
 const PET_NAMES = ['Biscuit', 'Mochi', 'Pip', 'Bean', 'Nugget', 'Pudding', 'Sprout', 'Button', 'Tofu', 'Waffles', 'Peanut', 'Dumpling', 'Noodle', 'Pickle', 'Sunny', 'Comet', 'Pebble', 'Muffin'];
 
@@ -85,8 +88,16 @@ export class Game {
   /** Rare events across the system. */
   events!: EventManager;
   /** The pet aboard ship (rebuilt by the Bio Reconstructor). */
-  pet: ShipPet | null = null;
+  /** The pets aboard, each with the save record it came from. */
+  pets: { pet: ShipPet; record: PetRecord }[] = [];
+  /** The pet you're pointing at, if any, and where it is. */
+  private aimPet: ShipPet | null = null;
   private petFocus = new THREE.Vector3();
+  private lastPetSound = 0;
+  // holding the dismiss key: on which pet, how far along, and (once done) waiting for the key to come back up
+  private dismissTarget: ShipPet | null = null;
+  private dismissHold = 0;
+  private dismissLatch = false;
   private tpDist = 5;
   private camDist = 5;
   private camLift = 0;
@@ -193,7 +204,7 @@ export class Game {
     // the science station's hologram cycles through your camera roll and catalog photos
     this.interior.holoSource = () => [...new Set([...this.progress.roll.map((p) => p.thumb), ...Object.values(this.progress.catalog).map((e) => e.thumb)].filter(Boolean))];
     this.registerStations();
-    this.restorePet();
+    this.restorePets();
     this.renderPins();
     this.initHelpButton();
     this.applyGear();
@@ -561,7 +572,12 @@ export class Game {
     this.updateFraming();
     if (this.thirdPerson && !this.framing && this.input.wheel) this.tpDist = clamp(this.tpDist * (this.input.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
     w.update(dt, this.input, this.interior, this.framing);
-    if (this.pet) { this.pet.update(dt, this.time, w.pos); this.pet.focusPoint(this.petFocus); }
+    for (let i = this.pets.length - 1; i >= 0; i--) {
+      const { pet } = this.pets[i];
+      pet.update(dt, this.time, w.pos);
+      if (pet.gone) { pet.dispose(); this.pets.splice(i, 1); }
+    }
+    separatePets(this.pets.map((p) => p.pet), this.interior, dt);
     // standing at the science station, its hologram shows your photos
     this.interior.holoFocus(Math.hypot(w.pos.x + 3.3, w.pos.z + 2.5) < 2.6, w.eyeLocal(_v3));
     // camera: first person at the eye, or behind the explorer (pulled in front of walls)
@@ -583,11 +599,12 @@ export class Game {
     this.setFov(this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75, dt);
     this.camera.updateMatrixWorld();
     document.getElementById('speedlines')!.style.opacity = '0';
-    if (this.framing) { this.focused = null; return; }
+    if (this.framing) { this.focused = null; this.updateDismiss(null, dt); return; }
 
     // interactable in focus (in third person: whatever is ahead of the explorer in the camera's heading)
     const fwdLocal = new THREE.Vector3(0, 0, -1).applyQuaternion(look);
     if (this.thirdPerson) fwdLocal.setY(0).normalize();
+    this.aimAtPet(eye, fwdLocal);
     let best: Interactable | null = null;
     let bestScore = Infinity;
     for (const it of this.interior.interactables) {
@@ -604,6 +621,7 @@ export class Game {
     this.focused = best;
     if (best && this.input.hit('use')) best.action();
     if (best?.id === 'pet' && this.input.hit('bait')) this.feedPet();
+    this.updateDismiss(best?.id === 'pet' ? this.aimPet : null, dt);
   }
 
   private registerStations() {
@@ -644,14 +662,14 @@ export class Game {
     I.register({
       id: 'reconstructor', pos: new THREE.Vector3(INT.pod.x, 1.1, INT.pod.z + 0.3), radius: 1.0,
       enabled: () => this.progress.has('reconstructor'),
-      label: () => `${KB('use')} Bio Reconstructor${this.pet ? '' : ' · rebuild a pet from a photo'}`,
+      label: () => `${KB('use')} Bio Reconstructor${this.pets.length ? '' : ' · rebuild a pet from a photo'}`,
       action: () => this.openReconstructor(),
     });
     I.register({
       id: 'pet', pos: this.petFocus, radius: 0.6,
-      enabled: () => !!this.pet,
-      label: () => `${KB('use')} Pet ${this.pet!.name}${this.progress.bait > 0 ? ` · ${KB('bait')} Give a Snack Berry (🍓 ${this.progress.bait})` : ''}`,
-      action: () => this.pet?.pet(),
+      enabled: () => !!this.aimPet,
+      label: () => `${KB('use')} Pet ${safeName(this.aimPet!.name)}${this.progress.bait > 0 ? ` · ${KB('bait')} Give a Snack Berry (🍓 ${this.progress.bait})` : ''} · <span class="hold-ring">${KB('dismiss')}</span> Hold to dismiss`,
+      action: () => this.aimPet?.pet(),
     });
     I.register({
       id: 'locker', pos: new THREE.Vector3(2.6, 1.2, 0.7), radius: 1.2,
@@ -672,70 +690,145 @@ export class Game {
     return null;
   }
 
-  private makePet(s: Species, name: string) {
-    this.pet?.dispose();
-    this.pet = new ShipPet(s, name, this.interior, (kind, pitch, vol) => {
-      const d = this.pet ? this.pet.pos.distanceTo(this.inWalk.pos) : 0;
-      if (this.mode === 'interior') audio.creature(kind, pitch, vol * clamp(1 - d / 10, 0, 1));
-    });
+  private makePet(s: Species, record: PetRecord): ShipPet {
+    // swimmers take the first free place in the aquarium
+    const taken = this.pets.filter((p) => p.pet.aquatic).map((p) => p.pet.tankSlot);
+    let slot = 0;
+    while (taken.includes(slot)) slot++;
+    const pet: ShipPet = new ShipPet(s, record.name, this.interior, (kind, pitch, vol) => {
+      if (this.mode !== 'interior' || this.time - this.lastPetSound < 0.3) return; // one at a time, however many there are
+      this.lastPetSound = this.time;
+      audio.creature(kind, pitch, vol * clamp(1 - pet.pos.distanceTo(this.inWalk.pos) / 10, 0, 1));
+    }, slot);
+    this.pets.push({ pet, record });
+    this.settleCrowd();
+    return pet;
   }
 
-  /** Bring back the saved pet (it's already settled in, so no materialising). */
-  private restorePet() {
-    const saved = this.progress.pet;
-    const s = saved && this.progress.has('reconstructor') ? this.findSpecies(saved.speciesId) : null;
-    if (!s) return;
-    this.makePet(s, saved!.name);
-    this.pet!.settle();
+  /** The more pets there are, the less each of them trots after you. */
+  private settleCrowd() {
+    for (const { pet } of this.pets) pet.followChance = 0.4 / Math.max(1, this.pets.length / 3);
   }
 
+  /** Bring back the saved pets (they're already settled in, so no materialising). */
+  private restorePets() {
+    if (!this.progress.has('reconstructor')) return;
+    for (const record of this.progress.pets) {
+      const s = this.findSpecies(record.speciesId);
+      if (s) this.makePet(s, record).settle();
+    }
+  }
+
+  /** Is there room aboard for one more of this animal? If not, why not. */
+  petBlocked(s: Species): string | null {
+    if (this.pets.length >= PET_LIMIT) return `Pets aboard: ${PET_LIMIT} (the most we can look after)`;
+    if (s.gait === 'swim' && this.pets.filter((p) => p.pet.aquatic).length >= AQUARIUM_MAX) return `The aquarium is full (${AQUARIUM_MAX} swimmers)`;
+    return null;
+  }
+
+  /** A name nobody aboard has yet, if we can. */
   suggestPetName() {
-    return PET_NAMES[Math.floor(Math.random() * PET_NAMES.length)];
+    const used = new Set(this.pets.map((p) => p.pet.name));
+    const free = PET_NAMES.filter((n) => !used.has(n));
+    const from = free.length ? free : PET_NAMES;
+    return from[Math.floor(Math.random() * from.length)];
   }
 
   rebuildPet(speciesId: string, name: string) {
     const s = this.findSpecies(speciesId);
-    if (!s || this.progress.bait < PET_COST) { audio.error(); return; }
+    if (!s || this.progress.bait < PET_COST || this.petBlocked(s)) { audio.error(); return; }
     this.progress.bait -= PET_COST;
-    this.progress.pet = { speciesId, name };
+    const record = { speciesId, name };
+    this.progress.pets.push(record);
     this.progress.save();
     this.ui.closePanel();
     this.interior.pulsePod(2.5);
     audio.whoosh();
     setTimeout(() => {
-      this.makePet(s, name);
+      this.makePet(s, record);
       audio.discovery();
-      this.ui.toast(`🧬 Say hello to <b>${name.replace(/[<>&]/g, '')}</b>!`, true, 4000);
+      this.ui.toast(`🧬 Say hello to <b>${safeName(name)}</b>!`, true, 4000);
       if (!this.progress.tips.has('pet')) {
         this.progress.tips.add('pet');
-        setTimeout(() => this.ui.toast(`Walk up and press ${KB('use')} to pet them, or ${KB('bait')} to share a Snack Berry 🍓`, false, 6000), 1800);
+        setTimeout(() => this.ui.toast(`Walk up and press ${KB('use')} to pet them, or ${KB('bait')} to share a Snack Berry 🍓 (hold ${KB('dismiss')} to send one back)`, false, 6000), 1800);
       }
     }, 900);
   }
 
-  renamePet(name: string) {
-    if (!this.pet || !this.progress.pet) return;
-    this.pet.name = name;
-    this.progress.pet.name = name;
+  renamePet(pet: ShipPet, name: string) {
+    const entry = this.pets.find((p) => p.pet === pet);
+    if (!entry) return;
+    pet.name = name;
+    entry.record.name = name;
     this.progress.save();
   }
 
-  releasePet() {
-    if (!this.pet) return;
-    const name = this.pet.name;
-    this.pet.dispose();
-    this.pet = null;
-    this.progress.pet = null;
+  /** Send a pet back to the photo archive: it shrinks away, and is out of the save straight away. */
+  releasePet(pet: ShipPet) {
+    const entry = this.pets.find((p) => p.pet === pet);
+    if (!entry) return;
+    this.progress.pets = this.progress.pets.filter((r) => r !== entry.record);
     this.progress.save();
+    pet.leave();
+    this.settleCrowd();
     this.interior.pulsePod(1.5);
-    this.ui.toast(`${name} has gone back into the photo archive. 👋`);
+    this.ui.toast(`${safeName(pet.name)} has gone back into the photo archive. 👋`);
+  }
+
+  /** Which pet you're pointing at: the same sort of aim as the stations (distance, and how far off-centre). */
+  private aimAtPet(eye: THREE.Vector3, fwd: THREE.Vector3) {
+    // while you hold the dismiss key, your aim stays on that pet (another wandering past can't take over)
+    const held = this.dismissTarget;
+    if (held?.solid && this.input.key('dismiss') && !this.dismissLatch && held.focusPoint(_v3).distanceTo(eye) < 2.6) {
+      this.aimPet = held;
+      held.focusPoint(this.petFocus);
+      return;
+    }
+    this.aimPet = null;
+    let best = Infinity;
+    for (const { pet } of this.pets) {
+      if (!pet.solid) continue;
+      const to = pet.focusPoint(_v3).sub(eye);
+      const d = to.length();
+      if (d > 2.2) continue;
+      if (this.thirdPerson) to.y = 0;
+      const ang = fwd.angleTo(to.normalize());
+      if (ang > 0.7) continue;
+      const score = d + ang * 3;
+      if (score < best) { best = score; this.aimPet = pet; }
+    }
+    if (this.aimPet) this.aimPet.focusPoint(this.petFocus);
+  }
+
+  /** Hold the key to dismiss the pet you're pointing at: a ring fills round the key, and only a full ring does it. */
+  private updateDismiss(target: ShipPet | null, dt: number) {
+    const down = this.input.key('dismiss');
+    if (!down) this.dismissLatch = false;
+    if (target !== this.dismissTarget) {
+      if (this.dismissTarget) this.dismissTarget.heldStill = false;
+      this.dismissTarget = target;
+      this.dismissHold = 0;
+    }
+    // it stops where it is for as long as the key is down
+    if (target) target.heldStill = down && !this.dismissLatch;
+    if (target && down && !this.dismissLatch) {
+      this.dismissHold += dt / DISMISS_HOLD;
+      if (this.dismissHold >= 1) {
+        this.dismissHold = 0;
+        this.dismissLatch = true; // not the next one too: let go first
+        target.heldStill = false;
+        this.releasePet(target);
+      }
+    } else this.dismissHold = Math.max(0, this.dismissHold - dt * 4);
+    this.ui.promptHold(this.dismissHold);
   }
 
   private feedPet() {
-    if (!this.pet) return;
+    const pet = this.aimPet;
+    if (!pet) return;
     if (this.progress.bait <= 0) { audio.error(); this.ui.toast('No Snack Berries left. Harvest some in the galley 🌱'); return; }
     this.progress.bait--;
-    this.pet.feed();
+    pet.feed();
   }
 
   openReconstructor() {
@@ -1605,7 +1698,7 @@ export class Game {
     const camPos = this.camera.position;
     ship.root.updateWorldMatrix(true, false);
     let sight: SceneryContext['sight'];
-    let pet: SceneryContext['pet'];
+    const pets: NonNullable<SceneryContext['pets']> = [];
     if (aboard) {
       // aboard, the cabin frames the shot: only what shows through a window counts (and no portrait of the ship you're in)
       this.interior.follow(ship.root.matrixWorld);
@@ -1615,13 +1708,16 @@ export class Game {
         const len = d.length();
         return rays(camPos, d.divideScalar(len), Math.min(len, 30)) === Infinity;
       };
-      // the pet counts if nothing in the cabin hides most of it
-      if (this.pet) {
-        const ball = new THREE.Box3().setFromObject(this.pet.rig.root).getBoundingSphere(new THREE.Sphere());
+      // pets count if nothing in the cabin hides most of them (only the ones anywhere near the frame need a proper look)
+      for (const { pet } of this.pets) {
+        if (!pet.solid) continue;
+        _v3.copy(pet.pos).setY(0.4).applyMatrix4(this.interior.root.matrixWorld).project(this.camera);
+        if (_v3.z > 1 || Math.abs(_v3.x) > 1.3 || Math.abs(_v3.y) > 1.3) continue;
+        const ball = new THREE.Box3().setFromObject(pet.rig.root).getBoundingSphere(new THREE.Sphere());
         const d = ball.center.clone().sub(camPos);
         const len = d.length();
-        if (ball.radius > 0.01 && this.interior.viewRays(this.pet.rig.root)(camPos, d.divideScalar(len), Math.max(0, len - ball.radius * 0.5)) === Infinity) {
-          pet = { name: this.pet.name, c: ball.center, r: ball.radius };
+        if (ball.radius > 0.01 && len < 16 && rays(camPos, d.divideScalar(len), Math.max(0, len - ball.radius * 0.5)) === Infinity) {
+          pets.push({ name: pet.name, c: ball.center, r: ball.radius });
         }
       }
     }
@@ -1637,7 +1733,7 @@ export class Game {
     const seen = [...(p && cam ? this.events.seen(this.camera, p, cam) : []), ...this.events.seenSpace(this.camera, spaceCam)];
     const events = seen.map((e) => ({ id: e.id, name: e.info.name, label: `${e.info.icon} ${e.info.name}`, base: e.info.base }));
     const station = { c: this.sys.station.group.position, r: 170 };
-    return { planets: this.sys.planets, shipWorld, blockers, events, sight, pet, station, wasOutside: !!this.lastEval?.outside };
+    return { planets: this.sys.planets, shipWorld, blockers, events, sight, pets, station, wasOutside: !!this.lastEval?.outside };
   }
 
   /** Dev helper: every tool, plenty of credits and berries (console: game.debugGiveAll(), or F9 in dev builds). */

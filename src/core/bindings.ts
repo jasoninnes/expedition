@@ -2,7 +2,7 @@
 
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'up' | 'down' | 'boost'
-  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll';
+  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll' | 'dismiss';
 
 /** Every action, grouped and described for the controls screen. */
 export const ACTIONS: { id: Action; label: string; group: string }[] = [
@@ -21,6 +21,7 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
   { id: 'bait', label: 'Drop bait', group: 'Actions' },
   { id: 'uv', label: 'UV filter (while framing)', group: 'Actions' },
   { id: 'whistle', label: 'Critter whistle (with the whistle)', group: 'Actions' },
+  { id: 'dismiss', label: 'Dismiss a pet (hold, while pointing at it)', group: 'Actions' },
   { id: 'map', label: 'Star chart', group: 'Other' },
   { id: 'roll', label: 'Camera roll (quick look)', group: 'Other' },
   { id: 'view', label: 'First / third-person view', group: 'Other' },
@@ -29,7 +30,7 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'Space', down: 'KeyC', boost: 'ShiftLeft',
-  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab',
+  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ',
 };
 
 /** Keys that can't be bound: Escape always closes windows / pauses, and system modifier keys. */

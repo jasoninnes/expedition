@@ -147,12 +147,16 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
   }
   if (!cands.length) {
     const base = { scenery, primary: null, extras: 0, subjects: [], isNew: scenery.some((h) => h.isNew), outside };
-    // your pet, aboard: a portrait under its own name (not a sighting of its species)
-    const sp = scene.pet;
-    const pet = sp && framing(camera, camPos, tanHalf, sp.c, sp.r);
-    if (sp && pet) {
-      const stars = pet.q > 0.7 ? 3 : pet.q > 0.4 ? 2 : 1;
-      return { ...base, quality: pet.q, stars, value: pay(Math.round(10 * STAR_MULT[stars]) + sceneryValue), tags: ['💖 Pet portrait', ...sceneryTags], title: `❤️ ${sp.name}` };
+    // your pets, aboard: a portrait under their own names (not a sighting of their species)
+    const pets = (scene.pets ?? []).flatMap((p) => {
+      const f = framing(camera, camPos, tanHalf, p.c, p.r);
+      return f ? [{ name: p.name, q: f.q }] : [];
+    }).sort((a, b) => b.q - a.q);
+    if (pets.length) {
+      const q = pets[0].q;
+      const stars = q > 0.7 ? 3 : q > 0.4 ? 2 : 1;
+      const title = pets.length === 1 ? pets[0].name : pets.length === 2 ? `${pets[0].name} & ${pets[1].name}` : `${pets[0].name} & friends`;
+      return { ...base, quality: q, stars, value: pay(Math.round(10 * STAR_MULT[stars]) + sceneryValue), tags: ['💖 Pet portrait', ...sceneryTags], title: `❤️ ${title}` };
     }
     if (scenery.length) return { ...base, quality: 0, stars: 0, value: pay(sceneryValue), tags: sceneryTags, title: null };
     const title = !outside ? 'Ship interior' : planet ? null : 'Starscape';
@@ -228,8 +232,8 @@ export interface SceneryContext {
   events?: { id: string; name: string; label: string; base: number }[];
   /** Shooting from inside the ship: can the camera see this world point through a window? */
   sight?: (world: THREE.Vector3) => boolean;
-  /** Your pet (world-space sphere), when it's aboard with you and nothing in the cabin hides it. */
-  pet?: { name: string; c: THREE.Vector3; r: number };
+  /** Your pets (world-space spheres) that are near the frame, with nothing in the cabin hiding them. */
+  pets?: { name: string; c: THREE.Vector3; r: number }[];
   /** The home station (world-space sphere), for space sights. */
   station?: { c: THREE.Vector3; r: number };
   /** Did the last look at this shot count as outside? */

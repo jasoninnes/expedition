@@ -7,6 +7,11 @@ import { berryMesh } from '../world/planetContent';
 
 /** Snack Berries used up by each Bio Reconstructor rebuild. */
 export const PET_COST = 4;
+/** How many pets you can keep aboard, and how many of them fit in the aquarium. */
+export const PET_LIMIT = 20;
+export const AQUARIUM_MAX = 4;
+/** Seconds to hold the key to dismiss a pet. */
+export const DISMISS_HOLD = 1.2;
 
 /** Walkable spots aboard ship (ship-local x, z) and the paths between them, so the pet can wander from room to room. */
 const NODES: [number, number][] = [
@@ -63,7 +68,34 @@ function heartTexture() {
   return heartTex;
 }
 
-type PetState = 'spawn' | 'idle' | 'walk' | 'sleep' | 'eat' | 'happy';
+type PetState = 'spawn' | 'idle' | 'walk' | 'sleep' | 'eat' | 'happy' | 'leave';
+
+/** Each swimmer's height in the tank, by its place there. */
+const TANK_Y = [0.72, 0.82, 0.66, 0.88];
+
+/** Nudge pets apart so they don't stand on top of each other (swimmers keep to their own lanes in the tank). */
+export function separatePets(pets: ShipPet[], interior: Interior, dt: number) {
+  const k = Math.min(1, dt * 5);
+  for (let i = 0; i < pets.length; i++) {
+    const a = pets[i];
+    if (a.aquatic || !a.solid) continue;
+    for (let j = i + 1; j < pets.length; j++) {
+      const b = pets[j];
+      if (b.aquatic || !b.solid) continue;
+      let dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+      const min = a.radius + b.radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= min * min) continue;
+      // exactly on top of each other: pick a direction
+      if (d2 < 1e-6) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; }
+      const d = Math.hypot(dx, dz);
+      const push = ((min - Math.sqrt(d2)) / 2) * k;
+      // (one that's being held still doesn't budge: the other makes way)
+      if (!a.heldStill) { a.pos.x -= (dx / d) * push * (b.heldStill ? 2 : 1); a.pos.z -= (dz / d) * push * (b.heldStill ? 2 : 1); interior.collide(a.pos, 0.22); }
+      if (!b.heldStill) { b.pos.x += (dx / d) * push * (a.heldStill ? 2 : 1); b.pos.z += (dz / d) * push * (a.heldStill ? 2 : 1); interior.collide(b.pos, 0.22); }
+    }
+  }
+}
 
 /** A creature rebuilt from a photo by the Bio Reconstructor. Wanders the ship (swimmers live in the aquarium), never runs off. */
 export class ShipPet {
@@ -87,23 +119,33 @@ export class ShipPet {
   /** The Snack Berry it's munching on, set down in front of it. */
   private berry: THREE.Group | null = null;
   private swimA = Math.random() * 6;
+  /** How long it's been heading for the current waypoint (a crowd there mustn't hold it up for ever). */
+  private legT = 0;
+  /** How keen it is to trot after you (less so in a crowd, or they'd all come at once). */
+  followChance = 0.4;
+  /** Someone's holding the dismiss key on it: it stays put until they decide. */
+  heldStill = false;
+  /** Its place in the aquarium (swimmers only). */
+  readonly tankSlot: number;
 
-  constructor(readonly species: Species, public name: string, private interior: Interior, private sound: (kind: CreatureSound, pitch: number, vol: number) => void) {
+  constructor(readonly species: Species, public name: string, private interior: Interior, private sound: (kind: CreatureSound, pitch: number, vol: number) => void, tankSlot = 0) {
+    this.tankSlot = tankSlot;
+    this.swimA = tankSlot * (Math.PI / 2) + Math.random() * 0.4;
     this.aquatic = species.gait === 'swim';
     this.rig = buildRig(species);
     this.anim = new RigAnimator(this.rig, species);
     // shrink to fit: always well below the explorer's height; swimmers to fit the tank
-    this.scale = this.aquatic ? 0.17 / this.rig.extent : Math.min(species.size, (species.gait === 'float' ? 0.55 : 0.75) / this.rig.height);
+    this.scale = this.aquatic ? 0.1 / this.rig.extent : Math.min(species.size, (species.gait === 'float' ? 0.55 : 0.75) / this.rig.height);
     this.rig.root.scale.setScalar(0);
     if (this.aquatic) this.pos.set(INT.tank.x, 0, INT.tank.z);
     else this.pos.set(INT.pod.x, 0, INT.pod.z + 0.8);
-    interior.root.add(this.rig.root);
+    interior.petLayer.add(this.rig.root);
     const mat = new THREE.SpriteMaterial({ map: heartTexture(), transparent: true, depthWrite: false });
     for (let i = 0; i < 6; i++) {
       const s = new THREE.Sprite(mat.clone());
       s.visible = false;
       s.scale.setScalar(0.18);
-      interior.root.add(s);
+      interior.petLayer.add(s);
       this.hearts.push({ s, life: 0 });
     }
   }
@@ -113,15 +155,37 @@ export class ShipPet {
     this.state = 'idle';
     this.timer = 1;
     this.rig.root.scale.setScalar(this.scale);
-    if (!this.aquatic) this.pos.set(-2.2, 0, -2.6);
+    // scattered about the ship, not all in one spot
+    if (!this.aquatic) {
+      const n = NODES[Math.floor(Math.random() * NODES.length)];
+      this.pos.set(n[0] + (Math.random() - 0.5) * 0.5, 0, n[1] + (Math.random() - 0.5) * 0.5);
+    }
   }
+
+  /** Dismissed: shrink away (then `gone`). */
+  leave() {
+    this.state = 'leave';
+    this.timer = 0.6;
+    this.path = [];
+    this.anim.stopAct();
+    this.berry?.removeFromParent();
+    this.berry = null;
+    this.say('voice', 0.14);
+    this.puffHearts(4);
+  }
+
+  get gone() { return this.state === 'leave' && this.timer <= 0; }
+  /** Here to be petted, and to bump into? (Not while materialising or fading away.) */
+  get solid() { return this.state !== 'spawn' && this.state !== 'leave'; }
+  /** Roughly how much floor it takes up. */
+  get radius() { return Math.max(0.18, this.rig.footprint * this.scale); }
 
   get speed() { return Math.min(1.4, Math.max(0.6, this.species.speed * 0.45)); }
   private get flying() { return this.species.gait === 'float'; }
 
   /** Where to stand to interact (ship-local). */
   focusPoint(out: THREE.Vector3) {
-    return this.aquatic ? out.set(INT.tank.x, 0.8, INT.tank.z) : out.set(this.pos.x, 0.4 + this.alt, this.pos.z);
+    return this.aquatic ? out.set(this.pos.x, TANK_Y[this.tankSlot] + 0.05, this.pos.z) : out.set(this.pos.x, 0.4 + this.alt, this.pos.z);
   }
 
   dispose() {
@@ -147,7 +211,7 @@ export class ShipPet {
 
   /** E: a happy little hop, a sound, and hearts. */
   pet() {
-    if (this.state === 'spawn') return;
+    if (!this.solid) return;
     this.state = 'happy';
     this.timer = 2.2;
     this.hops = this.aquatic ? 1 : 2;
@@ -161,7 +225,7 @@ export class ShipPet {
 
   /** B: set a Snack Berry down in front of it; it munches, then does a happy dance. */
   feed() {
-    if (this.state === 'spawn') return;
+    if (!this.solid) return;
     this.state = 'eat';
     this.timer = 2.6;
     this.path = [];
@@ -215,7 +279,8 @@ export class ShipPet {
         const dx = target.x - this.pos.x, dz = target.z - this.pos.z;
         const d = Math.hypot(dx, dz);
         const arrive = this.following && this.path.length === 1 ? 1.1 : 0.2;
-        if (d < arrive) { this.path.shift(); break; }
+        if (!this.heldStill) this.legT += dt;
+        if (d < arrive || this.legT > 10) { this.path.shift(); this.legT = 0; break; }
         this.faceToward(target.x, target.z, dt, 6);
         speed = this.speed * (this.following ? 1.3 : 1);
         break;
@@ -235,6 +300,12 @@ export class ShipPet {
         }
         if (this.timer <= 0) { this.state = 'happy'; this.timer = 1.4; this.hops = 1; this.puffHearts(4); this.anim.start(s.acts.includes('dance') ? 'dance' : s.acts[0]); }
         break;
+      case 'leave': {
+        const k = Math.max(0, this.timer / 0.6);
+        this.rig.root.scale.setScalar(this.scale * k);
+        this.rig.root.rotation.y += dt * 8;
+        break;
+      }
       case 'happy':
         if (player && !this.aquatic) this.faceToward(player.x, player.z, dt, 6);
         if (this.hops > 0 && this.alt <= 0.001 && this.vAlt <= 0) { this.vAlt = this.aquatic ? 1.6 : 2.6; this.hops--; }
@@ -245,12 +316,13 @@ export class ShipPet {
 
     // movement on the floor (swimmers circle their tank instead)
     this.speedNow += (speed - this.speedNow) * damp(6, dt);
+    if (this.heldStill) this.speedNow = 0;
     if (this.aquatic) {
-      this.swimA += dt * (this.state === 'sleep' ? 0.1 : 0.6);
-      const r = this.state === 'happy' ? 0.05 : 0.17;
+      if (!this.heldStill) this.swimA += dt * (this.state === 'sleep' ? 0.1 : 0.6);
+      const r = 0.2;
       this.pos.set(INT.tank.x + Math.cos(this.swimA) * r, 0, INT.tank.z + Math.sin(this.swimA) * r);
       this.heading = -this.swimA;
-      this.speedNow = this.state === 'sleep' ? 0 : 0.6;
+      this.speedNow = this.state === 'sleep' || this.heldStill ? 0 : 0.6;
     } else if (this.speedNow > 0.01) {
       this.pos.x += Math.sin(this.heading) * this.speedNow * dt;
       this.pos.z += Math.cos(this.heading) * this.speedNow * dt;
@@ -287,8 +359,8 @@ export class ShipPet {
     });
     // place the rig
     const r = this.rig.root;
-    if (this.state !== 'spawn') { r.scale.setScalar(this.scale); r.rotation.set(0, this.heading, 0); }
-    const baseY = this.aquatic ? 0.72 : 0;
+    if (this.state !== 'spawn' && this.state !== 'leave') { r.scale.setScalar(this.scale); r.rotation.set(0, this.heading, 0); }
+    const baseY = this.aquatic ? TANK_Y[this.tankSlot] : 0;
     r.position.set(this.pos.x, baseY + this.alt, this.pos.z);
     this.rig.shadow.visible = !this.aquatic;
 
@@ -307,11 +379,11 @@ export class ShipPet {
     if (this.aquatic) { this.timer = 3; if (Math.random() < 0.35) { this.state = 'happy'; this.hops = 1; this.timer = 1; } return; }
     const r = Math.random();
     const here = nearestNode(this.pos);
-    if (player && toPlayer > 2.6 && r < 0.4) {
+    if (player && toPlayer > 2.6 && r < this.followChance) {
       this.following = true;
       this.goTo(route(here, nearestNode(player)), new THREE.Vector3(player.x, 0, player.z));
       this.say('voice', 0.1);
-    } else if (this.napCooldown < 0 && r < 0.5) {
+    } else if (this.napCooldown < 0 && r < this.followChance + 0.1) {
       this.napCooldown = 90 + Math.random() * 60;
       this.goingToBed = true;
       this.goTo(route(here, BED));
@@ -322,6 +394,7 @@ export class ShipPet {
 
   private goTo(nodes: number[], finalPoint?: THREE.Vector3) {
     this.path = [nodePos(nearestNode(this.pos)), ...nodes.map(nodePos)];
+    this.legT = 0;
     if (finalPoint) this.path.push(finalPoint);
     this.state = 'walk';
     this.anim.stopAct();
