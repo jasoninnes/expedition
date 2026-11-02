@@ -12,9 +12,9 @@ import { Progress, type Photo, type PetRecord } from './game/progress';
 import { evaluateShot, captureCanvas, captureFull, clearLine, bodyBlocks, type ShotEval, type SceneryContext } from './game/photo';
 import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
 import { pinClue, fieldNotes } from './game/fieldNotes';
-import { EventManager, EVENTS, type CamInfo, type EventKind, type RareEvent } from './world/events';
+import { EventManager, EVENTS, articleFor, type CamInfo, type EventKind, type RareEvent } from './world/events';
 import './world/spaceEvents'; // registers the space events
-import { fills, isActive, activeCount, refillRequests, eventRequest, clockText, MAX_ACCEPTED, type Request } from './game/requests';
+import { fills, isActive, activeCount, refillRequests, retireRequests, eventRequest, clockText, MAX_ACCEPTED, type Request } from './game/requests';
 import { renderPostcard, POSTCARD_TAG, POSTCARD_LINK } from './ui/postcard';
 import { getPhoto } from './game/photoStore';
 import { itemById, ITEMS, type ItemId, type SuitId } from './game/items';
@@ -202,6 +202,12 @@ export class Game {
     });
     this.events.onStart = (e) => this.onEventStart(e);
     this.events.onEnd = (e) => this.onEventEnd(e);
+    // photos already taken go by each critter's current name (older saves may hold a name that's since changed)
+    for (const c of this.sys.contents) for (const s of c.species) {
+      const got = this.progress.catalog[s.id];
+      if (got) got.name = s.name;
+      for (const p of this.progress.roll) if (p.subjectId === s.id) p.subjectName = s.name;
+    }
     refillRequests(this.sys, this.progress);
     this.ship.engineLevel = this.progress.has('engine3') ? 2 : this.progress.has('engine2') ? 1 : 0;
     this.ship.placeDocked(0);
@@ -1518,9 +1524,13 @@ export class Game {
     if (ev) {
       const wp = ev.focusWorld(new THREE.Vector3());
       const d = wp.distanceTo(this.camera.position);
-      const s = this.project(wp);
-      (document.querySelector('#event-marker .ev-ico') as HTMLElement).textContent = ev.info.icon;
-      ui.marker('event-marker', s.x, s.y, `${ev.info.name} · ${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`);
+      // out in space there's no need for it once you're close: it would only sit on top of the view
+      if (ev.info.scope === 'space' && d <= 1000) ui.marker('event-marker', null, 0, '');
+      else {
+        const s = this.project(wp);
+        (document.querySelector('#event-marker .ev-ico') as HTMLElement).textContent = ev.info.icon;
+        ui.marker('event-marker', s.x, s.y, `${ev.info.name} · ${d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`);
+      }
     } else ui.marker('event-marker', null, 0, '');
 
     if (!this.input.locked && !this.ui.panelOpen) ui.prompt('🖱️ Click to continue');
@@ -1654,6 +1664,7 @@ export class Game {
     const done = pr.requests.filter((r) => pr.roll.some((p) => fills(r, p)));
     const paid = done.reduce((a, r) => a + r.reward, 0);
     pr.requests = pr.requests.filter((r) => !done.includes(r));
+    retireRequests(pr, done);
     refillRequests(this.sys, pr);
     this.renderPins();
     pr.credits += total + bonus + paid;
@@ -1835,11 +1846,19 @@ export class Game {
     const space = e.info.scope === 'space';
     audio.blip(true);
     const where = !space ? `on ${e.planet.name}` : e.info.where === 'sun' ? 'near the sun' : e.info.where === 'far' ? 'in a faraway star system: look for it from space' : `in space near ${e.planet.name}`;
-    this.ui.toast(`📡 Reports of a ${e.info.icon} <b>${e.info.name}</b> ${where}! (star chart)`, false, 6000);
-    this.progress.requests.push(eventRequest(e, this.progress));
+    this.ui.toast(`📡 Reports of ${articleFor(e.info)}${e.info.icon} <b>${e.info.name}</b> ${where}! (star chart)`, false, 6000);
+    const req = eventRequest(e, this.progress);
+    // (you may still be holding the shot for the same event last time, waiting to sell it)
+    if (!this.progress.requests.some((r) => r.text === req.text)) this.progress.requests.push(req);
   }
 
   private onEventEnd(e: RareEvent) {
+    // if you were watching the clock on this one (it's pinned), say it's over
+    for (const r of this.progress.requests) {
+      if (r.eventUid !== e.uid || r.ready || !this.progress.pins.includes(`R-${r.id}`)) continue;
+      audio.error();
+      this.ui.toast(`⏰ Out of time: ${(r.what ?? r.text).replace(/<[^>]+>/g, '')}`, false, 6000);
+    }
     this.progress.requests = this.progress.requests.filter((r) => r.eventUid !== e.uid || r.ready);
     this.renderPins();
   }
@@ -1891,7 +1910,7 @@ export class Game {
       if (id.startsWith('R-')) {
         const r = pr.requests.find((x) => `R-${x.id}` === id)!;
         const text = r.text.replace(/<[^>]+>/g, '');
-        return { id, icon: r.icon, title: `Request · ✦ ${r.reward}`, clue: r.ready && r.left !== undefined ? `✔ Got the shot! Sell it at Home Station: ${text}` : text, timed: r.left !== undefined };
+        return { id, icon: r.icon, title: `Request · ✦ ${r.reward}`, clue: r.ready && r.left !== undefined ? `✔ Got the shot! Sell it at Home Station: ${text}` : text, timed: this.requestTimeLeft(r) !== null };
       }
       return { id, ...pinClue(this.sys, id, pr)!, timed: false };
     }).filter((p) => p.clue);
@@ -1903,12 +1922,22 @@ export class Game {
   /** Put the time left on the pinned requests' countdowns (and on the cards above the science station's window). */
   private showPinTimes() {
     const pr = this.progress;
-    const left = (id: string) => pr.requests.find((r) => `R-${r.id}` === id)?.left ?? 0;
+    const left = (id: string) => {
+      const r = pr.requests.find((x) => `R-${x.id}` === id);
+      return (r && this.requestTimeLeft(r)) ?? 0;
+    };
     for (const p of this.pinItems) if (p.timed) this.ui.pinTime(p.id, clockText(left(p.id)), left(p.id) <= 60);
     this.interior.setPins(this.pinItems.map((p) => (p.timed ? { ...p, title: `${p.title} · ⏳ ${clockText(left(p.id))}` } : p)));
   }
 
   // ---------------------------------------------------------------- timed requests
+
+  /** Seconds left on a request: your own clock once accepted, or an urgent one's event running out. Null if nothing's counting down. */
+  private requestTimeLeft(r: Request): number | null {
+    if (r.left !== undefined) return r.left;
+    const ev = r.urgent && !r.ready ? this.events.active.find((e) => e.uid === r.eventUid) : null;
+    return ev ? ev.timeLeft(this.time) : null;
+  }
 
   /** Take on a request from the board (at the station only): its clock starts now. */
   acceptRequest(r: Request) {
@@ -1931,9 +1960,21 @@ export class Game {
   private tickRequests(dt: number) {
     const pr = this.progress;
     if (!this.input.uiOpen) for (const r of pr.requests) if (r.left !== undefined) r.left -= dt;
+    this.waitRecentRequests(dt);
     let expired = false;
     for (const r of pr.requests) {
-      if (r.left === undefined) continue;
+      if (r.left === undefined) {
+        // urgent ones only speak up if you've pinned them (and if you pin one later, it's too late for this one)
+        const left = this.requestTimeLeft(r);
+        if (left !== null && left <= 60 && !r.warned) {
+          r.warned = true;
+          if (pr.pins.includes(`R-${r.id}`)) {
+            audio.blip();
+            this.ui.toast(`⏳ One minute left to photograph ${(r.what ?? r.text).replace(/<[^>]+>/g, '')}`, false, 5000);
+          }
+        }
+        continue;
+      }
       if (r.left <= 0) {
         expired = true;
         audio.error();
@@ -1946,6 +1987,7 @@ export class Game {
     }
     if (expired) {
       // a new one takes its place on the board
+      retireRequests(pr, pr.requests.filter((r) => r.left !== undefined && r.left <= 0));
       pr.requests = pr.requests.filter((r) => r.left === undefined || r.left > 0);
       refillRequests(this.sys, pr);
       pr.save();
@@ -1962,6 +2004,15 @@ export class Game {
   /** Time skipped by sleeping still counts. */
   private chargeRequests(seconds: number) {
     for (const r of this.progress.requests) if (r.left !== undefined) r.left -= seconds;
+    this.waitRecentRequests(seconds);
+  }
+
+  /** Requests that left the board a while ago can come back. */
+  private waitRecentRequests(seconds: number) {
+    const pr = this.progress;
+    if (!pr.recentRequests.length) return;
+    for (const r of pr.recentRequests) r.wait -= seconds;
+    pr.recentRequests = pr.recentRequests.filter((r) => r.wait > 0);
   }
 
   unpinAll() {

@@ -63,6 +63,8 @@ export class Progress {
   wall: { preset: 'recent' | 'best'; slots: WallSlot[] } = { preset: 'recent', slots: Array.from({ length: 6 }, () => ({ id: null, pinned: false })) };
   /** The station's request board. */
   requests: Request[] = [];
+  /** Requests that recently left the board, and the seconds of play until they can be offered again. */
+  recentRequests: { text: string; wait: number }[] = [];
   nextRequestId = 1;
   /** Catalog entries pinned as clue reminders on the HUD. */
   pins: string[] = [];
@@ -100,7 +102,7 @@ export class Progress {
       localStorage.setItem(KEY, JSON.stringify({
         seed: this.seed, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
-        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, pins: this.pins, requests: this.requests, nextRequestId: this.nextRequestId,
+        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
       }));
     } catch (e) {
       console.warn('Save failed', e);
@@ -126,6 +128,9 @@ export class Progress {
       // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll);
       // regular ones from before requests had "needs" and time limits are simply replaced by new ones
       p.requests = (d.requests ?? []).filter((r: Request) => (r.urgent ? r.ready : !!r.need));
+      // (older saves can have the same request on the board twice: keep the one you've accepted, or else the first)
+      p.requests = p.requests.filter((r, i, all) => r.urgent || r.left !== undefined || !all.some((o, j) => o.text === r.text && (j < i || o.left !== undefined)));
+      p.recentRequests = d.recentRequests ?? [];
       p.nextRequestId = d.nextRequestId ?? 1;
       if (d.suit && (d.suit === 'default' || p.owned.has(d.suit))) p.suit = d.suit;
       return p;

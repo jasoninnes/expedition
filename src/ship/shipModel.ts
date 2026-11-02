@@ -131,8 +131,9 @@ export function buildShip(): ShipModel {
   // wings + engine pods
   const flames: THREE.Sprite[] = [];
   for (const side of [-1, 1]) {
-    const wing = new THREE.Mesh(rbox(5, 0.5, 4, 0.25), white);
-    wing.position.set(side * 7.5, 0.2, 7); // (wings and pods sit aft of the airlock, clear of the station's gangway)
+    // (the root runs well into the hull, which narrows towards the back)
+    const wing = new THREE.Mesh(rbox(6, 0.5, 4, 0.25), white);
+    wing.position.set(side * 7, 0.26, 7); // (wings and pods sit aft of the airlock, clear of the station's gangway)
     wing.rotation.z = side * -0.12;
     addOutline(wing, 0.15);
     hull.add(wing);

@@ -8,6 +8,8 @@ import { BALANCE } from './balance';
 /** How many regular requests the station's board holds, and how many you can have under way at once. */
 export const BOARD_SIZE = 6;
 export const MAX_ACCEPTED = 3;
+/** Seconds of play before a request that's left the board (delivered or run out) can be offered again. */
+const REISSUE_WAIT = 15 * 60;
 
 /** What a photo must show to fill a request. Every condition given has to hold. */
 export interface Need {
@@ -58,6 +60,8 @@ export interface Request {
   /** Tied to an announced event: it disappears when the event ends, unless you already have the shot. */
   urgent?: boolean;
   eventUid?: number;
+  /** Urgent: the event and where it is, for messages about this request. */
+  what?: string;
   /** A photo in the roll fills it (so we only cheer once). */
   ready?: boolean;
 }
@@ -128,7 +132,8 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
 
   type Spec = { key: string; icon: string; text: string; difficulty: Difficulty; base: number; need: Need; planet?: number; to?: { x: number; y: number; z: number }; extra?: number };
   const make = (s: Spec): Request | null => {
-    if (taken(s.key)) return null;
+    // (the same words could come from a different key: two critters on one world can share a hint)
+    if (taken(s.key) || board.some((r) => r.text === s.text) || pr.recentRequests.some((r) => r.text === s.text)) return null;
     // long enough to get there and back from the station, however far it is
     const to = s.to ?? (s.planet !== undefined ? sys.planets[s.planet].group.position : null);
     const travel = to ? Math.hypot(stationAt.x - to.x, stationAt.y - to.y, stationAt.z - to.z) / speed + 25 : 40;
@@ -304,6 +309,11 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
   return null;
 }
 
+/** These requests have left the board: don't offer the same ones again for a while. */
+export function retireRequests(pr: Progress, gone: Request[]) {
+  for (const r of gone) if (!r.urgent) pr.recentRequests.push({ text: r.text, wait: REISSUE_WAIT });
+}
+
 /** Keep the board full. */
 export function refillRequests(sys: SolarSystem, pr: Progress) {
   while (pr.requests.filter((r) => !r.urgent).length < BOARD_SIZE) {
@@ -316,9 +326,10 @@ export function refillRequests(sys: SolarSystem, pr: Progress) {
 /** An urgent request for an announced event. */
 export function eventRequest(e: RareEvent, pr: Progress): Request {
   const info = EVENTS[e.kind];
+  const what = `the <b>${info.name}</b> ${info.scope !== 'space' ? `on <b>${e.planet.name}</b>` : info.where === 'sun' ? 'by the sun' : info.where === 'far' ? 'from space' : `in space near <b>${e.planet.name}</b>`}`;
   return {
-    id: pr.nextRequestId++, kind: 'event', key: e.id, icon: info.icon, urgent: true, eventUid: e.uid,
-    text: `Urgent: the <b>${info.name}</b> ${info.scope !== 'space' ? `on <b>${e.planet.name}</b>` : info.where === 'sun' ? 'by the sun' : info.where === 'far' ? 'from space' : `in space near <b>${e.planet.name}</b>`}, before it's over!`,
+    id: pr.nextRequestId++, kind: 'event', key: e.id, icon: info.icon, urgent: true, eventUid: e.uid, what,
+    text: `Urgent: ${what}, before ${info.plural ? "they're gone" : "it's over"}!`,
     reward: pay(220), planet: e.planet.index, event: e.id,
   };
 }

@@ -9,7 +9,7 @@ import type { Station } from '../world/station';
 import { catalogSections, isSighting, type CatalogSection } from '../game/catalog';
 import { EVENTS, type EventKind } from '../world/events';
 import { fieldNotes } from '../game/fieldNotes';
-import { fills, activeCount, clockText, MAX_ACCEPTED } from '../game/requests';
+import { fills, isActive, activeCount, clockText, MAX_ACCEPTED } from '../game/requests';
 import { PET_COST, PET_LIMIT, AQUARIUM_MAX } from '../ship/pet';
 import { priceOf } from '../game/balance';
 import type { PostcardPhoto } from '../main';
@@ -582,16 +582,18 @@ export function lockerTab(g: Game, body: HTMLElement) {
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
-/** The request board: photos researchers back home would love. Delivered by selling a matching photo at the station. */
+/** Photos researchers back home would love, delivered by selling a matching photo at the station. The whole board is only at the station; aboard, you see what's under way. */
 type Request = Game['progress']['requests'][number];
 
 export function requestsTab(g: Game, body: HTMLElement, atStation: boolean) {
   const pr = g.progress;
   const active = activeCount(pr);
-  body.appendChild(el(`<div class="recon-info">📋 Researchers back home would love these shots, and they want them soon. ${atStation ? 'Accept' : 'Accept at Home Station'} up to ${MAX_ACCEPTED} at a time: that starts the clock. Get the shot and sell it at the station before time runs out. Only photos taken after accepting count. <b>${active} of ${MAX_ACCEPTED} accepted.</b></div>`));
+  body.appendChild(el(`<div class="recon-info">${atStation
+    ? `📋 Researchers back home would love these shots, and they want them soon. Accept up to ${MAX_ACCEPTED} at a time: that starts the clock. Get the shot and sell it at the station before time runs out. Only photos taken after accepting count.`
+    : `📋 The requests you've taken on. Get the shot and sell it at the station before time runs out. Only photos taken after accepting count. New requests are on the board at Home Station.`} <b>${active} of ${MAX_ACCEPTED} accepted.</b></div>`));
   const rank = (r: Request) => (r.urgent ? 0 : r.left !== undefined ? 1 : 2);
-  const list = [...pr.requests].sort((a, b) => rank(a) - rank(b));
-  if (!list.length) { body.appendChild(el(`<div class="empty">No requests right now. Check back soon!</div>`)); return; }
+  const list = pr.requests.filter((r) => atStation || isActive(r)).sort((a, b) => rank(a) - rank(b));
+  if (!list.length) { body.appendChild(el(`<div class="empty">${atStation ? 'No requests right now. Check back soon!' : "You haven't accepted any requests.<br/>See what's on offer at Home Station."}</div>`)); return; }
   const refresh = () => { body.innerHTML = ''; requestsTab(g, body, atStation); };
   const LEVEL = { easy: 'Easy', medium: 'Tricky', hard: 'Tough' };
   let section = -1;

@@ -156,6 +156,12 @@ export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: nu
   }
   if (planet.type.fauna === 'spooky') list.forEach((s, i) => spookify(s, rng.fork('spooky' + i)));
   if (planet.type.fauna === 'radiant') list.forEach((s, i) => irradiate(s, rng.fork('rad' + i)));
+  // no two critters on a world share a name: the first keeps it, and any others get new ones
+  const names = new Set<string>();
+  for (const s of list) {
+    while (names.has(s.name)) s.name = planet.type.fauna === 'spooky' ? spookyName(rng) : cuteName(rng);
+    names.add(s.name);
+  }
   return list;
 }
 

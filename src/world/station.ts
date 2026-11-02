@@ -22,6 +22,7 @@ export class Station {
   private gangWant = 0;
   readonly colliders: { c: THREE.Vector3; r: number }[] = [];
   private beacons: THREE.Sprite[] = [];
+  private portGlows: THREE.Sprite[] = [];
   readonly angleOffset: number;
 
   constructor(readonly home: Planet) {
@@ -73,22 +74,35 @@ export class Station {
     neck.position.z = 129;
     addOutline(neck, 0.4);
     this.group.add(neck);
-    const port = new THREE.Mesh(new THREE.TorusGeometry(18, 3, 10, 32), teal);
+    const port = new THREE.Mesh(new THREE.TorusGeometry(12.6, 2.1, 10, 32), teal);
     port.position.z = PORT_FACE;
     this.group.add(port);
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(12, 16, 12, 24), pearl);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(8.4, 11.2, 12, 24), pearl);
     pad.rotation.x = Math.PI / 2;
-    pad.position.z = PORT_FACE - 6;
+    pad.position.z = PORT_FACE - 6.8; // (just behind the face)
     this.group.add(pad);
-    // on its face, a great big airlock hatch, like the one on the ship…
-    const bigHatch = airlockHatch();
-    bigHatch.scale.set(10, 10, 4);
-    bigHatch.position.z = PORT_FACE;
-    this.group.add(bigHatch);
-    const port2 = new THREE.Mesh(new THREE.TorusGeometry(12.5, 1, 8, 40), accent);
-    port2.position.z = PORT_FACE + 0.5;
+    // its face is a pearl circle, with four alignment lights pointing in at the middle…
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(10.9, 10.9, 0.6, 48).rotateX(Math.PI / 2), pearl);
+    face.position.z = PORT_FACE - 0.4;
+    this.group.add(face);
+    const arrow = new THREE.ShapeGeometry(new THREE.Shape().moveTo(0, 3.85).lineTo(1.9, 8.1).quadraticCurveTo(2.25, 9, 1.35, 9).lineTo(-1.35, 9).quadraticCurveTo(-2.25, 9, -1.9, 8.1).closePath(), 8);
+    const arrowMat = new THREE.MeshBasicMaterial({ color: '#2fc4d6' });
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const light = new THREE.Mesh(arrow, arrowMat);
+      light.position.z = PORT_FACE;
+      light.rotation.z = a;
+      // (a soft tint rather than added light, which would only wash out against the pearl)
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#6fe0e6', transparent: true, depthWrite: false }));
+      s.scale.setScalar(9);
+      s.position.set(-Math.sin(a) * 6.65, Math.cos(a) * 6.65, PORT_FACE + 0.5);
+      this.group.add(light, s);
+      this.portGlows.push(s);
+    }
+    const port2 = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.25, 8, 40), accent);
+    port2.position.z = PORT_FACE;
     this.group.add(port2);
-    // …and from its middle a slim gangway telescopes out, ending in a ship-sized hatch to meet the ship's own
+    // …where a slim gangway telescopes out, ending in a ship-sized hatch to meet the ship's own
     this.gangTube = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1, 20).rotateX(Math.PI / 2).translate(0, 0, 0.5), pearl);
     this.gangTube.position.z = PORT_FACE;
     this.gangHatch = airlockHatch();
@@ -99,7 +113,7 @@ export class Station {
       for (const side of [-1, 1]) {
         const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#7ff6ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
         s.scale.setScalar(8);
-        s.position.set(side * 22, 0, 170 + i * 25);
+        s.position.set(side * 15, 0, 170 + i * 25);
         this.group.add(s);
         this.beacons.push(s);
       }
@@ -123,7 +137,7 @@ export class Station {
     }
 
     for (let z = -110; z <= 130; z += 30) this.colliders.push({ c: new THREE.Vector3(0, 0, z), r: 40 });
-    this.colliders.push({ c: new THREE.Vector3(0, 0, 150), r: 22 });
+    this.colliders.push({ c: new THREE.Vector3(0, 0, 150), r: 16 });
 
     // keep a fixed angular offset ahead of the home planet on its orbit
     this.angleOffset = (home.R * 4 + 1400) / home.orbit.radius;
@@ -139,8 +153,8 @@ export class Station {
     const reach = (GANGWAY_TIP - HATCH_DEPTH - PORT_FACE) * this.gangT;
     this.gangTube.scale.z = Math.max(0.01, reach);
     this.gangHatch.position.z = PORT_FACE + reach;
-    // (tucked away, it's hidden inside the big hatch)
-    this.gangHatch.visible = this.gangTube.visible = this.gangT > 0.02;
+    // (tucked away, the hatch sits in the middle of the port's face, with no tube showing)
+    this.gangTube.visible = this.gangT > 0.02;
   }
 
   centerAt(time: number, out: THREE.Vector3) {
@@ -159,6 +173,7 @@ export class Station {
     this.gangT += (this.gangWant - this.gangT) * Math.min(1, dt * 1.5);
     this.placeGangway();
     this.beacons.forEach((b, i) => (b.material.opacity = 0.4 + 0.6 * Math.max(0, Math.sin(time * 4 - Math.floor(i / 2) * 0.6))));
+    for (const g of this.portGlows) g.material.opacity = 0.35 + 0.25 * Math.sin(time * 2);
     this.group.updateMatrixWorld(true);
   }
 

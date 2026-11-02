@@ -26,6 +26,8 @@ export interface EventInfo {
   scope: 'sky' | 'ground' | 'space';
   /** Space events: near the sun, or far away in another star system (default: near a planet). */
   where?: 'sun' | 'far';
+  /** The name is plural ("Star Mantas"). */
+  plural?: boolean;
   /** Only happens (and only shows) at night. */
   night?: boolean;
   /** Only happens (and only shows) by day. */
@@ -63,18 +65,20 @@ export const EVENTS: Record<EventKind, EventInfo> = {
   worldTurtle: { name: 'World Turtle', icon: '🐢', types: ALL, scope: 'space', base: 200, lore: 'An ancient turtle paddling through space with a whole tiny world on its shell. Somebody lives up there!', hint: 'Slow and steady. Get close enough to see the little world on its back.' },
   nebula: { name: 'Nebula Bloom', icon: '🌌', types: ALL, scope: 'space', base: 120, lore: 'A cloud of glowing gas, blooming in pinks and blues where there was nothing before.', hint: 'Huge, so it\'s easy to spot. Hang back and fit it all in.' },
   solarFlare: { name: 'Solar Flare', icon: '🔥', types: ALL, scope: 'space', where: 'sun', base: 150, lore: 'A huge loop of fire leaping off the sun and falling back again.', hint: 'Fly towards the sun (carefully!) and watch its edge.' },
-  starJellies: { name: 'Star Jellies', icon: '🪼', types: ALL, scope: 'space', base: 130, lore: 'Glowing jellies pulsing gently through space, trailing ribbons of light.', hint: 'Fit at least three of them in one shot.' },
+  starJellies: { name: 'Star Jellies', icon: '🪼', types: ALL, scope: 'space', plural: true, base: 130, lore: 'Glowing jellies pulsing gently through space, trailing ribbons of light.', hint: 'Fit at least three of them in one shot.' },
   ghostShip: { name: 'Ghost Ship', icon: '⛵', types: ALL, scope: 'space', base: 170, lore: 'An old sailing ship from who-knows-where, drifting along with glowing sails. Spooky, but friendly.', hint: 'It drifts quietly along. Look for the glowing lantern.' },
   roguePlanet: { name: 'Rogue Planet', icon: '🌑', types: ALL, scope: 'space', base: 160, lore: 'A lonely little world with no sun of its own, wandering between the stars.', hint: 'Dark and hard to spot: look for the glowing cracks in its ice.' },
   wormhole: { name: 'Wormhole', icon: '🌀', types: ALL, scope: 'space', base: 170, lore: 'A swirling doorway in space. Where does it go? Better not to find out.', hint: 'Look for the swirl of light. Best seen face-on.' },
-  mantas: { name: 'Star Mantas', icon: '🪽', types: ALL, scope: 'space', base: 140, lore: 'A flock of glowing mantas gliding through space on wide, slow wings.', hint: 'They glide in a big circle. Fit at least three in one shot.' },
+  mantas: { name: 'Star Mantas', icon: '🪽', types: ALL, scope: 'space', plural: true, base: 140, lore: 'A flock of glowing mantas gliding through space on wide, slow wings.', hint: 'They glide in a big circle. Fit at least three in one shot.' },
   crystals: { name: 'Crystal Drift', icon: '💎', types: ALL, scope: 'space', base: 120, lore: 'Giant crystals tumbling slowly through space, glittering in the sunlight.', hint: 'Catch them with the sun shining through.' },
   lanterns: { name: 'Lantern Drift', icon: '🏮', types: ALL, scope: 'space', base: 130, lore: 'Thousands of little lanterns, let go at a festival down below, drifting up into space.', hint: 'Look just above the planet\'s atmosphere.' },
   probe: { name: 'Friendly Probe', icon: '🛰️', types: ALL, scope: 'space', base: 110, lore: 'A curious little probe that came over to say hello. Beep boop!', hint: 'It likes to follow ships around. Look out of the window.' },
-  dandelions: { name: 'Star Dandelions', icon: '🌼', types: ALL, scope: 'space', base: 120, lore: 'Fluffy star-seed puffs drifting along, glowing softly. Make a wish!', hint: 'Fit at least three puffs in one shot.' },
+  dandelions: { name: 'Star Dandelions', icon: '🌼', types: ALL, scope: 'space', plural: true, base: 120, lore: 'Fluffy star-seed puffs drifting along, glowing softly. Make a wish!', hint: 'Fit at least three puffs in one shot.' },
 };
 export const SPACE_KINDS = (Object.keys(EVENTS) as EventKind[]).filter((k) => EVENTS[k].scope === 'space');
 export const EVENT_KINDS = Object.keys(EVENTS) as EventKind[];
+/** What goes before an event's name in a sentence: "a Comet", "an Asteroid Drift", just "Star Mantas". */
+export const articleFor = (info: EventInfo) => (info.plural ? '' : /^[AEIOU]/.test(info.name) ? 'an ' : 'a ');
 
 /** What the camera is doing this frame. */
 export interface CamInfo {
@@ -270,9 +274,13 @@ export abstract class RareEvent {
 class Meteors extends RareEvent {
   private streaks: { m: THREE.Mesh; head: THREE.Sprite; vel: THREE.Vector3; life: number }[] = [];
   private sky = new THREE.Group();
+  /** The way this whole shower is falling: every streak keeps within 15° of it. */
+  private heading = new THREE.Vector3();
   constructor(...a: ConstructorParameters<typeof RareEvent>) {
     super(...a);
     this.planet.group.add(this.sky);
+    const a0 = Math.random() * Math.PI * 2;
+    this.heading.set(Math.cos(a0), -0.45, Math.sin(a0)).normalize();
     // a tapering tail behind the head: wide end at the origin, thin end 45 m back along -Y
     const tail = new THREE.ConeGeometry(0.9, 45, 6, 1, true);
     tail.rotateX(Math.PI);
@@ -297,11 +305,14 @@ class Meteors extends RareEvent {
       s.life -= dt;
       if (s.life <= 0) {
         if (Math.random() > dt * 3 * this.fade) { s.m.visible = s.head.visible = false; continue; }
-        const a = Math.random() * Math.PI * 2;
         s.head.position.set((Math.random() - 0.5) * 600, 220 + Math.random() * 120, (Math.random() - 0.5) * 600);
-        s.vel.set(Math.cos(a) * 140, -45 - Math.random() * 30, Math.sin(a) * 140);
-        s.life = 0.9 + Math.random() * 0.6;
-        s.m.quaternion.setFromUnitVectors(UP, s.vel.clone().normalize());
+        // tilt off the heading by up to 15°, in any direction
+        const off = _v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).projectOnPlane(this.heading).normalize();
+        const tilt = Math.tan(THREE.MathUtils.degToRad(15) * Math.random());
+        s.vel.copy(this.heading).addScaledVector(off, tilt).normalize();
+        s.m.quaternion.setFromUnitVectors(UP, s.vel);
+        s.vel.multiplyScalar(115 + Math.random() * 15);
+        s.life = 1.1 + Math.random() * 0.8;
         s.m.visible = s.head.visible = true;
       }
       s.head.position.addScaledVector(s.vel, dt);
