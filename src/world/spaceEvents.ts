@@ -5,9 +5,9 @@ import { RareEvent, Swarm, inFrame, buildWhale, spaceFactories, UP, type CamInfo
 import { STAR, BINARY, binarySunAt } from './stars';
 
 /**
- * Rare events out in space: comets, whale pods, a turtle carrying a world… They turn up a few kilometres from a planet, or by
- * the sun, or far away in another star system, and then go their own way: to visit one, you have to fly there (and maybe give
- * chase). Importing this module registers them.
+ * Rare events out in space: comets, whale pods, a turtle carrying a world… Reported ones float a few kilometres from a planet
+ * (and follow it round its orbit), or by the sun, or far away in another star system. Surprises stay where they turned up.
+ * None of them ever follows you: to visit one, you have to fly there (and maybe give chase). Importing this module registers them.
  */
 
 const _v = new THREE.Vector3();
@@ -50,7 +50,7 @@ abstract class SpaceEvent extends RareEvent {
   protected rng: Rng;
   /** Where it starts, relative to `from`. */
   protected offset: THREE.Vector3;
-  /** The fixed point in space it's measured from: where its planet was, or the middle of the system. (Lanterns alone stay with their planet.) */
+  /** The point it's measured from: its planet, as it goes round its orbit, if it was reported as near one; or else a fixed spot. */
   private from: THREE.Vector3;
   /** Some events wander: world metres per second. */
   protected drift = new THREE.Vector3();
@@ -60,7 +60,9 @@ abstract class SpaceEvent extends RareEvent {
     const [kind, planet, start, end, announced, offset, hooks] = a;
     super(kind, planet, start, end, announced, null, hooks);
     this.offset = offset.clone();
-    this.from = kind === 'lanterns' ? planet.group.position : this.info.where ? new THREE.Vector3() : planet.group.position.clone();
+    // (the great comet has an orbit of its own)
+    const nearPlanet = announced && !this.info.where && kind !== 'spaceComet';
+    this.from = nearPlanet ? planet.group.position : this.info.where ? new THREE.Vector3() : planet.group.position.clone();
     this.now = start;
     this.rng = new Rng(this.uid * 7727);
     hooks.scene.add(this.g);
