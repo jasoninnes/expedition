@@ -25,7 +25,7 @@ import { controls } from './core/bindings';
 import type { Collider } from './core/physics';
 import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, lockerTab, reconstructorTab, photoWallTab, requestsTab } from './ui/panels';
 import { PlayerModel } from './player/playerModel';
-import { BALANCE, priceOf } from './game/balance';
+import { BALANCE, costOf } from './game/balance';
 import { ShipPet, separatePets, PET_COST, PET_LIMIT, AQUARIUM_MAX, DISMISS_HOLD } from './ship/pet';
 import type { Species } from './world/creatures';
 import { catalogSections, isSighting, sectionReward, FULL_CATALOG_REWARD, type CatalogSection } from './game/catalog';
@@ -75,6 +75,7 @@ export class Game {
   /** It couldn't be read this session: leaving now would overwrite it with far less. */
   private archiveMissing = false;
   private saveWarnAt = 0;
+  private warping = false;
   /** The catalog id hanging in the cabin right now. */
   private wallShown: string | null = null;
   started = false;
@@ -758,6 +759,46 @@ export class Game {
     pr.moveToNextSystem(tag);
     pr.save();
     return true;
+  }
+
+  /** Are you sure? Says what you'd be leaving behind. */
+  confirmWarp() {
+    const pr = this.progress;
+    const entries = catalogSections(this.sys).flatMap((s) => s.entries);
+    const done = entries.filter((e) => pr.catalog[e.id]).length;
+    const accepted = pr.requests.filter(isActive).length;
+    const notes = [
+      done === entries.length
+        ? "You've catalogued <b>this whole system</b>. Well done!"
+        : `You've catalogued <b>${Math.floor((done / entries.length) * 100)}%</b> of this system. Only a finished system earns a trophy, and there's no coming back.`,
+      accepted ? `${accepted === 1 ? 'Your request' : `Your ${accepted} requests`} under way will end, with no penalty.` : '',
+      pr.roll.length === 1 ? "Your unsold photo will come along and still sell, but it won't add anything to your catalog. Sell it here first if you'd like it to." : '',
+      pr.roll.length > 1 ? `Your ${pr.roll.length} unsold photos will come along and still sell, but they won't add anything to your catalog. Sell them here first if you'd like them to.` : '',
+    ].filter(Boolean);
+    this.ui.dialog(`<div class="trophy">🌌</div><h2>Warp to a new system?</h2>${notes.map((n) => `<p>${n}</p>`).join('')}
+      <div class="pc-btns"><button id="warp-go" class="btn pink">🚀 Warp!</button></div>`, 'Stay here', undefined, { confetti: false, cls: 'warp-confirm' });
+    document.getElementById('warp-go')!.onclick = () => void this.warp();
+  }
+
+  /** Jump: spend the charge, leave this system behind and arrive in the next one (a fresh page, so nothing of this system lingers). */
+  private async warp() {
+    if (this.warping || !this.progress.has('warpCharge') || this.ship.state !== 'docked') { audio.error(); return; }
+    this.warping = true;
+    this.ui.closeDialog();
+    this.ui.closePanel();
+    this.input.uiOpen = true;
+    this.input.unlock();
+    this.ui.fade(true);
+    audio.whoosh();
+    if (await this.leaveSystem()) {
+      setTimeout(() => { location.href = location.pathname; }, 800);
+      return;
+    }
+    this.warping = false;
+    this.input.uiOpen = false;
+    this.ui.fade(false);
+    audio.error();
+    this.ui.toast("The warp drive wouldn't start: your photos from this system couldn't be stored, so we've stayed put. Your charge is safe.", false, 8000);
   }
 
   /** Dev helper: move straight on to the next system (console: game.debugWarp()). */
@@ -1763,8 +1804,9 @@ export class Game {
 
   buy(id: ItemId) {
     const it = itemById(id);
-    if (this.progress.credits < priceOf(it) || this.progress.has(id)) return;
-    this.progress.credits -= priceOf(it);
+    const price = costOf(it, this.progress.systemNumber);
+    if (this.progress.credits < price || this.progress.has(id)) return;
+    this.progress.credits -= price;
     if (it.berries) {
       // a consumable: berries go straight in the pantry, and you can buy as many packs as you like
       this.progress.bait += it.berries;
@@ -1779,6 +1821,7 @@ export class Game {
     this.progress.save();
     audio.coin();
     this.ui.toast(`${it.icon} ${it.name} acquired!`, true);
+    if (id === 'warpCharge') setTimeout(() => this.ui.toast("The station's warp drive is charged. Jump whenever you're ready, from the star chart in your cockpit, while docked.", false, 7000), 1500);
   }
 
   private applyGear() {

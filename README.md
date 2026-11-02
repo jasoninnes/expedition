@@ -28,6 +28,10 @@ These are the defaults. Every keyboard control can be remapped on the Controls t
 
 Each system has three to five planets, from the garden world and eight other types (desert, ocean, crystal, spooky, frozen, volcanic, fungal, radioactive). Your first system always has a garden world, one more world you can visit without a suit and one that needs a suit; later systems promise nothing. Older saves keep the systems they already had. Frozen, volcanic, fungal and radioactive worlds need the matching suit (Thermal, Heat, Gas, Radiation), bought at the station and worn from the suit locker by the airlock. You wear one suit at a time. Stepping out from the pilot seat (X) puts on the right suit automatically. Between 15 October and 7 November, new expeditions always include a spooky world.
 
+## Warping to new systems
+
+Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor.
+
 ## Code map
 
 - `src/main.ts`: game state machine (pilot / interior / on foot), camera, HUD, economy

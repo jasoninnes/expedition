@@ -20,3 +20,6 @@ export const BALANCE = {
 };
 
 export const priceOf = (it: { price: number }) => Math.round(it.price * BALANCE.prices);
+
+/** What an item costs you right now: each warp drive charge costs more than the last (✦1000, then ✦2000…). */
+export const costOf = (it: { id: string; price: number }, systemNumber: number) => priceOf(it.id === 'warpCharge' ? { price: it.price * systemNumber } : it);

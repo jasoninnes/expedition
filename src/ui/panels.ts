@@ -11,7 +11,7 @@ import { EVENTS, type EventKind } from '../world/events';
 import { fieldNotes } from '../game/fieldNotes';
 import { fills, isActive, activeCount, clockText, MAX_ACCEPTED } from '../game/requests';
 import { PET_COST, PET_LIMIT, AQUARIUM_MAX } from '../ship/pet';
-import { priceOf } from '../game/balance';
+import { costOf } from '../game/balance';
 import type { PostcardPhoto } from '../main';
 
 const stars = (n: number) => (n ? '★'.repeat(n) + '☆'.repeat(3 - n) : '');
@@ -319,11 +319,12 @@ export function shopTab(g: Game, body: HTMLElement) {
     const owned = !it.berries && g.progress.has(it.id);
     const locked = it.requires && !g.progress.has(it.requires);
     const row = el(`<div class="shop-item"><div class="icon">${it.icon}</div><div class="info"><div class="name">${it.name}</div><div class="desc">${it.desc}</div></div></div>`);
-    if (owned) row.appendChild(el(`<div class="owned">Owned ✔</div>`));
+    if (owned) row.appendChild(el(`<div class="owned">${it.id === 'warpCharge' ? 'Charged ✔' : 'Owned ✔'}</div>`));
     else if (locked) row.appendChild(el(`<div class="meta">Requires ${itemById(it.requires!).name}</div>`));
     else {
-      const b = el(`<button class="btn teal">✦ ${priceOf(it)}</button>`) as HTMLButtonElement;
-      b.disabled = g.progress.credits < priceOf(it);
+      const price = costOf(it, g.progress.systemNumber);
+      const b = el(`<button class="btn teal">✦ ${price}</button>`) as HTMLButtonElement;
+      b.disabled = g.progress.credits < price;
       b.onclick = () => { g.buy(it.id); body.innerHTML = ''; shopTab(g, body); };
       row.appendChild(b);
     }
@@ -416,7 +417,7 @@ const actionLabel = (a: Action) => ACTIONS.find((x) => x.id === a)!.label.split(
 
 /** Top-down star chart; click a world to select it, then L (or the button) engages the autopilot. */
 export function mapTab(g: Game, body: HTMLElement) {
-  const wrap = el('<div class="map-wrap"><canvas id="map-canvas"></canvas><div class="map-side"><div class="map-list"></div><div class="map-go"></div></div></div>');
+  const wrap = el('<div class="map-wrap"><canvas id="map-canvas"></canvas><div class="map-side"><div class="map-list"></div><div class="map-go"></div><div class="map-warp"></div></div></div>');
   body.style.height = '100%';
   body.appendChild(wrap);
   const canvas = wrap.querySelector('canvas') as HTMLCanvasElement;
@@ -459,6 +460,14 @@ export function mapTab(g: Game, body: HTMLElement) {
     list.prepend(el(`<div class="map-entry"><div class="map-event">📡 ${e.info.icon} ${e.info.name} ${e.info.where === 'sun' ? 'by the sun' : '· visible from anywhere in space'} · ${clock(e.timeLeft(g.time))} left</div></div>`));
   }
   select(g.ship.autopilot ?? g.mapSelection);
+  // once the station's warp drive is charged: it only works with you docked, and at the controls
+  if (g.progress.has('warpCharge')) {
+    const blocked = g.ship.state !== 'docked' ? '🛰️ Dock at Home Station to warp' : !g.mapCanEngage ? '🪑 Sit in cockpit to warp' : null;
+    const b = el(`<button class="btn teal">${blocked ?? '🌌 Warp to a new system…'}</button>`) as HTMLButtonElement;
+    b.disabled = !!blocked;
+    b.onclick = () => g.confirmWarp();
+    wrap.querySelector('.map-warp')!.appendChild(b);
+  }
   const draw = () => {
     if (!canvas.isConnected) return;
     const w = (canvas.width = canvas.clientWidth * devicePixelRatio);

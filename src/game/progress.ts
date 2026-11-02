@@ -99,6 +99,7 @@ export class Progress {
     for (const t of this.tips) if (/^(out|all)-\d+$/.test(t)) this.tips.delete(t);
     // unsold photos still sell for what they were worth, but they're no longer of anything here
     this.roll = this.roll.map((p) => ({ ...p, subjectId: null, kind: 'none', scenery: [], planet: undefined, subjects: [], facts: [], isNew: false }));
+    this.owned.delete('warpCharge');
     this.systemNumber++;
     this.systemVersion = SYSTEM_VERSION;
   }
