@@ -8,7 +8,7 @@ import type { Station } from './world/station';
 import { Ship, SOI_ALT } from './ship/ship';
 import { Interior, INT, type Interactable } from './ship/interior';
 import { InteriorWalker, SurfaceWalker } from './player/walker';
-import { Progress, type Photo, type PetRecord } from './game/progress';
+import { Progress, type Photo, type PetRecord, type CatalogEntry } from './game/progress';
 import { evaluateShot, captureCanvas, captureFull, clearLine, bodyBlocks, type ShotEval, type SceneryContext } from './game/photo';
 import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
 import { pinClue, fieldNotes } from './game/fieldNotes';
@@ -17,6 +17,7 @@ import './world/spaceEvents'; // registers the space events
 import { fills, isActive, activeCount, refillRequests, retireRequests, eventRequest, clockText, MAX_ACCEPTED, type Request } from './game/requests';
 import { renderPostcard, POSTCARD_TAG, POSTCARD_LINK } from './ui/postcard';
 import { getPhoto } from './game/photoStore';
+import { loadArchive, saveArchive, type Archive } from './game/archive';
 import { itemById, ITEMS, type ItemId, type SuitId } from './game/items';
 import { Detector, type Blip } from './ui/detector';
 import { UI, K, KB } from './ui/ui';
@@ -68,6 +69,12 @@ export class Game {
   progress: Progress;
   mode: Mode = 'interior';
   time = 0;
+  /** What's kept of the systems you've left. */
+  archive: Archive = { photos: {}, species: {} };
+  private pastSpecies = new Map<string, Species>();
+  /** It couldn't be read this session: leaving now would overwrite it with far less. */
+  private archiveMissing = false;
+  private saveWarnAt = 0;
   /** The catalog id hanging in the cabin right now. */
   private wallShown: string | null = null;
   started = false;
@@ -183,7 +190,18 @@ export class Game {
   }
 
   async init() {
-    document.getElementById('seed-label')!.textContent = `system seed: ${this.progress.seed}`;
+    document.getElementById('seed-label')!.textContent = `system seed: ${this.progress.seed}${this.progress.systemNumber > 1 ? ` · system ${this.progress.systemNumber}` : ''}`;
+    Progress.onSaveFailed = () => {
+      if (performance.now() < this.saveWarnAt) return;
+      this.saveWarnAt = performance.now() + 60000;
+      audio.error();
+      this.ui.toast("⚠️ Your progress couldn't be saved: this browser's storage may be full.", false, 8000);
+    };
+    if (this.progress.systemNumber > 1) {
+      const archive = await loadArchive(this.progress.seed);
+      if (archive) this.archive = archive;
+      else this.archiveMissing = true;
+    }
     // browsers only allow sound after a click or key press, so the title music starts on the first one
     const startMusic = () => {
       audio.start();
@@ -192,7 +210,7 @@ export class Game {
     };
     addEventListener('pointerdown', startMusic);
     addEventListener('keydown', startMusic);
-    this.sys = new SolarSystem(this.progress.seed, this.scene, this.progress.systemVersion);
+    this.sys = new SolarSystem(this.progress.systemSeed, this.scene, this.progress.systemVersion, this.progress.systemNumber);
     const fill = document.getElementById('load-fill')!;
     const label = document.getElementById('load-label')!;
     await this.sys.build((f, l) => { fill.style.width = `${Math.round(f * 100)}%`; label.textContent = l; });
@@ -700,12 +718,52 @@ export class Game {
 
   /** Animals you've photographed (and sold, so they're in the catalog): the ones the Bio Reconstructor can rebuild. */
   petCandidates(): Species[] {
-    return this.sys.contents.flatMap((c) => c.species.filter((s) => this.progress.catalog[s.id]));
+    const here = this.sys.contents.flatMap((c) => c.species.filter((s) => this.progress.catalog[s.id]));
+    return [...here, ...Object.keys(this.archive.species).map((id) => this.pastSpeciesById(id)!)];
+  }
+
+  /** An animal from a system you've left, with just enough of its planet to say where it came from. */
+  private pastSpeciesById(id: string): Species | null {
+    const rec = this.archive.species[id];
+    if (!rec) return null;
+    let s = this.pastSpecies.get(id);
+    if (!s) this.pastSpecies.set(id, s = { ...rec, planet: { name: rec.planetName } as Planet });
+    return s;
   }
 
   private findSpecies(id: string): Species | null {
     for (const c of this.sys.contents) { const s = c.species.find((x) => x.id === id); if (s) return s; }
-    return null;
+    return this.pastSpeciesById(id);
+  }
+
+  /** Every photo you still have: this system's catalog and the ones from systems you've left. */
+  library(): Record<string, CatalogEntry> {
+    return { ...this.archive.photos, ...this.progress.catalog };
+  }
+
+  /** Leave this system behind, keeping its photos and animals. False (and nothing changed) if they couldn't be stored. */
+  private async leaveSystem(): Promise<boolean> {
+    if (this.archiveMissing) return false;
+    const pr = this.progress;
+    const tag = `s${pr.systemNumber}/`;
+    const next: Archive = { photos: { ...this.archive.photos }, species: { ...this.archive.species } };
+    for (const [id, c] of Object.entries(pr.catalog)) if (!isSighting(id)) next.photos[tag + id] = c;
+    for (const c of this.sys.contents) {
+      for (const { planet, ...s } of c.species) {
+        if (pr.catalog[s.id] || pr.pets.some((p) => p.speciesId === s.id)) next.species[tag + s.id] = { ...s, id: tag + s.id, planetName: planet.name };
+      }
+    }
+    if (!(await saveArchive(pr.seed, next))) return false;
+    this.archive = next;
+    pr.moveToNextSystem(tag);
+    pr.save();
+    return true;
+  }
+
+  /** Dev helper: move straight on to the next system (console: game.debugWarp()). */
+  async debugWarp() {
+    if (await this.leaveSystem()) location.href = location.pathname;
+    else this.ui.toast("The archive couldn't be stored, so we're staying put.");
   }
 
   private makePet(s: Species, record: PetRecord): ShipPet {
@@ -2072,7 +2130,8 @@ export class Game {
 
   /** Hang the cabin's photo: your own choice, or whatever the preset picks (most recent or highest rated). */
   refreshPhotoWall() {
-    const { catalog, wall } = this.progress;
+    const { wall } = this.progress;
+    const catalog = this.library();
     const order = Object.keys(catalog);
     const recency = (id: string) => catalog[id].at ?? order.indexOf(id);
     if (wall.preset !== 'manual' || !wall.id || !catalog[wall.id]) {

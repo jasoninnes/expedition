@@ -70,11 +70,37 @@ export class Progress {
   /** Ship interior lights (the switches in the cockpit and airlock). */
   lightsOn = true;
 
-  /** Which version of the system generator made this expedition's star system. */
+  /** Which system of your journey you're in (1 is where you started), and which version of the generator made it. */
+  systemNumber = 1;
   systemVersion = SYSTEM_VERSION;
+
+  /** Told when the game couldn't be saved. */
+  static onSaveFailed: (() => void) | null = null;
 
   constructor(seed: string) {
     this.seed = seed;
+  }
+
+  /** `seed` is your whole journey's; each system has its own, grown from it. */
+  get systemSeed() {
+    return this.systemNumber === 1 ? this.seed : `${this.seed}#${this.systemNumber}`;
+  }
+
+  /** Move on to the next system. Everything that belongs to this one is left behind (see Game.leaveSystem for what's archived first); `tag` marks ids from here on. */
+  moveToNextSystem(tag: string) {
+    const scoped = (id: string) => (id.startsWith('E-') || id.includes('/') ? id : tag + id);
+    // rare sightings are one collection, wherever you saw them; the rest of the catalog starts afresh
+    this.catalog = Object.fromEntries(Object.entries(this.catalog).filter(([id]) => id.startsWith('E-')));
+    this.pets = this.pets.map((p) => ({ ...p, speciesId: scoped(p.speciesId) }));
+    if (this.wall.id) this.wall.id = scoped(this.wall.id);
+    this.requests = [];
+    this.recentRequests = [];
+    this.pins = [];
+    for (const t of this.tips) if (/^(out|all)-\d+$/.test(t)) this.tips.delete(t);
+    // unsold photos still sell for what they were worth, but they're no longer of anything here
+    this.roll = this.roll.map((p) => ({ ...p, subjectId: null, kind: 'none', scenery: [], planet: undefined, subjects: [], facts: [], isNew: false }));
+    this.systemNumber++;
+    this.systemVersion = SYSTEM_VERSION;
   }
 
   get rollMax() {
@@ -99,12 +125,13 @@ export class Progress {
   save() {
     try {
       localStorage.setItem(KEY, JSON.stringify({
-        seed: this.seed, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
+        seed: this.seed, systemNumber: this.systemNumber, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
         suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
       }));
     } catch (e) {
       console.warn('Save failed', e);
+      Progress.onSaveFailed?.();
     }
   }
 
@@ -116,6 +143,7 @@ export class Progress {
       const p = new Progress(d.seed);
       // saves from before systems had a version were made by the first generator
       p.systemVersion = d.systemVersion ?? 1;
+      p.systemNumber = d.systemNumber ?? 1;
       Object.assign(p, { credits: d.credits, roll: d.roll ?? [], catalog: d.catalog ?? {}, bait: d.bait ?? 0, hydro: d.hydro ?? [0, 0, 0, 0], totalEarned: d.totalEarned ?? 0, nextPhotoId: d.nextPhotoId ?? 1, tutorialDone: !!d.tutorialDone });
       p.owned = new Set(d.owned ?? []);
       p.tips = new Set(d.tips ?? []);

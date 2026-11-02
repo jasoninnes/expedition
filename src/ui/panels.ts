@@ -635,7 +635,8 @@ export function requestsTab(g: Game, body: HTMLElement, atStation: boolean) {
 
 /** The cabin's photo: the newest, the best, or (Manual) whichever one you click. */
 export function photoWallTab(g: Game, body: HTMLElement) {
-  const { wall, catalog } = g.progress;
+  const { wall } = g.progress;
+  const catalog = g.library();
   g.refreshPhotoWall();
   if (!Object.keys(catalog).length) {
     body.appendChild(el(`<div class="empty">No photos in your catalog yet.<br/>Sell some at the Home Station and they'll appear here.</div>`));
@@ -700,7 +701,7 @@ export function reconstructorTab(g: Game, body: HTMLElement) {
   }
   const grid = el('<div class="grid"></div>');
   for (const s of list) {
-    const got = pr.catalog[s.id];
+    const got = g.library()[s.id];
     const have = aboard.filter((p) => p.species === s).length;
     const card = el(`<div class="card${have ? ' selected' : ''}"><img src="${got.thumb}"/><div class="name">${esc(s.name)}</div><div class="meta">${esc(s.planet.name)}${s.gait === 'swim' ? ' · lives in the aquarium' : ''}</div></div>`);
     if (have) card.appendChild(el(`<div class="owned" style="margin-top:6px">🐾 ${have} aboard</div>`));
@@ -739,7 +740,7 @@ export function pauseTab(g: Game, body: HTMLElement) {
   const box = el(`<div style="text-align:center;padding:30px">
     <div style="font-size:20px;margin-bottom:20px">Expedition paused</div>
     <div style="display:flex;flex-direction:column;gap:12px;align-items:center"></div>
-    <div class="meta" style="margin-top:24px">System seed: <b>${esc(g.progress.seed)}</b> · Progress saves automatically when you dock at home.</div>
+    <div class="meta" style="margin-top:24px">System seed: <b>${esc(g.progress.seed)}</b>${g.progress.systemNumber > 1 ? ` · System ${g.progress.systemNumber}` : ''} · Progress saves automatically when you dock at home.</div>
   </div>`);
   const col = box.children[1] as HTMLElement;
   const btn = (label: string, cls: string, fn: () => void) => { const b = el(`<button class="btn ${cls}" style="min-width:240px;font-size:18px">${label}</button>`); b.onclick = fn; col.appendChild(b); };

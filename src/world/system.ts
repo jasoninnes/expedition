@@ -11,21 +11,41 @@ import { LANDMARK_KINDS, pickLandmarks, type LandmarkKind } from './landmarks';
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
 
-/** Planet types for a system, inner to outer: the garden home world second, plus six others (gated worlds tend to sit further out). */
+/** The original kinds of world besides the garden. Older generators shuffle exactly this list, so it mustn't change or their seeds would too. */
+const CLASSIC: PlanetType['id'][] = ['dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky'];
+
+/** Gated worlds tend to sit further out. (Each world draws its place once: a sort that draws random numbers as it goes depends on the browser's sort.) */
+function gatedOutward(types: PlanetType['id'][], rng: Rng) {
+  const place = new Map(types.map((t) => [t, (PLANET_TYPES[t].requirement ? 1 : 0) + rng.range(-0.6, 0.6)]));
+  return types.sort((a, b) => place.get(a)! - place.get(b)!);
+}
+
 /**
- * Which kinds of world a system has, inner to outer; the garden world is always second (home, by the station).
- * Generator version 1 (older saves) made 7 worlds; version 2 makes 3–5, as there'll be other star systems to visit.
+ * Which kinds of world a system has, inner to outer. The station orbits the second one.
+ * Generator version 1 (older saves) made a garden world plus 6 others; version 2 a garden world plus 2–4 others.
+ * Version 3 starts you with a garden world, one more you can visit without a suit and one that needs a suit (plus up to two
+ * more of anything), so a first system can always be finished. After that, any 3–5 worlds: nothing's promised to be easy.
  */
-function pickTypes(rng: Rng, version: number): PlanetType['id'][] {
-  const others = rng.shuffle((Object.keys(PLANET_TYPES) as PlanetType['id'][]).filter((t) => t !== 'verdant'));
-  const types: PlanetType['id'][] = others.slice(0, version >= 2 ? rng.int(2, 4) : 6);
-  types.sort((a, b) => (PLANET_TYPES[a].requirement ? 1 : 0) - (PLANET_TYPES[b].requirement ? 1 : 0) + rng.range(-0.6, 0.6));
+function pickTypes(rng: Rng, version: number, number: number): PlanetType['id'][] {
+  if (version >= 3 && number > 1) return gatedOutward(rng.shuffle<PlanetType['id']>(['verdant', ...CLASSIC]).slice(0, rng.int(3, 5)), rng);
+  const others = rng.shuffle([...CLASSIC]);
+  let types: PlanetType['id'][];
+  if (version >= 3) {
+    const open = others.find((t) => !PLANET_TYPES[t].requirement)!;
+    const gated = others.find((t) => PLANET_TYPES[t].requirement)!;
+    types = [open, gated, ...others.filter((t) => t !== open && t !== gated).slice(0, rng.int(0, 2))];
+    gatedOutward(types, rng);
+  } else {
+    types = others.slice(0, version >= 2 ? rng.int(2, 4) : 6);
+    // (older seeds were made like this, so it stays)
+    types.sort((a, b) => (PLANET_TYPES[a].requirement ? 1 : 0) - (PLANET_TYPES[b].requirement ? 1 : 0) + rng.range(-0.6, 0.6));
+  }
   types.splice(1, 0, 'verdant');
   return types;
 }
 
 /** The current generator version (saved with each expedition, so older saves keep the systems they had). */
-export const SYSTEM_VERSION = 2;
+export const SYSTEM_VERSION = 3;
 
 /** The whole generated solar system. */
 export class SolarSystem {
@@ -37,7 +57,8 @@ export class SolarSystem {
   readonly ambient: THREE.AmbientLight;
   readonly rng: Rng;
 
-  constructor(readonly seed: string, readonly scene: THREE.Scene, readonly version = SYSTEM_VERSION) {
+  /** @param number which system this is on your journey (1 is where you start) */
+  constructor(readonly seed: string, readonly scene: THREE.Scene, readonly version = SYSTEM_VERSION, readonly number = 1) {
     this.rng = new Rng('system:' + seed);
     this.sunLight = new THREE.PointLight('#fff4e0', 3.2, 0, 0);
     this.ambient = new THREE.AmbientLight('#b8c4ff', 0.55);
@@ -47,7 +68,7 @@ export class SolarSystem {
   async build(onProgress: (f: number, label: string) => void) {
     const rng = this.rng;
     this.sky = new Sky(this.scene, rng.fork('sky'));
-    const types = pickTypes(rng, this.version);
+    const types = pickTypes(rng, this.version, this.number);
 
     const ungated = types.filter((t) => t !== 'verdant' && !PLANET_TYPES[t].requirement);
     const specials = new Map<string, Special>();
@@ -97,10 +118,10 @@ export class SolarSystem {
   get home() { return this.planets[1]; }
 
   /** Which planet types a seed produces, without building anything (must mirror the start of build()). */
-  static planTypes(seed: string, version = SYSTEM_VERSION): PlanetType['id'][] {
+  static planTypes(seed: string, version = SYSTEM_VERSION, number = 1): PlanetType['id'][] {
     const rng = new Rng('system:' + seed);
     rng.fork('sky');
-    return pickTypes(rng, version);
+    return pickTypes(rng, version, number);
   }
 
   update(time: number, dt: number) {

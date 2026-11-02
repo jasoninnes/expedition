@@ -125,6 +125,8 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
   const board = pr.requests;
   const taken = (key: string) => board.some((r) => r.key === key);
   const known = (s: Species) => pr.known(s.id);
+  // (some worlds have no animals at all, and in a system of gated worlds you may not be able to land anywhere yet)
+  const lively = open.filter((p) => sys.contents[p.index].species.length);
   const species = open.flatMap((p) => sys.contents[p.index].species.filter((s) => s.special !== 'uv' || pr.has('uvFilter')));
   const id = pr.nextRequestId;
   const speed = pr.has('engine3') ? 650 : pr.has('engine2') ? 420 : 260;
@@ -156,7 +158,9 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
   const walkers = (s: Species) => s.gait !== 'swim';
   const landmarks = (p: SolarSystem['planets'][number]) => sys.contents[p.index].landmarks;
   const withLandmarks = open.filter((p) => landmarks(p).length);
-  const anyPlanet = () => pick(open);
+  const livelyLandmarks = withLandmarks.filter((p) => lively.includes(p));
+  /** Only when there's someone to photograph. */
+  const critter = (r: () => Request | null) => () => (species.length ? r() : null);
 
   const options: (() => Request | null)[] = [
     // --- creatures, first and foremost ---
@@ -175,19 +179,20 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
       return make({ key: `doing-${x.id}`, icon: '🎯', text: `A <b>${x.name}</b> ${DOING[tag] ?? 'caught ' + tag.toLowerCase()}`, difficulty: 'medium', base: 150, need: { subject: x.id, tags: [tag] }, planet: x.planet.index });
     },
     () => {
-      const p = anyPlanet();
+      if (!lively.length) return null;
+      const p = pick(lively);
       return make({ key: 'night', icon: '🌙', text: `Any creature on <b>${p.name}</b>, photographed at night`, difficulty: 'easy', base: 110, need: { kind: 'creature', planet: p.index, night: true }, planet: p.index });
     },
-    () => make({ key: 'two', icon: '👯', text: 'Two different species in one photo', difficulty: 'medium', base: 140, need: { minSpecies: 2 } }),
+    critter(() => make({ key: 'two', icon: '👯', text: 'Two different species in one photo', difficulty: 'medium', base: 140, need: { minSpecies: 2 } })),
     () => {
       const who = someone();
       return who && make({ key: 'stars', icon: '⭐', text: `${who.label} in a perfect ★★★ shot: big, centred and looking at you`, difficulty: 'medium', base: 150, need: { ...who.need, stars: 3 }, planet: who.planet });
     },
-    () => make({ key: 'group', icon: '🐾', text: 'A group shot: three or more of the same critter', difficulty: 'easy', base: 120, need: { tags: ['Group shot'] } }),
-    () => make({ key: 'baby', icon: '🍼', text: 'A baby critter (they tag along after their parents)', difficulty: 'medium', base: 140, need: { tags: ['Baby!'] } }),
-    () => make({ key: 'social', icon: '💬', text: 'Two critters chatting, or playing chase', difficulty: 'medium', base: 150, need: { tags: ['Chatting', 'Playing chase'] } }),
-    () => make({ key: 'posing', icon: '😎', text: 'A critter posing for the camera (hold your camera up nearby and wait)', difficulty: 'easy', base: 130, need: { tags: ['Posing!'] } }),
-    () => make({ key: 'trick', icon: '🎪', text: 'Any critter in the middle of a trick: a dance, a twirl, a roll…', difficulty: 'easy', base: 130, need: { tags: TRICKS } }),
+    critter(() => make({ key: 'group', icon: '🐾', text: 'A group shot: three or more of the same critter', difficulty: 'easy', base: 120, need: { tags: ['Group shot'] } })),
+    critter(() => make({ key: 'baby', icon: '🍼', text: 'A baby critter (they tag along after their parents)', difficulty: 'medium', base: 140, need: { tags: ['Baby!'] } })),
+    critter(() => make({ key: 'social', icon: '💬', text: 'Two critters chatting, or playing chase', difficulty: 'medium', base: 150, need: { tags: ['Chatting', 'Playing chase'] } })),
+    critter(() => make({ key: 'posing', icon: '😎', text: 'A critter posing for the camera (hold your camera up nearby and wait)', difficulty: 'easy', base: 130, need: { tags: ['Posing!'] } })),
+    critter(() => make({ key: 'trick', icon: '🎪', text: 'Any critter in the middle of a trick: a dance, a twirl, a roll…', difficulty: 'easy', base: 130, need: { tags: TRICKS } })),
     () => (species.some((s) => s.behavior === 'flyer') ? make({ key: 'flight', icon: '🕊️', text: 'A flying critter, up in the air', difficulty: 'easy', base: 120, need: { tags: ['In flight'] } }) : null),
     () => (species.some((s) => s.gait === 'swim') ? make({ key: 'splash', icon: '💦', text: 'A swimmer leaping out of the water, mid-splash', difficulty: 'hard', base: 220, need: { tags: ['Splash!'] } }) : null),
     () => {
@@ -207,13 +212,13 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
       return who && make({ key: 'wide', icon: '🏞️', text: `${who.label}, tiny in a big landscape: shoot from a long way off`, difficulty: 'easy', base: 130, need: { ...who.need, facts: ['wide'] }, planet: who.planet });
     },
     () => {
-      const hills = open.filter((p) => p.biomeShare('high') + p.biomeShare('peak') > 0.02);
+      const hills = lively.filter((p) => p.biomeShare('high') + p.biomeShare('peak') > 0.02);
       if (!hills.length) return null;
       const p = pick(hills);
       return make({ key: 'bg-mountains', icon: '⛰️', text: `A creature on <b>${p.name}</b> with mountains rising behind it`, difficulty: 'medium', base: 180, need: { kind: 'creature', planet: p.index, facts: ['bg-mountains'] }, planet: p.index });
     },
     () => {
-      const seas = open.filter((p) => p.hasLiquid && p.biomeShare('sea') > 0.1);
+      const seas = lively.filter((p) => p.hasLiquid && p.biomeShare('sea') > 0.1);
       if (!seas.length) return null;
       const p = pick(seas);
       const what = p.type.water?.kind === 'lava' ? 'the lava sea' : p.type.water?.kind === 'goo' ? 'the glowing goo' : 'the sea';
@@ -227,25 +232,26 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
       const who = someone(walkers);
       return who && make({ key: 'bg-sky', icon: '☁️', text: `${who.label} against a clear daytime sky: get down low and look up`, difficulty: 'easy', base: 130, need: { ...who.need, night: false, facts: ['bg-sky'] }, planet: who.planet });
     },
-    () => make({ key: 'sunset', icon: '🌅', text: 'A creature in front of a sunset or sunrise', difficulty: 'hard', base: 220, need: { inFrame: [CREATURE], scenery: '-S-(sunset|sunrise)$' } }),
-    () => make({ key: 'window', icon: '🪟', text: 'A creature seen through one of your ship\'s windows: get right up to the glass, and let it fill your view', difficulty: 'medium', base: 170, need: { inFrame: [CREATURE], facts: ['window'] } }),
+    critter(() => make({ key: 'sunset', icon: '🌅', text: 'A creature in front of a sunset or sunrise', difficulty: 'hard', base: 220, need: { inFrame: [CREATURE], scenery: '-S-(sunset|sunrise)$' } })),
+    critter(() => make({ key: 'window', icon: '🪟', text: 'A creature seen through one of your ship\'s windows: get right up to the glass, and let it fill your view', difficulty: 'medium', base: 170, need: { inFrame: [CREATURE], facts: ['window'] } })),
 
     // --- two things in one shot ---
-    () => make({ key: 'with-ship', icon: '🚀', text: 'A creature in the same shot as your ship', difficulty: 'medium', base: 160, need: { inFrame: [CREATURE], scenery: '^S-ship$' } }),
+    critter(() => make({ key: 'with-ship', icon: '🚀', text: 'A creature in the same shot as your ship', difficulty: 'medium', base: 160, need: { inFrame: [CREATURE], scenery: '^S-ship$' } })),
     () => {
-      const ps = open.filter((p) => p.features?.moon);
+      const ps = lively.filter((p) => p.features?.moon);
       if (!ps.length) return null;
       const p = pick(ps);
       return make({ key: 'with-moon', icon: '🌙', text: `A creature on <b>${p.name}</b> with its moon in the sky behind it`, difficulty: 'hard', base: 240, need: { inFrame: [CREATURE], planet: p.index, scenery: `^${p.index}-S-moon$` }, planet: p.index });
     },
-    () => (sys.planets.length > 1 ? make({ key: 'with-planet', icon: '🪐', text: 'A creature with another world hanging in the sky behind it', difficulty: 'hard', base: 240, need: { inFrame: [CREATURE], scenery: '^S-planet-' } }) : null),
+    () => (sys.planets.length > 1 && species.length ? make({ key: 'with-planet', icon: '🪐', text: 'A creature with another world hanging in the sky behind it', difficulty: 'hard', base: 240, need: { inFrame: [CREATURE], scenery: '^S-planet-' } }) : null),
     () => {
-      if (!withLandmarks.length) return null;
-      const p = pick(withLandmarks);
+      if (!livelyLandmarks.length) return null;
+      const p = pick(livelyLandmarks);
       return make({ key: 'with-landmark', icon: '🗿', text: `A creature and a landmark together, on <b>${p.name}</b>`, difficulty: 'medium', base: 190, need: { inFrame: [CREATURE, `^${p.index}-L`] }, planet: p.index });
     },
     () => {
-      const p = anyPlanet();
+      if (!lively.length) return null;
+      const p = pick(lively);
       return make({ key: 'with-plant', icon: '🌸', text: `A creature beside a rare plant, on <b>${p.name}</b>`, difficulty: 'medium', base: 180, need: { inFrame: [CREATURE, `^${p.index}-F$`] }, planet: p.index });
     },
 
@@ -263,7 +269,8 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
       return make({ key: 'landmark-night', icon: '🏛️', text: `A landmark on <b>${p.name}</b>, at night`, difficulty: 'easy', base: 110, need: { kind: 'landmark', planet: p.index, night: true }, planet: p.index });
     },
     () => {
-      const p = anyPlanet();
+      if (!open.length) return null;
+      const p = pick(open);
       return make({ key: 'plant-night', icon: '🌿', text: `A rare plant on <b>${p.name}</b>, by night`, difficulty: 'medium', base: 150, need: { kind: 'flora', planet: p.index, night: true }, planet: p.index });
     },
 

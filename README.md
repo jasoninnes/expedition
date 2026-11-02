@@ -26,7 +26,7 @@ These are the defaults. Every keyboard control can be remapped on the Controls t
 
 ## Worlds and suits
 
-Each system has three to five planets: the garden home world plus two to four of the other eight types (desert, ocean, crystal, spooky, frozen, volcanic, fungal, radioactive). Expeditions saved before this change keep their seven-planet systems. Frozen, volcanic, fungal and radioactive worlds need the matching suit (Thermal, Heat, Gas, Radiation), bought at the station and worn from the suit locker by the airlock. You wear one suit at a time. Stepping out from the pilot seat (X) puts on the right suit automatically. Between 15 October and 7 November, new expeditions always include a spooky world.
+Each system has three to five planets, from the garden world and eight other types (desert, ocean, crystal, spooky, frozen, volcanic, fungal, radioactive). Your first system always has a garden world, one more world you can visit without a suit and one that needs a suit; later systems promise nothing. Older saves keep the systems they already had. Frozen, volcanic, fungal and radioactive worlds need the matching suit (Thermal, Heat, Gas, Radiation), bought at the station and worn from the suit locker by the airlock. You wear one suit at a time. Stepping out from the pilot seat (X) puts on the right suit automatically. Between 15 October and 7 November, new expeditions always include a spooky world.
 
 ## Code map
 
@@ -47,5 +47,6 @@ Dev helpers (browser console):
 - `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus, moonbow, butterflies, glowingTide). Space events start 1.5 km ahead of the ship: spaceComet, asteroids, supernova, whalePod, worldTurtle, nebula, solarFlare, starJellies, ghostShip, roguePlanet, wormhole, mantas, crystals, lanterns, probe, dandelions
 - `game.balance`: economy knobs (also in `src/game/balance.ts`), e.g. `game.balance.photoReward = 0.3`
 - `game.debugLand(i)`: drop the ship onto planet `i`; `game.debugLand(i, true)` picks a night-side spot
+- `game.debugWarp()`: move straight on to the next system
 
 Tuning knobs: planet size in `src/world/planet.ts` (`R` range), creature density `CREATURE_DENSITY` in `src/world/creatures.ts`, space→planet transition `SOI_ALT` in `src/ship/ship.ts`.

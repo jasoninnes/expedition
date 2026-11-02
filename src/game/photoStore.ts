@@ -37,6 +37,19 @@ export async function getPhoto(id: number): Promise<Blob | null> {
   try { return ((await tx<Blob>('readonly', (s) => s.get(id))) as Blob | undefined) ?? null; } catch { return null; }
 }
 
+/** Storage can hang as well as fail (say, blocked by another tab), and nothing that waits on it should hang too. */
+const inTime = <T>(work: Promise<T>) => Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Storage timed out')), 8000))]);
+
+/** Other things too big for the localStorage save, under text keys beside the photos. False if it couldn't be stored. */
+export async function putValue(key: string, value: unknown): Promise<boolean> {
+  try { await inTime(tx('readwrite', (s) => { s.put(value, key); })); return true; } catch { return false; }
+}
+
+/** Undefined if there's nothing under that key. Rejects if the storage can't be read, which isn't the same thing. */
+export function getValue<T>(key: string): Promise<T | undefined> {
+  return inTime(tx<T>('readonly', (s) => s.get(key) as IDBRequest<T>));
+}
+
 export async function deletePhotos(ids: number[]) {
   if (!ids.length) return;
   try { await tx('readwrite', (s) => { for (const id of ids) s.delete(id); }); } catch { /* ignore */ }
