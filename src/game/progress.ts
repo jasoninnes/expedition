@@ -39,6 +39,14 @@ export interface CatalogEntry {
 /** The cabin's photo: what chooses it (newest, best, or you), and the catalog id it's showing. */
 export interface PhotoWall { preset: 'recent' | 'best' | 'manual'; id: string | null }
 
+/** A system you catalogued completely: enough to model it in miniature in the trophy cabinet. */
+export interface Trophy {
+  system: number;
+  star: string;
+  sun: string;
+  worlds: { color: string; rings: boolean; moon: boolean }[];
+}
+
 const KEY = 'expedition-save-v1';
 
 /** Player progression: money, gear, photos and the discovery catalog. Persisted to localStorage. */
@@ -60,6 +68,7 @@ export class Progress {
   /** The pet rebuilt by the Bio Reconstructor (a species you've photographed), if any. */
   pets: PetRecord[] = [];
   wall: PhotoWall = { preset: 'recent', id: null };
+  trophies: Trophy[] = [];
   /** The station's request board. */
   requests: Request[] = [];
   /** Requests that recently left the board, and the seconds of play until they can be offered again. */
@@ -131,7 +140,7 @@ export class Progress {
       localStorage.setItem(KEY, JSON.stringify({
         seed: this.seed, systemNumber: this.systemNumber, firstLightDue: this.firstLightDue, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
-        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
+        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, trophies: this.trophies, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
       }));
     } catch (e) {
       console.warn('Save failed', e);
@@ -160,6 +169,7 @@ export class Progress {
       if (pinned) p.wall = { preset: 'manual', id: pinned.id };
       else if (d.wall) p.wall = { preset: d.wall.preset ?? 'recent', id: d.wall.id ?? null };
       p.pins = d.pins ?? [];
+      p.trophies = d.trophies ?? [];
       // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll);
       // regular ones from before requests had "needs" and time limits are simply replaced by new ones
       p.requests = (d.requests ?? []).filter((r: Request) => (r.urgent ? r.ready : !!r.need));

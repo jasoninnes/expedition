@@ -77,6 +77,8 @@ export class Game {
   private archiveMissing = false;
   private saveWarnAt = 0;
   private warping = false;
+  /** Tell them about the trophy their old save had earned, when they begin. */
+  private trophyWaiting = false;
   /** The warp's big moment is playing: the game is out of your hands, and the camera follows this script. */
   private cine: { kind: 'depart' | 'arrive'; t: number; beat: number; carded: boolean; ending: boolean } | null = null;
   private stopTunnel: (() => void) | null = null;
@@ -257,6 +259,9 @@ export class Game {
     this.initHelpButton();
     this.applyGear();
     this.refreshPhotoWall();
+    this.interior.setTrophies(this.progress.trophies);
+    // (a save from before there were trophies may have this system finished already)
+    this.trophyWaiting = this.finished() && this.awardTrophy();
     // pre-compile shaders so the first frames don't hitch
     this.updateWorld(0);
     this.renderer.compile(this.scene, this.camera);
@@ -301,6 +306,7 @@ export class Game {
       this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
       if (this.mode === 'interior') setTimeout(() => this.spine('seat', `Walk to the pilot seat at the front and press ${KB('use')}`), 1500);
     } else this.ui.toast('Welcome back, Explorer! 🌟', true);
+    if (this.trophyWaiting) setTimeout(() => this.ui.toast('🏆 You finished this system! Its trophy is in the cabinet at the head of your bed.', false, 7000), 2500);
   }
 
   /** The mission briefing: the lore and the core loop in a nutshell. Shown once per new expedition; "?" reopens it. */
@@ -787,6 +793,25 @@ export class Game {
     return true;
   }
 
+  /** Have you catalogued this whole system? */
+  private finished() {
+    return catalogSections(this.sys).every((s) => s.entries.every((e) => this.progress.catalog[e.id]));
+  }
+
+  /** This system goes in the trophy cabinet, if it isn't there already. Is it new? */
+  private awardTrophy(): boolean {
+    const pr = this.progress;
+    if (pr.trophies.some((t) => t.system === pr.systemNumber)) return false;
+    pr.trophies.push({
+      system: pr.systemNumber,
+      star: this.sys.starName,
+      sun: '#ffd27a',
+      worlds: this.sys.planets.map((p) => ({ color: p.type.mapColor ?? p.type.colors.low, rings: !!p.features?.rings, moon: !!p.features?.moon })),
+    });
+    this.interior.setTrophies(pr.trophies);
+    return true;
+  }
+
   /** Are you sure? Says what you'd be leaving behind. */
   confirmWarp() {
     const pr = this.progress;
@@ -795,7 +820,7 @@ export class Game {
     const accepted = pr.requests.filter(isActive).length;
     const notes = [
       done === entries.length
-        ? "You've catalogued <b>this whole system</b>. Well done!"
+        ? "You've catalogued <b>this whole system</b>, and its trophy has pride of place in your cabin. Well done!"
         : `You've catalogued <b>${Math.floor((done / entries.length) * 100)}%</b> of this system. Only a finished system earns a trophy, and there's no coming back.`,
       accepted ? `${accepted === 1 ? 'Your request' : `Your ${accepted} requests`} under way will end, with no penalty.` : '',
       pr.roll.length === 1 ? "Your unsold photo will come along and still sell, but it won't add anything to your catalog. Sell it here first if you'd like it to." : '',
@@ -953,6 +978,21 @@ export class Game {
     card.querySelector('.fl-about')!.textContent = `System ${pr.systemNumber} · ${this.sys.planets.length} worlds to discover`;
     card.querySelector('.fl-bonus')!.textContent = `+ ✦ ${bonus.toLocaleString()}`;
     card.classList.add('on');
+  }
+
+  /** Dev helper: fill in the catalog but for one thing, with a photo of it to sell (console: game.debugFinishSystem()). */
+  debugFinishSystem() {
+    const pr = this.progress;
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 100;
+    c.getContext('2d')!.fillRect(0, 0, 160, 100);
+    const thumb = c.toDataURL('image/jpeg', 0.5);
+    const entries = catalogSections(this.sys).flatMap((s) => s.entries).filter((e) => !pr.catalog[e.id]);
+    const last = entries.pop();
+    for (const e of entries) pr.catalog[e.id] = { name: e.name, stars: 1, thumb, planetName: 'Debug', at: Date.now() };
+    if (last) pr.roll.push({ id: pr.nextPhotoId++, subjectId: null, subjectName: last.name, kind: 'none', planetName: 'Debug', stars: 0, tags: [], value: 1, isNew: true, thumb, extras: 0, scenery: [{ id: last.id, name: last.name }], subjects: [], facts: [] });
+    this.ui.toast('Debug: one photo left to sell to finish this system');
   }
 
   /** Dev helper: move straight on to the next system (console: game.debugWarp()). */
@@ -1920,6 +1960,7 @@ export class Game {
     const newlyDone = sections.filter((s) => !doneBefore.has(s.key) && complete(s));
     const allDone = newlyDone.length > 0 && sections.every(complete);
     const bonus = newlyDone.reduce((b, s) => b + sectionReward(s), 0) + (allDone ? Math.round(FULL_CATALOG_REWARD * BALANCE.catalogReward) : 0);
+    if (sections.every(complete)) this.awardTrophy();
     // requests filled by any photo in the roll pay out
     const done = pr.requests.filter((r) => pr.roll.some((p) => fills(r, p)));
     const paid = done.reduce((a, r) => a + r.reward, 0);
@@ -1950,7 +1991,7 @@ export class Game {
     const kinds = new Set(done.map(blurb));
     const what = kinds.size === 1 ? `${[...kinds][0]}, all in your album.` : 'Every last discovery, all in your album.';
     const html = all
-      ? `<div class="trophy">🌟</div><h2>Master Explorer!</h2><p>You completed ${list}, and with it the <b>entire catalog</b> of this solar system!</p><p>Nothing here has escaped your lens. Incredible work.</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`
+      ? `<div class="trophy">🌟</div><h2>Master Explorer!</h2><p>You completed ${list}, and with it the <b>entire catalog</b> of this solar system!</p><p>Nothing here has escaped your lens. Incredible work.</p><p>🏆 A tiny hologram of this system now glows in the trophy cabinet, at the head of your bed.</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`
       : `<div class="trophy">🏆</div><h2>Catalog complete!</h2><p>You completed ${list}!</p><p>${what}</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`;
     audio.fanfare();
     this.ui.dialog(html, all ? 'Hooray! 🎉' : 'Yay!');

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { toon, rbox, addOutline, colored, merge, mat } from '../core/gfx';
 import { Rng } from '../core/rng';
 import { SUITS, type ItemId, type SuitId } from '../game/items';
+import type { Trophy } from '../game/progress';
+import { buildTrophy } from './trophyModel';
 import { PlayerModel } from '../player/playerModel';
 
 /** Floor-plan collision box; `h` is the height of furniture (walls are full height). */
@@ -57,6 +59,10 @@ export class Interior {
   private photoFrame!: THREE.Mesh;
   private photoPic!: THREE.Mesh;
   private photoUrl: string | null = null;
+  /** The projector at each place in the trophy cabinet, and the trophies on them. */
+  private trophyPads: THREE.Mesh[] = [];
+  private trophyModels: THREE.Group[] = [];
+  private trophyOrbiters: { pivot: THREE.Object3D; rate: number }[] = [];
   private gear = new Map<ItemId, THREE.Object3D>();
   private screens: THREE.MeshToonMaterial[] = [];
   readonly windowGlass: THREE.Mesh[] = [];
@@ -250,6 +256,7 @@ export class Interior {
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), toon('#fff1a8', { emissive: '#ffe27a', emissiveIntensity: 1 }));
     lamp.position.set(-3.7, 1.2, 0.5);
     this.root.add(lamp);
+    this.buildTrophyCabinet();
     // one big photo on the stateroom's back wall (facing -Z), centred on the wall above the foot of the bed
     this.photoFrame = new THREE.Mesh(rbox(1, 1, 0.05, 0.02), toon('#ffffff'));
     this.photoFrame.position.set(-2.6, 1.65, 4.88);
@@ -1028,6 +1035,61 @@ export class Interior {
     });
   }
 
+  /**
+   * The trophy cabinet: a wall case at the head of the bed, opposite the photo, with a little projector for each finished system.
+   * (It hangs above the bed and the lamp, facing into the room.)
+   */
+  private buildTrophyCabinet() {
+    const cx = -2.37, cy = 1.86, back = 0.22, W_ = 1.84, H_ = 1.36, D = 0.3; // (between the lamp and the door wall; this wall's face is at z = 0.2)
+    const wood = toon('#f7f1ea');
+    const trim = toon('#ffb36b');
+    const inside = new THREE.Mesh(new THREE.BoxGeometry(W_, H_, 0.03), toon('#2f3060'));
+    inside.position.set(cx, cy, back);
+    this.root.add(inside);
+    const board = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material = wood) => {
+      const b = new THREE.Mesh(rbox(w, h, d, 0.012), m);
+      b.position.set(x, y, z);
+      this.root.add(b);
+    };
+    const z = back + D / 2;
+    board(W_ + 0.08, 0.05, D, cx, cy + H_ / 2, z);
+    board(W_ + 0.08, 0.05, D, cx, cy - H_ / 2, z);
+    board(0.05, H_, D, cx - W_ / 2, cy, z);
+    board(0.05, H_, D, cx + W_ / 2, cy, z);
+    board(W_ + 0.16, 0.035, D + 0.06, cx, cy + H_ / 2 + 0.04, z + 0.01, trim);
+    const row = H_ / 3;
+    for (const y of [cy - H_ / 6, cy + H_ / 6]) board(W_, 0.025, D, cx, y, z);
+    const padGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.02, 20);
+    const padMat = toon('#55598f');
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 4; c++) {
+        const pad = new THREE.Mesh(padGeo, padMat);
+        pad.position.set(cx + (c - 1.5) * (W_ / 4), cy + H_ / 2 - row * (r + 1) + 0.024, z);
+        this.root.add(pad);
+        this.trophyPads.push(pad);
+      }
+    }
+    // (no walking into it)
+    this.solid(cx - W_ / 2, cx + W_ / 2, 0, back + D + 0.05, 3);
+  }
+
+  /** Put your trophies on show: the latest ones, if there are more than it holds, with the oldest of those first. */
+  setTrophies(trophies: Trophy[]) {
+    for (const m of this.trophyModels) m.removeFromParent();
+    this.trophyModels = [];
+    this.trophyOrbiters = [];
+    const lit = new THREE.MeshBasicMaterial({ color: '#7ff6ff' });
+    trophies.slice(-this.trophyPads.length).forEach((t, i) => {
+      const pad = this.trophyPads[i];
+      const { root, orbiters } = buildTrophy(t);
+      root.position.copy(pad.position);
+      this.root.add(root);
+      this.trophyModels.push(root);
+      this.trophyOrbiters.push(...orbiters);
+      pad.material = lit;
+    });
+  }
+
   /** Size the frame to a photo's shape: as wide as fits comfortably on the wall, or as tall. */
   private fitPhoto(aspect: number) {
     const w = Math.min(1.9, 1.45 * aspect);
@@ -1059,6 +1121,7 @@ export class Interior {
     this.holo.rotation.y = t * 0.6;
     this.holo.position.y = 1.5 + Math.sin(t * 1.5) * 0.05;
     this.updatePhotoHolo(t);
+    for (const o of this.trophyOrbiters) o.pivot.rotation.y += o.rate * 0.016;
     this.screens.forEach((s, i) => (s.emissiveIntensity = 0.6 + Math.sin(t * 2 + i) * 0.15));
     const pulse = Math.max(0, this.podPulseUntil - performance.now() / 1000);
     for (const m of this.podGlow) m.emissiveIntensity = 0.5 + Math.sin(t * 2) * 0.15 + (pulse > 0 ? 1.5 + Math.sin(t * 25) * 0.8 : 0);

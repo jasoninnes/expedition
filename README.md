@@ -32,6 +32,8 @@ Each system has three to five planets, from the garden world and eight other typ
 
 Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor. The station's own engines carry you there, and your first sight of each new star (its First Light) pays a bonus.
 
+Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the head of your bed. Leaving early earns no trophy, and the cabinet shows your latest 12.
+
 ## Code map
 
 - `src/main.ts`: game state machine (pilot / interior / on foot), camera, HUD, economy
@@ -52,5 +54,6 @@ Dev helpers (browser console):
 - `game.balance`: economy knobs (also in `src/game/balance.ts`), e.g. `game.balance.photoReward = 0.3`
 - `game.debugLand(i)`: drop the ship onto planet `i`; `game.debugLand(i, true)` picks a night-side spot
 - `game.debugWarp()`: move straight on to the next system
+- `game.debugFinishSystem()`: fill in the catalog but for one thing, with a photo of it to sell (for the trophy)
 
 Tuning knobs: planet size in `src/world/planet.ts` (`R` range), creature density `CREATURE_DENSITY` in `src/world/creatures.ts`, space→planet transition `SOI_ALT` in `src/ship/ship.ts`.
