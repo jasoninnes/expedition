@@ -1849,10 +1849,10 @@ export class Game {
       const known = ev?.primary && this.progress.known(ev.primary.id);
       // a subject or your pet gets stars and tags; otherwise the view's name (sights in the sky, the cabin, a starscape)
       const rated = !!ev && ev.stars > 0;
-      const any = !!ev && (rated || ev.scenery.length > 0 || ev.facts.includes('photoWall'));
+      const status = !ev || rated ? '' : ev.isNew ? 'NEW!  ' : ev.tags.includes('Duplicate') ? 'Duplicate  ' : '';
       ui.text('vf-name', ev?.primary ? (known ? ev.primary.name : '???') : ev ? [ev.title, ...ev.scenery.map((h) => h.label)].filter(Boolean).join(' · ') : '');
       ui.text('vf-stars', rated ? '★'.repeat(ev!.stars) + '☆'.repeat(3 - ev!.stars) : '');
-      ui.text('vf-tags', any || this.previewFills ? `${this.previewFills ? '📋 Fills a request!  ' : ''}${rated ? ev!.tags.join(' · ') + '  ' : ''}≈ ✦${ev!.value}` : '');
+      ui.text('vf-tags', ev ? `${this.previewFills ? '📋 Fills a request!  ' : ''}${rated ? ev.tags.join(' · ') + '  ' : status}≈ ✦${ev.value}` : '');
       ui.text('vf-zoom', `${this.zoom.toFixed(1)}×`);
       ui.text('vf-filter', this.uvFilter && this.progress.has('uvFilter') ? '🟣 UV' : '');
       ui.text('vf-film', `📷 ${pr.rollMax - pr.roll.length} left`);

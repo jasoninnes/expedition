@@ -18,6 +18,9 @@ const CLASSIC: PlanetType['id'][] = ['dune', 'glacia', 'ember', 'mycel', 'aqua',
 /** Everything that can turn up in a system after your first (from generator version 5). */
 const LATER: PlanetType['id'][] = ['verdant', ...CLASSIC, 'greenhouse', 'barren'];
 
+/** No gardens, oceans or ice around a black hole, and its one radioactive world is added separately. */
+const NOT_AT_BLACK_HOLES: PlanetType['id'][] = ['verdant', 'aqua', 'glacia', 'rad'];
+
 /** Gated worlds tend to sit further out. (Each world draws its place once: a sort that draws random numbers as it goes depends on the browser's sort.) */
 function gatedOutward(types: PlanetType['id'][], rng: Rng) {
   const place = new Map(types.map((t) => [t, (PLANET_TYPES[t].requirement ? 1 : 0) + rng.range(-0.6, 0.6)]));
@@ -31,8 +34,13 @@ function gatedOutward(types: PlanetType['id'][], rng: Rng) {
  * more of anything), so a first system can always be finished. After that, any 3–5 worlds: nothing's promised to be easy.
  * Version 4 brings different stars, and black holes bathe most of their worlds in radiation.
  * Version 5 adds greenhouse and barren worlds, after your first system.
+ * Version 6 keeps black holes to one radioactive world, and away from gardens, oceans and ice. No system has two of a kind any more.
  */
 function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): PlanetType['id'][] {
+  if (kind === 'blackHole' && version >= 6) {
+    const rest = rng.shuffle(LATER.filter((t) => !NOT_AT_BLACK_HOLES.includes(t))).slice(0, rng.int(3, 5) - 1);
+    return gatedOutward([...rest, 'rad'], rng);
+  }
   if (kind === 'blackHole') {
     const count = rng.int(3, 5);
     const irradiated = rng.int(2, count - 1);
@@ -57,7 +65,7 @@ function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): P
 }
 
 /** The current generator version (saved with each expedition, so older saves keep the systems they had). */
-export const SYSTEM_VERSION = 5;
+export const SYSTEM_VERSION = 6;
 
 /** The whole generated solar system. */
 export class SolarSystem {

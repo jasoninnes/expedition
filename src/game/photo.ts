@@ -204,7 +204,9 @@ export function evaluateShot(camera: THREE.PerspectiveCamera, subjects: Subject[
       const title = pets.length === 1 ? pets[0].name : pets.length === 2 ? `${pets[0].name} & ${pets[1].name}` : `${pets[0].name} & friends`;
       return { ...base, quality: q, stars, value: pay(Math.round(10 * STAR_MULT[stars]) + sceneryValue), tags: ['💖 Pet portrait', ...sceneryTags], title: `❤️ ${title}` };
     }
-    if (scenery.length) return { ...base, quality: 0, stars: 0, value: pay(sceneryValue), tags: sceneryTags, title: null };
+    // (seen already: worth nothing more, so say why. A sunset where it's no catalog view isn't a repeat of anything.)
+    const repeat = scenery.every((h) => progress.known(h.id));
+    if (scenery.length) return { ...base, quality: 0, stars: 0, value: pay(sceneryValue), tags: repeat ? [...sceneryTags, 'Duplicate'] : sceneryTags, title: null };
     const title = !outside ? 'Ship interior' : planet ? null : 'Starscape';
     return { ...base, quality: 0, stars: 0, value: pay(4), tags: [title ?? 'Scenery'], title };
   }

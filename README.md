@@ -34,7 +34,7 @@ Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump 
 
 Later systems can also have greenhouse worlds (hazy, misty and steamy; they need the Gas Suit) and barren worlds (craters and a black sky full of stars, with no animals, water or weather).
 
-Your first star is an ordinary sun. After that, each one is binary suns, a red dwarf with long days and longer sunsets, a star inside a nebula, or a black hole among mostly radioactive worlds, and each has a rare event of its own. Stations stay the same (it's the same station, after all).
+Your first star is an ordinary sun. After that, each one is binary suns, a red dwarf with long days and longer sunsets, a star inside a nebula, or a black hole with one radioactive world among its harsher neighbors, and each has a rare event of its own. Stations stay the same (it's the same station, after all).
 
 Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the head of your bed. Leaving early earns no trophy, and the cabinet shows your latest 12.
 
