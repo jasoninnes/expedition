@@ -89,6 +89,8 @@ export class Game {
   started = false;
   paused = false;
   framing = false;
+  /** The camera key's been tapped: the camera stays up until it's tapped again (for trackpads, where holding right-click is hard). */
+  private cameraUp = false;
   zoom = 1;
   uvFilter = false;
   targetLock: Planet | Station | null = null;
@@ -325,7 +327,7 @@ export class Game {
       <p class="brief-lead">You are a <b>researcher</b> exploring a brand-new star system. We need to learn all about its planets and the creatures who live there. But we don't want to hurt them! You'll do your research by <b>taking pictures</b>. 📷</p>
       <div class="brief-steps">
         <div><span>🚀</span><div><b>Fly</b> to a planet and land. Take the pilot seat with ${KB('use')} and pick a world on the star chart (${KB('map')}).</div></div>
-        <div><span>📸</span><div><b>Photograph</b> creatures, rare plants, landmarks and views. Hold ${K('Right-click')} to frame, ${K('Left-click')} to snap.</div></div>
+        <div><span>📸</span><div><b>Photograph</b> creatures, rare plants, landmarks and views. Hold ${K('Right-click')} or tap ${KB('camera')} to frame, ${K('Left-click')} or ${KB('use')} to snap.</div></div>
         <div><span>🏠</span><div><b>Fly home</b> to the station to sell your photos and fill in your <b>catalog</b>.</div></div>
         <div><span>🛍️</span><div><b>Buy gear</b> like suits, lenses and upgrades to reach new worlds and new critters.</div></div>
       </div>
@@ -382,7 +384,7 @@ export class Game {
     this.handleGlobalKeys();
 
     switch (this.mode) {
-      case 'pilot': this.framing = false; this.updatePilot(dt); break;
+      case 'pilot': this.framing = this.cameraUp = false; this.updatePilot(dt); break;
       case 'interior': this.updateInterior(dt); break;
       case 'onfoot': this.updateOnFoot(dt); break;
     }
@@ -655,8 +657,8 @@ export class Game {
     else audio.engineOff();
     const w = this.inWalk;
     w.faceMove = this.thirdPerson;
-    this.updateFraming();
-    if (this.thirdPerson && !this.framing && this.input.wheel) this.tpDist = clamp(this.tpDist * (this.input.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
+    this.updateFraming(dt);
+    if (this.thirdPerson && !this.framing && this.input.wheel) this.tpDist = clamp(this.tpDist * Math.pow(1.15, this.input.wheel), 2, 10);
     w.update(dt, this.input, this.interior, this.framing);
     for (let i = this.pets.length - 1; i >= 0; i--) {
       const { pet } = this.pets[i];
@@ -1143,7 +1145,8 @@ export class Game {
 
   /** Hold the key to dismiss the pet you're pointing at: a ring fills round the key, and only a full ring does it. */
   private updateDismiss(target: ShipPet | null, dt: number) {
-    const down = this.input.key('dismiss');
+    // (while framing, this key may well be zooming)
+    const down = this.input.key('dismiss') && !this.framing;
     if (!down) this.dismissLatch = false;
     if (target !== this.dismissTarget) {
       if (this.dismissTarget) this.dismissTarget.heldStill = false;
@@ -1332,13 +1335,13 @@ export class Game {
       this.progress.tips.add(tip);
       this.ui.toast(`Welcome to ${p.name}! 🌍`, true);
       setTimeout(() => this.ui.toast('📷 Take pictures of creatures, exotic sights, and special discoveries!', false, 6000), 1500);
-      setTimeout(() => this.spine('frame', `Hold ${K('Right-click')} to frame a shot, ${K('Left-click')} to snap. Bring photos home to sell!`), 4000);
+      setTimeout(() => this.spine('frame', `Hold ${K('Right-click')} or tap ${KB('camera')} to frame a shot, ${K('Left-click')} or ${KB('use')} to snap. Bring photos home to sell!`), 4000);
     }
   }
 
   private enterShip() {
     this.mode = 'interior';
-    this.framing = false;
+    this.framing = this.cameraUp = false;
     this.inWalk.pos.copy(INT.airlockInside);
     this.inWalk.yaw = Math.PI / 2;
     this.inWalk.bodyYaw = Math.PI / 2;
@@ -1372,7 +1375,7 @@ export class Game {
     }
     if (ship.planet === p) colliders.push(...ship.colliders());
 
-    this.updateFraming();
+    this.updateFraming(dt);
 
     this.surf.faceMove = this.thirdPerson;
     const res = this.surf.update(dt, i, colliders, this.framing);
@@ -1408,7 +1411,7 @@ export class Game {
     this.surf.eye(eye, q);
     let showBody = false;
     if (this.thirdPerson && !this.framing) {
-      if (i.wheel) this.tpDist = clamp(this.tpDist * (i.wheel > 0 ? 1.15 : 1 / 1.15), 2, 10);
+      if (i.wheel) this.tpDist = clamp(this.tpDist * Math.pow(1.15, i.wheel), 2, 10);
       const up = this.surf.pos.clone().normalize();
       const pivot = this.surf.pos.clone().addScaledVector(up, this.surf.eyeH + 0.3);
       const back = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
@@ -1448,22 +1451,26 @@ export class Game {
   }
 
   // ================================================================ camera (on foot, or aboard through the windows)
-  /** Hold right-click to raise the camera: zoom, UV filter and the shutter. */
-  private updateFraming() {
+  /** Hold right-click to raise the camera, or tap the camera key to raise and lower it: zoom, UV filter and the shutter. */
+  private updateFraming(dt: number) {
     const i = this.input;
     const wasFraming = this.framing;
-    this.framing = i.rmb && !i.uiOpen;
+    if (i.uiOpen) this.cameraUp = false;
+    else if (i.hit('camera')) this.cameraUp = !this.cameraUp;
+    this.framing = (i.rmb || this.cameraUp) && !i.uiOpen;
     if (this.framing && !wasFraming) { this.zoom = 1; this.lastEval = null; this.evalTimer = 0; audio.blip(); }
     if (this.framing) {
       const maxZoom = this.progress.has('zoomLens') ? 6 : 2;
-      if (i.wheel) this.zoom = clamp(this.zoom * (i.wheel < 0 ? 1.15 : 1 / 1.15), 1, maxZoom);
+      if (i.wheel) this.zoom = clamp(this.zoom * Math.pow(1.15, -i.wheel), 1, maxZoom);
+      const zooming = i.axis('zoomOut', 'zoomIn');
+      if (zooming) this.zoom = clamp(this.zoom * Math.exp(zooming * 1.2 * dt), 1, maxZoom);
       if (i.hit('uv')) {
         if (this.progress.has('uvFilter')) { this.uvFilter = !this.uvFilter; audio.blip(true); }
         else { audio.error(); this.ui.toast('You need a UV Filter (station shop)'); }
       }
       if (i.lmbPressed || i.hit('use')) this.snap();
     } else if (i.lmbPressed && this.mode === 'onfoot') {
-      this.ui.toast(`Hold ${K('Right-click')} to raise your camera`);
+      this.ui.toast(`Hold ${K('Right-click')} or tap ${KB('camera')} to raise your camera`);
     }
   }
 
@@ -1836,12 +1843,12 @@ export class Game {
       ui.hint(`${ship.autopilot ? `${K('Mouse')} look around · ` : ''}${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
     } else if (this.framing) {
       if (this.mode === 'interior') ui.prompt(null);
-      ui.hint(`${K('Left-click')}/${KB('use')} snap · ${K('Wheel')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`);
+      ui.hint(`${K('Left-click')}/${KB('use')} snap · ${K('Wheel')}/${KB('zoomIn')}/${KB('zoomOut')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`);
     } else if (this.mode === 'interior') {
       ui.prompt(this.focused ? this.focused.label() : null);
-      ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${K('RMB')} camera · ${KB('map')} star chart · ${KB('roll')} photos · ${KB('view')} view`);
+      ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${K('RMB')}/${KB('camera')} camera · ${KB('map')} star chart · ${KB('roll')} photos · ${KB('view')} view`);
     } else {
-      ui.hint(`${K('RMB')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''}${pr.has('whistle') ? ` · ${KB('whistle')} whistle` : ''} · ${KB('roll')} photos · ${KB('view')} view`);
+      ui.hint(`${K('RMB')}/${KB('camera')} camera · ${KB('up')} jump/jetpack · ${KB('down')} crouch${pr.bait ? ` · ${KB('bait')} bait` : ''}${pr.has('recall') ? ` · ${KB('autopilot')} recall` : ''}${pr.has('whistle') ? ` · ${KB('whistle')} whistle` : ''} · ${KB('roll')} photos · ${KB('view')} view`);
     }
 
     // viewfinder readout

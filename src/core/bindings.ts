@@ -2,14 +2,14 @@
 
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'up' | 'down' | 'boost'
-  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll' | 'dismiss';
+  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll' | 'dismiss' | 'zoomIn' | 'zoomOut' | 'camera';
 
 /** Every action, grouped and described for the controls screen. */
 export const ACTIONS: { id: Action; label: string; group: string }[] = [
-  { id: 'forward', label: 'Forward', group: 'Moving' },
-  { id: 'back', label: 'Back', group: 'Moving' },
-  { id: 'left', label: 'Left', group: 'Moving' },
-  { id: 'right', label: 'Right', group: 'Moving' },
+  { id: 'forward', label: 'Forward (or ↑)', group: 'Moving' },
+  { id: 'back', label: 'Back (or ↓)', group: 'Moving' },
+  { id: 'left', label: 'Left (or ←)', group: 'Moving' },
+  { id: 'right', label: 'Right (or →)', group: 'Moving' },
   { id: 'up', label: 'Jump · jetpack (hold) · fly up · take off', group: 'Moving' },
   { id: 'down', label: 'Crouch · fly down', group: 'Moving' },
   { id: 'boost', label: 'Sprint · boost', group: 'Moving' },
@@ -19,7 +19,10 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
   { id: 'target', label: "Target what you're looking at", group: 'Actions' },
   { id: 'autopilot', label: 'Autopilot · recall ship (with beacon)', group: 'Actions' },
   { id: 'bait', label: 'Drop bait', group: 'Actions' },
+  { id: 'camera', label: 'Raise · lower camera', group: 'Actions' },
   { id: 'uv', label: 'UV filter (while framing)', group: 'Actions' },
+  { id: 'zoomIn', label: 'Zoom in (while framing)', group: 'Actions' },
+  { id: 'zoomOut', label: 'Zoom out (while framing)', group: 'Actions' },
   { id: 'whistle', label: 'Critter whistle (with the whistle)', group: 'Actions' },
   { id: 'dismiss', label: 'Release a pet (hold, while pointing at it)', group: 'Actions' },
   { id: 'map', label: 'Star chart', group: 'Other' },
@@ -30,8 +33,14 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'Space', down: 'KeyC', boost: 'ShiftLeft',
-  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ',
+  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ', zoomIn: 'KeyQ', zoomOut: 'KeyZ', camera: 'KeyH',
 };
+
+/** The arrow keys also move you, unless you've given one of them another job. */
+const ARROWS: Partial<Record<Action, string>> = { forward: 'ArrowUp', back: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+
+/** Zooming only happens while framing and releasing a pet only while not, so these can share a key. */
+const canShare = (a: Action, b: Action) => (a === 'dismiss' && (b === 'zoomIn' || b === 'zoomOut')) || (b === 'dismiss' && (a === 'zoomIn' || a === 'zoomOut'));
 
 /** Keys that can't be bound: Escape always closes windows / pauses, and system modifier keys. */
 export const RESERVED = new Set(['Escape', 'MetaLeft', 'MetaRight', 'F9', 'ContextMenu']);
@@ -69,7 +78,7 @@ class Controls {
 
   /** Bind an action to a key. If another action had that key, it takes this action's old key (a swap). */
   set(action: Action, code: string) {
-    const other = (Object.keys(this.keys) as Action[]).find((a) => a !== action && this.keys[a] === code);
+    const other = (Object.keys(this.keys) as Action[]).find((a) => a !== action && this.keys[a] === code && !canShare(a, action));
     if (other) this.keys[other] = this.keys[action];
     this.keys[action] = code;
     this.save();
@@ -81,6 +90,12 @@ class Controls {
     this.crouchToggle = false;
     this.sensitivity = 1;
     this.save();
+  }
+
+  /** An action's second key, if it has one and it's still free. */
+  alternate(a: Action): string | null {
+    const code = ARROWS[a];
+    return code && !Object.values(this.keys).includes(code) ? code : null;
   }
 
   codeLabel(code: string): string {

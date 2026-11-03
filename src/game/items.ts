@@ -23,7 +23,7 @@ export const ITEMS: Item[] = [
   { id: 'film48', name: 'Huge Camera Roll', icon: '📼', price: 600, desc: 'Hold 48 photos. Long expeditions!', requires: 'film24' },
   { id: 'detector', name: 'Lifeform Detector', icon: '📡', price: 280, desc: 'A little radar that senses creatures and rare plants in a 90° arc ahead of you. Undiscovered ones glow pink!' },
   { id: 'whistle', name: 'Critter Whistle', icon: '🎵', price: 220, desc: 'Press G on a planet: every critter nearby stops and looks your way. Curious ones come running!' },
-  { id: 'zoomLens', name: 'Zoom Lens', icon: '🔭', price: 300, desc: 'Zoom up to 6× while framing (mouse wheel). Great for shy critters.' },
+  { id: 'zoomLens', name: 'Zoom Lens', icon: '🔭', price: 300, desc: 'Zoom up to 6× while framing (mouse wheel or zoom keys). Great for shy critters.' },
   { id: 'uvFilter', name: 'UV Filter', icon: '🟣', price: 350, desc: 'Press F while framing to see ultraviolet. Some creatures are only visible in UV!' },
   { id: 'reconstructor', name: 'Bio Reconstructor', icon: '🧬', price: 650, desc: 'Installs in the science room. Rebuilds an animal you have photographed as a pet that lives aboard your ship (uses Snack Berries). Comes with an aquarium for water critters.' },
   { id: 'berryPack', name: 'Snack Berry Pack', icon: '🍓', price: 100, berries: 5, desc: '5 Snack Berries, fresh from the station greenhouse. For bait, your pet, or the Bio Reconstructor.' },

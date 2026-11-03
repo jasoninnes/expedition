@@ -20,6 +20,7 @@ export class Input {
       if (e.repeat) return;
       if (e.target instanceof HTMLInputElement) return; // typing a name, not playing
       if (e.code === 'Tab') e.preventDefault();
+      if (this.locked && e.code.startsWith('Arrow')) e.preventDefault();
       this.down.add(e.code);
       this.pressed.add(e.code);
     });
@@ -40,11 +41,26 @@ export class Input {
       if (e.button === 2) this.rmb = false;
     });
     document.addEventListener('contextmenu', (e) => e.preventDefault());
-    document.addEventListener('wheel', (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    document.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    // (Safari's pinch doesn't come as a wheel event)
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) { this.lmb = false; this.rmb = false; this.down.clear(); }
     });
+  }
+
+  /**
+   * `wheel` counts mouse-wheel notches. A trackpad sends dozens of tiny scrolls for one swipe (which then coasts), so it counts
+   * for how far it moved instead; and a pinch comes as a scroll with Ctrl held, which would zoom the whole page.
+   */
+  private onWheel(e: WheelEvent) {
+    if (e.ctrlKey) e.preventDefault();
+    if (!this.locked) return;
+    if (e.ctrlKey) { this.wheel += e.deltaY / 12; return; }
+    const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+    const trackpad = legacy ? legacy === -3 * e.deltaY : e.deltaMode === 0;
+    this.wheel += trackpad ? e.deltaY / 60 : Math.sign(e.deltaY);
   }
 
   lock() {
@@ -56,7 +72,9 @@ export class Input {
 
   /** Action key held (ignored while a menu is open). */
   key(a: Action): boolean {
-    return !this.uiOpen && this.down.has(controls.keys[a]);
+    if (this.uiOpen) return false;
+    const alt = controls.alternate(a);
+    return this.down.has(controls.keys[a]) || (!!alt && this.down.has(alt));
   }
   /** Action key pressed this frame (ignored while a menu is open). */
   hit(a: Action): boolean {
