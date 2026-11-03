@@ -143,6 +143,10 @@ export class Planet {
     }
 
     this.terrainMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp() });
+    if (this.type.groundGlow) {
+      this.terrainMat.emissive.set(this.type.groundGlow.color);
+      this.terrainMat.emissiveIntensity = this.type.groundGlow.intensity;
+    }
     this.fogMaterials.push(this.terrainMat);
     const hi = this.buildMesh(1);
     const lo = this.buildMesh(LOD_STEP);

@@ -44,6 +44,7 @@ const once = (key: string, make: () => THREE.BufferGeometry) => {
 };
 const tube = (key: string, pts: [number, number, number][], r: number, segs = 40) => once(key, () =>
   new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z))), segs, r, 6));
+const capGeo = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
 const capsule = (r: number, len: number) => once(`cap${r}/${len}`, () => new THREE.CapsuleGeometry(r, len, 4, 8));
 const cone = (r: number, h: number, n = 8) => once(`cone${r}/${h}/${n}`, () => new THREE.ConeGeometry(r, h, n));
 /** A flat outline, lying in the XZ plane (for wings). */
@@ -103,6 +104,25 @@ export function addHair(head: THREE.Object3D, ext: Ext, s: Species, m: Mats, swa
         tendril(head, i % 2 ? m.accent : m.body, x, Math.sqrt(1 - (x / sx) ** 2) * sy * 0.86, -sz * 0.15, -x * 1.5 / sx, -Math.sign(x || 1) * 0.8, 0.075 * k, 0.32 * k, sways);
       }
       break;
+    case 'acorn': {
+      // an acorn cap for a hat
+      const cap = mesh(capGeo, toon('#a8784f'), head, 0, sy * 0.72, 0, sx * 0.82, sy * 0.46, sz * 0.82);
+      cap.userData.keep = true;
+      mesh(once('acornStem', () => new THREE.CylinderGeometry(0.03, 0.05, 0.16, 6)), toon('#7a5a3a'), head, 0, sy * 1.2, 0);
+      break;
+    }
+    case 'leafHat': {
+      const hat = new THREE.Group();
+      hat.position.set(0, sy * 0.98, 0);
+      hat.rotation.z = -0.15;
+      for (let i = 0; i < 2; i++) {
+        const leaf = mesh(sphere, toon(i ? '#8fd86f' : '#6fc46f'), hat, i ? -0.18 : 0.18, 0.04 + i * 0.03, 0, sx * 0.62, 0.04, sz * 0.38);
+        leaf.rotation.y = i ? -0.5 : 0.5;
+        leaf.rotation.z = i ? 0.3 : -0.3;
+      }
+      head.add(hat);
+      break;
+    }
     case 'sprout': {
       const sprout = new THREE.Group();
       sprout.position.set(0, sy * 0.94, 0);
@@ -216,6 +236,13 @@ export function addTail(tail: THREE.Object3D, s: Species, m: Mats) {
       mesh(sphere, toon('#fff2a8', { emissive: '#ffd866', emissiveIntensity: 1 }), tail, 0, 1.33, 0.2, 0.2);
       break;
     }
+    case 'fishtail':
+      // two soft lobes, upright
+      for (const side of [-1, 1]) {
+        const lobe = mesh(sphere, m.accent, tail, 0, side * 0.3, -0.4, 0.05, 0.42, 0.34);
+        lobe.rotation.x = side * 0.7;
+      }
+      break;
     case 'fan':
       for (let i = 0; i < 5; i++) {
         const a = (i - 2) * 0.42;
@@ -299,6 +326,18 @@ export function addExtra(head: THREE.Object3D, headExt: Ext, body: THREE.Object3
       head.add(flower);
       break;
     }
+    case 'moss':
+      // soft green tufts all over its back, and a little fern or two
+      for (let i = 0; i < 14; i++) {
+        const a = i * 2.399963;
+        const r = Math.sqrt((i + 0.5) / 14) * 0.85;
+        const shell = s.plan === 'shell';
+        const [ex, ey, ez] = shell ? [0.92, 0.95, 1] : mainExt;
+        const y = Math.sqrt(Math.max(0.05, 1 - r * r)) * ey;
+        const tuft = mesh(sphere, toon(i % 3 ? '#7fbf6a' : '#a0d07f'), body, Math.cos(a) * r * ex, y + (shell ? 0.12 : 0), Math.sin(a) * r * ez + (shell ? -0.2 : 0), 0.24, 0.13, 0.24);
+        tuft.rotation.y = a;
+      }
+      break;
     case 'sail':
       // a soft sail along the back
       for (let i = 0; i < 5; i++) {

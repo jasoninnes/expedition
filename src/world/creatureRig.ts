@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { toon, addOutline, blobShadow } from '../core/gfx';
 import type { Species } from './creatures';
+import { buildBot, addBotFace, addBotLeg, type Spinner } from './creatureBot';
 import { sphere, dirOn, decal, partsOf, addHair, addWings, addTail, addFoot, addArms, addExtra, addMarks, addSpiralShell, type Ext, type Mats } from './creatureParts';
 
 /** Body plans: the overall build of a creature, made by combining primitive shapes. */
-export type Plan = 'blob' | 'quad' | 'longneck' | 'stack' | 'tall' | 'segmented' | 'shell' | 'octo' | 'chick' | 'puffer' | 'jelly' | 'snail' | 'dragon' | 'mushroom' | 'stilt' | 'fluff';
+export type Plan = 'blob' | 'quad' | 'longneck' | 'stack' | 'tall' | 'segmented' | 'shell' | 'octo' | 'chick' | 'puffer' | 'jelly' | 'snail' | 'dragon' | 'mushroom' | 'stilt' | 'fluff' | 'bot' | 'fish' | 'ray' | 'crab' | 'seahorse' | 'spirit' | 'frog' | 'wisp';
 /** Bodies whose skin is already busy: no belly patch, spots or stripes on these. */
-const OWN_SKIN: Plan[] = ['puffer', 'jelly', 'snail', 'mushroom', 'fluff'];
+const OWN_SKIN: Plan[] = ['puffer', 'jelly', 'snail', 'mushroom', 'fluff', 'bot', 'ray', 'crab', 'seahorse', 'spirit', 'wisp'];
 /** Little idle performances. */
 export type Act = 'wiggle' | 'spin' | 'sniff' | 'stretch' | 'dance' | 'shake' | 'look' | 'roll' | 'sit' | 'loop' | 'pose';
 /** A species' everyday voice. */
@@ -46,6 +47,8 @@ export interface Rig {
   sways: THREE.Object3D[];
   /** How far its legs swing as it walks (long legs take smaller steps). */
   legSwing: number;
+  /** A robot's wheels and rotors. */
+  spinners: Spinner[];
   shadow: THREE.Mesh;
   zzz: THREE.Sprite;
   hip: number;
@@ -118,6 +121,8 @@ export function buildRig(s: Species): Rig {
   const sways: THREE.Object3D[] = [];
   let legSwing = 0.6;
   let thinLegs = false;
+  const spinners: Spinner[] = [];
+  let botArms: THREE.Object3D[] = [];
   const newHead = (pos: THREE.Vector3, r: number, ext: Ext = [r, r * 0.95, r], skin: THREE.Material = bodyMat) => {
     const h = new THREE.Group();
     h.position.copy(pos);
@@ -442,6 +447,206 @@ export function buildRig(s: Species): Rig {
       thinLegs = true;
       break;
     }
+    case 'fish': {
+      // a plump little fish, looking right at you
+      mainExt = [0.62, 0.85, 1.12];
+      headExt = [0.62, 0.8, 0.9];
+      ellipsoid(body, mainExt, new THREE.Vector3());
+      const fin = new THREE.Mesh(sphere, m.accent);
+      fin.scale.set(0.05, 0.4, 0.6);
+      fin.position.set(0, 0.85, -0.15);
+      fin.rotation.x = 0.25;
+      body.add(fin);
+      const under = new THREE.Mesh(sphere, m.accent);
+      under.scale.set(0.04, 0.26, 0.3);
+      under.position.set(0, -0.85, -0.1);
+      body.add(under);
+      for (const side of [-1, 1]) {
+        const p = new THREE.Group();
+        p.position.set(side * 0.58, -0.1, 0.2);
+        const f = new THREE.Mesh(sphere, m.accent);
+        f.scale.set(0.36, 0.05, 0.2);
+        f.position.x = side * 0.3;
+        f.rotation.z = -side * 0.4;
+        p.add(f);
+        body.add(p);
+        tentacles.push(p);
+      }
+      bottom = 0.9; legLen = 0;
+      tailAt = new THREE.Vector3(0, 0, -1.08);
+      break;
+    }
+    case 'ray': {
+      // a wide flat glider, with great soft wings and a thin tail
+      mainExt = [0.95, 0.4, 1];
+      headExt = [0.72, 0.36, 0.95];
+      ellipsoid(body, mainExt, new THREE.Vector3());
+      const wing = new THREE.Shape();
+      wing.moveTo(0, -0.7);
+      wing.quadraticCurveTo(1, -0.5, 1.75, 0.15);
+      wing.quadraticCurveTo(0.9, 0.2, 0, 0.75);
+      const wg = new THREE.ShapeGeometry(wing, 10);
+      wg.rotateX(-Math.PI / 2);
+      const wm = toon(s.color, { side: THREE.DoubleSide });
+      for (const side of [-1, 1]) {
+        const p = new THREE.Group();
+        p.position.set(side * 0.72, 0, 0);
+        const w = new THREE.Mesh(wg, wm);
+        w.scale.x = side;
+        p.add(w);
+        body.add(p);
+        tentacles.push(p);
+      }
+      for (const side of [-1, 1]) {
+        const lobe = new THREE.Mesh(sphere, bodyMat);
+        lobe.scale.set(0.12, 0.08, 0.26);
+        lobe.position.set(side * 0.42, -0.08, 0.98);
+        body.add(lobe);
+      }
+      bottom = 0.45; legLen = 0;
+      tailAt = new THREE.Vector3(0, 0.02, -0.92);
+      break;
+    }
+    case 'crab': {
+      // a round shell, with two big claws and little legs out to the sides
+      mainExt = [1, 0.62, 0.8];
+      headExt = mainExt;
+      ellipsoid(body, mainExt, new THREE.Vector3());
+      for (const side of [-1, 1]) {
+        const p = new THREE.Group();
+        p.position.set(side * 0.9, 0.05, 0.42);
+        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.3, 3, 8), bodyMat);
+        arm.position.set(side * 0.18, 0.06, 0.1);
+        arm.rotation.z = side * 1.1;
+        p.add(arm);
+        const claw = new THREE.Group();
+        claw.position.set(side * 0.42, 0.2, 0.2);
+        const pincer = (tilt: number) => {
+          const c = new THREE.Mesh(sphere, m.accent);
+          c.scale.set(0.15, 0.28, 0.13);
+          c.position.y = 0.18;
+          const g = new THREE.Group();
+          g.rotation.z = tilt;
+          g.add(c);
+          claw.add(g);
+        };
+        pincer(0.38);
+        pincer(-0.38);
+        const palm = new THREE.Mesh(sphere, m.accent);
+        palm.scale.set(0.22, 0.2, 0.17);
+        claw.add(palm);
+        p.add(claw);
+        body.add(p);
+        tentacles.push(p);
+      }
+      bottom = 0.55; legLen = 0.48; thinLegs = true; legSwing = 0.3;
+      legSpots = [[-0.82, -0.32], [0.82, -0.32], [-0.9, 0.05], [0.9, 0.05], [-0.78, 0.38], [0.78, 0.38]];
+      tailAt = null;
+      break;
+    }
+    case 'seahorse': {
+      // upright, with a snout, a little crown and its tail in a curl
+      mainExt = [0.5, 0.72, 0.55];
+      ellipsoid(body, mainExt, new THREE.Vector3());
+      newHead(new THREE.Vector3(0, 0.95, 0.12), 0.5, [0.5, 0.46, 0.5]);
+      const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.22, 3, 8), bodyMat);
+      snout.rotation.x = Math.PI / 2 - 0.2;
+      snout.position.set(0, 0.86, 0.68);
+      body.add(snout);
+      const curl: THREE.Vector3[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        const a = t * Math.PI * 2.4;
+        const r = 0.34 * (1 - t * 0.6);
+        curl.push(new THREE.Vector3(0, -0.45 - Math.sin(a) * r - t * 0.55, -0.05 - (1 - Math.cos(a)) * r));
+      }
+      const tailGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curl), 28, 0.1, 7);
+      body.add(new THREE.Mesh(tailGeo, bodyMat));
+      for (let i = 0; i < 4; i++) {
+        const spine = new THREE.Mesh(sphere, m.accent);
+        spine.scale.set(0.04, 0.16, 0.13);
+        spine.position.set(0, 0.45 - i * 0.28, -0.54 + Math.abs(i - 1.5) * 0.06);
+        body.add(spine);
+      }
+      for (const side of [-1, 1]) {
+        const p = new THREE.Group();
+        p.position.set(side * 0.46, 0.05, -0.05);
+        const f = new THREE.Mesh(sphere, m.accent);
+        f.scale.set(0.24, 0.16, 0.04);
+        f.position.x = side * 0.2;
+        p.add(f);
+        body.add(p);
+        tentacles.push(p);
+      }
+      bottom = 1.6; legLen = 0;
+      tailAt = null;
+      break;
+    }
+    case 'spirit': {
+      // a small round forest spirit: a pale teardrop with a very calm face
+      mainExt = [0.78, 0.98, 0.72];
+      headExt = [0.78, 0.92, 0.72];
+      ellipsoid(body, mainExt, new THREE.Vector3());
+      for (const side of [-1, 1]) {
+        const foot = new THREE.Mesh(sphere, bodyMat);
+        foot.scale.set(0.24, 0.13, 0.3);
+        foot.position.set(side * 0.34, -0.92, 0.14);
+        body.add(foot);
+      }
+      bottom = 1.02; legLen = 0;
+      tailAt = null;
+      break;
+    }
+    case 'frog': {
+      // wide and low, with a big smile, bug eyes and folded back legs
+      mainExt = [0.95, 0.62, 1];
+      ellipsoid(body, mainExt, new THREE.Vector3());
+      newHead(new THREE.Vector3(0, 0.38, 0.72), 0.72, [0.74, 0.5, 0.58]);
+      for (const side of [-1, 1]) {
+        const bump = new THREE.Mesh(sphere, bodyMat);
+        bump.scale.setScalar(0.24);
+        bump.position.set(side * 0.34, 0.82, 0.92);
+        addOutline(bump, 0.02);
+        body.add(bump);
+        const thigh = new THREE.Mesh(sphere, bodyMat);
+        thigh.scale.set(0.34, 0.3, 0.56);
+        thigh.position.set(side * 0.82, -0.28, -0.4);
+        addOutline(thigh, 0.02);
+        body.add(thigh);
+        const toe = new THREE.Mesh(sphere, m.belly);
+        toe.scale.set(0.26, 0.07, 0.36);
+        toe.position.set(side * 0.88, -0.56, 0.1);
+        body.add(toe);
+        const hand = new THREE.Mesh(sphere, m.belly);
+        hand.scale.set(0.18, 0.07, 0.22);
+        hand.position.set(side * 0.46, -0.56, 0.74);
+        body.add(hand);
+      }
+      bottom = 0.62; legLen = 0;
+      tailAt = null;
+      break;
+    }
+    case 'wisp': {
+      // a soft ball of light with a little flame on top
+      mainExt = [0.62, 0.68, 0.62];
+      headExt = mainExt;
+      ellipsoid(body, mainExt, new THREE.Vector3(), toon(s.color, { emissive: s.glow, emissiveIntensity: 0.65 }), 0);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.65, 10), toon(s.glow, { emissive: s.glow, emissiveIntensity: 0.9 }));
+      flame.position.set(0, 0.86, -0.06);
+      flame.rotation.x = -0.18;
+      body.add(flame);
+      bottom = 0.7; legLen = 0;
+      tailAt = null;
+      break;
+    }
+    case 'bot': {
+      const b = buildBot(s, m, body);
+      ({ mainExt, headExt, bottom, legLen, legSpots, tailAt, wingAt, legSwing, thinLegs } = b);
+      headObj = b.head;
+      spinners.push(...b.spinners);
+      botArms = b.arms;
+      break;
+    }
     case 'fluff': {
       // a cloud of wool, with a smooth little face peeking out
       mainExt = [1, 0.88, 1.06];
@@ -569,7 +774,7 @@ export function buildRig(s: Species): Rig {
   }
 
   // face and ears on the head
-  const eyes = addFace(headObj, headExt, s, m);
+  const eyes = s.plan === 'bot' ? addBotFace(headObj, headExt, s) : addFace(headObj, headExt, s, m);
   const ears = addEars(headObj, headExt, s, m);
   addHair(headObj, headExt, s, m, sways);
   addExtra(headObj, headExt, body, mainExt, s, m);
@@ -634,7 +839,7 @@ export function buildRig(s: Species): Rig {
       wings.push(pivot);
     }
   }
-  if (s.gait === 'swim' && s.plan !== 'octo' && s.plan !== 'jelly' && s.plan !== 'puffer') {
+  if (s.gait === 'swim' && !(['octo', 'jelly', 'puffer', 'fish', 'ray', 'seahorse'] as Plan[]).includes(s.plan)) {
     for (const side of [-1, 1]) {
       const fin = new THREE.Mesh(sphere, m.accent);
       fin.scale.set(0.45, 0.05, 0.25);
@@ -645,8 +850,8 @@ export function buildRig(s: Species): Rig {
     }
   }
   // arms / flippers wave gently like wings
-  wings.push(...tentacles.filter(() => s.plan === 'stack' || s.plan === 'tall' || s.plan === 'chick' || s.plan === 'puffer'));
-  wings.push(...addArms(body, s, m, mainExt, sways));
+  wings.push(...tentacles.filter(() => s.plan !== 'octo'));
+  wings.push(...addArms(body, s, m, mainExt, sways), ...botArms);
 
   // legs (tentacles count as legs for walking animation)
   const legs: THREE.Object3D[] = s.plan === 'octo' ? [...tentacles] : [];
@@ -655,6 +860,9 @@ export function buildRig(s: Species): Rig {
     for (const [x, z] of legSpots) {
       const pivot = new THREE.Group();
       pivot.position.set(x, legLen, z);
+      root.add(pivot);
+      legs.push(pivot);
+      if (s.plan === 'bot') { addBotLeg(pivot, legLen, thinLegs, m); continue; }
       const leg = new THREE.Mesh(new THREE.CapsuleGeometry(stubby ? 0.18 : thinLegs ? 0.055 : 0.13, legLen, 3, 8), m.leg);
       leg.position.y = -legLen / 2;
       pivot.add(leg);
@@ -666,8 +874,6 @@ export function buildRig(s: Species): Rig {
         pivot.add(knee);
       }
       addFoot(pivot, legLen, s, m);
-      root.add(pivot);
-      legs.push(pivot);
     }
   }
 
@@ -688,7 +894,7 @@ export function buildRig(s: Species): Rig {
   root.add(zzz);
 
   root.scale.setScalar(s.size);
-  return { root, body, head: headObj, eyes, legs, wings, ears, tail, segments, sways, legSwing, shadow, zzz, hip, height, extent, footprint };
+  return { root, body, head: headObj, eyes, legs, wings, ears, tail, segments, sways, legSwing, spinners, shadow, zzz, hip, height, extent, footprint };
 }
 
 /** Eyes, blush, mouth (and fangs, snoot, whiskers) on a head of extent `ext`. Returns the eyes (for blinking). */
@@ -716,6 +922,8 @@ function addFace(head: THREE.Object3D, ext: Ext, s: Species, m: Mats): THREE.Obj
       const big = s.eyes === 1 ? 1.5 : 1;
       const ball = new THREE.Mesh(sphere, glowEyeMat ?? eyeMat);
       ball.scale.set(es * big, es * 1.2 * big, es * 0.5);
+      // (a machine's visor is one wide glowing bar)
+      if (parts.eyeStyle === 'visor') ball.scale.set(es * 2.5, es * 0.55, es * 0.4);
       eye.add(ball);
       if (!glowEyeMat) {
         const shine = new THREE.Mesh(sphere, shineMat);
@@ -1104,6 +1312,10 @@ export class RigAnimator {
       const sway = s.plan === 'octo' ? Math.sin(t * 2 + i * 1.3) * 0.12 : 0;
       l.rotation.x = base + sway + Math.sin(this.phase * 2 + (i % 2 ? Math.PI : 0) + Math.floor(i / 2) * 1.3) * r.legSwing * walk;
     });
+    for (const sp of r.spinners) {
+      if (sp.rolling) sp.o.rotation[sp.axis] += dt * speed * sp.rate;
+      else if (!a.sleeping) sp.o.rotation[sp.axis] += dt * sp.rate;
+    }
     r.sways.forEach((o, i) => {
       o.rotation.z = (o.userData.z0 as number) + Math.sin(t * 1.8 + i * 0.7 + this.phase * 0.1) * 0.14;
       o.rotation.x = Math.sin(t * 1.4 + i * 1.1) * 0.1;
@@ -1111,12 +1323,16 @@ export class RigAnimator {
     // segments ripple like a caterpillar
     r.segments.forEach((g, i) => { g.position.y = (g.userData.y0 as number) + Math.sin(this.phase * 2 - i * 0.9) * 0.07 * Math.max(0.25, walk); });
     // wings / fins / arms
-    const flap = s.form === 'ghost' ? Math.sin(t * 3 + this.phase) * 0.5
+    const flap = s.plan === 'ray' ? Math.sin(t * 1.6 + this.phase) * 0.42
+      : s.plan === 'fish' || s.plan === 'seahorse' || s.plan === 'crab' ? Math.sin(t * 5 + this.phase) * 0.22
+      : s.form === 'ghost' ? Math.sin(t * 3 + this.phase) * 0.5
       : s.gait === 'float' && !a.sleeping ? Math.sin(t * 14 + this.phase) * 0.7 : Math.sin(t * 3 + this.phase) * 0.15;
     r.wings.forEach((w, i) => { w.rotation.z = (i % 2 ? -1 : 1) * flap; });
     // ears wiggle, tail wags
     r.ears.forEach((e, i) => { e.rotation.x = Math.sin(t * 2 + i + this.phase * 0.2) * 0.12; });
-    if (r.tail) r.tail.rotation.y = Math.sin(t * 5 + this.phase) * 0.4;
+    if (r.tail) r.tail.rotation.y = Math.sin(t * (s.plan === 'fish' ? 7 : 5) + this.phase) * 0.4;
+    // fish swim with their whole bodies
+    if (s.plan === 'fish') r.body.rotation.y = Math.sin(t * 7 + this.phase) * 0.08;
     // blink (eyes closed while sleeping)
     this.blinkT -= dt;
     let eyeOpen = 1;

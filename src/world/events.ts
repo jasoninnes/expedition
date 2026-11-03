@@ -10,7 +10,7 @@ import { STAR, type StarKind } from './stars';
 /** Rare events: spectacles that turn up on planets for a few minutes. Some are announced on the star chart, some just happen. */
 export type EventKind =
   | 'meteors' | 'comet' | 'skyWhale'
-  | 'migration' | 'ghostParade' | 'fireflies' | 'petals' | 'bubbles' | 'snowfall' | 'rainbow' | 'dustDevil' | 'spores' | 'lavaFountain' | 'crystalChorus'
+  | 'migration' | 'ghostParade' | 'fireflies' | 'petals' | 'bubbles' | 'snowfall' | 'rainbow' | 'dustDevil' | 'spores' | 'lavaFountain' | 'crystalChorus' | 'powerSurge' | 'silverSwirl' | 'skyKoi'
   | 'moonbow' | 'butterflies' | 'glowingTide'
   // out in space (see spaceEvents.ts)
   | 'spaceComet' | 'asteroids' | 'supernova' | 'whalePod' | 'worldTurtle' | 'nebula' | 'solarFlare' | 'starJellies'
@@ -19,7 +19,7 @@ export type EventKind =
   | 'twinEclipse' | 'flareRibbons' | 'starNursery' | 'stardustSpiral';
 
 type PT = PlanetType['id'];
-const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky', 'greenhouse', 'barren'];
+const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky', 'greenhouse', 'barren', 'cyber', 'reef', 'moss'];
 
 export interface EventInfo {
   name: string;
@@ -47,20 +47,23 @@ export interface EventInfo {
 export const EVENTS: Record<EventKind, EventInfo> = {
   meteors: { name: 'Meteor Shower', icon: '☄️', types: ALL, scope: 'sky', night: true, base: 90, lore: 'Streaks of light raining across the night sky. Make a wish!', hint: 'Happens at night. Look up!' },
   comet: { name: 'Comet', icon: '💫', types: ALL, scope: 'sky', base: 80, lore: 'A visiting comet, its glowing tail stretched across the sky.', hint: 'Look up from the surface while it passes overhead.' },
-  skyWhale: { name: 'Sky Whale', icon: '🐋', types: ['verdant', 'aqua', 'prism', 'mycel', 'dune', 'glacia'], scope: 'sky', base: 150, lore: 'A gentle giant that swims through the sky, singing as it goes.', hint: 'It glides right around the planet, high above the ground. Listen for its song.' },
-  migration: { name: 'Herd Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember', 'greenhouse'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
+  skyWhale: { name: 'Sky Whale', icon: '🐋', types: ['verdant', 'aqua', 'prism', 'mycel', 'dune', 'glacia', 'reef'], scope: 'sky', base: 150, lore: 'A gentle giant that swims through the sky, singing as it goes.', hint: 'It glides right around the planet, high above the ground. Listen for its song.' },
+  migration: { name: 'Herd Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember', 'greenhouse', 'cyber', 'reef', 'moss'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
   ghostParade: { name: 'Ghost Parade', icon: '👻', types: ['spooky'], scope: 'ground', night: true, base: 130, lore: 'A procession of little ghosts floating through the night, giggling.', hint: 'Spooky worlds, at night. Fit at least four ghosts in one shot.' },
-  fireflies: { name: 'Firefly Swarm', icon: '✨', types: ['verdant', 'aqua', 'mycel', 'spooky', 'prism', 'greenhouse'], scope: 'ground', night: true, base: 85, lore: 'Thousands of tiny glowing lights drifting low over the ground.', hint: 'Only at night, on gentle worlds.' },
-  petals: { name: 'Petal Storm', icon: '🌸', types: ['verdant', 'prism', 'aqua', 'greenhouse'], scope: 'ground', base: 80, lore: 'A warm wind lifts a whirl of petals high into the air.', hint: 'Garden-like worlds.' },
-  bubbles: { name: 'Bubble Bloom', icon: '🫧', types: ['aqua', 'verdant', 'prism'], scope: 'ground', base: 85, lore: 'Giant shimmering bubbles rise from the ground and float away.', hint: 'Watery and garden worlds.' },
+  fireflies: { name: 'Firefly Swarm', icon: '✨', types: ['verdant', 'aqua', 'mycel', 'spooky', 'prism', 'greenhouse', 'moss'], scope: 'ground', night: true, base: 85, lore: 'Thousands of tiny glowing lights drifting low over the ground.', hint: 'Only at night, on gentle worlds.' },
+  petals: { name: 'Petal Storm', icon: '🌸', types: ['verdant', 'prism', 'aqua', 'greenhouse', 'moss'], scope: 'ground', base: 80, lore: 'A warm wind lifts a whirl of petals high into the air.', hint: 'Garden-like worlds.' },
+  bubbles: { name: 'Bubble Bloom', icon: '🫧', types: ['aqua', 'verdant', 'prism', 'reef'], scope: 'ground', base: 85, lore: 'Giant shimmering bubbles rise from the ground and float away.', hint: 'Watery and garden worlds.' },
   snowfall: { name: 'First Snow', icon: '❄️', types: ['glacia', 'verdant', 'spooky', 'prism'], scope: 'ground', base: 70, lore: 'Soft, fat snowflakes drifting quietly down.', hint: 'Cold and gentle worlds.' },
   rainbow: { name: 'Rainbow Shower', icon: '🌈', types: ['verdant', 'aqua', 'dune', 'prism', 'greenhouse'], scope: 'ground', base: 95, lore: 'A warm rain shower, and then a perfect rainbow.', hint: 'Wait for the rain to stop, then look for the rainbow.' },
   dustDevil: { name: 'Dust Devil', icon: '🌪️', types: ['dune', 'rad', 'ember'], scope: 'ground', base: 90, lore: 'A spinning column of sand, dancing its way across the land.', hint: 'Dusty worlds. It wanders about, so follow it.' },
   spores: { name: 'Spore Bloom', icon: '🍄', types: ['mycel', 'rad', 'spooky', 'greenhouse'], scope: 'ground', base: 85, lore: 'Clouds of glowing spores puff up out of the ground and drift skyward.', hint: 'Fungal, radioactive and spooky worlds.' },
   lavaFountain: { name: 'Lava Fountain', icon: '🌋', types: ['ember'], scope: 'ground', base: 110, lore: 'A vent bursts open and flings glowing lava high into the air.', hint: 'Volcanic worlds only.' },
   moonbow: { name: 'Moonbow', icon: '🌙', types: ['verdant', 'aqua', 'prism', 'glacia'], scope: 'ground', night: true, base: 120, lore: 'A rainbow made of moonlight: pale, silvery and very rarely seen.', hint: 'Only on clear nights, on gentle worlds.' },
-  butterflies: { name: 'Butterfly Cloud', icon: '🦋', types: ['verdant', 'aqua', 'prism', 'mycel', 'greenhouse'], scope: 'ground', day: true, base: 85, lore: 'Hundreds of bright little wings, tumbling and looping together in the sunshine.', hint: 'Sunny days on garden-like worlds.' },
+  butterflies: { name: 'Butterfly Cloud', icon: '🦋', types: ['verdant', 'aqua', 'prism', 'mycel', 'greenhouse', 'moss'], scope: 'ground', day: true, base: 85, lore: 'Hundreds of bright little wings, tumbling and looping together in the sunshine.', hint: 'Sunny days on garden-like worlds.' },
   glowingTide: { name: 'Glowing Tide', icon: '🌊', types: ['aqua', 'verdant', 'prism', 'dune'], scope: 'ground', night: true, biomes: ['beach'], base: 110, lore: 'The shallows light up blue with every ripple, as if the sea were full of stars.', hint: 'On the shore, at night.' },
+  silverSwirl: { name: 'Silver Swirl', icon: '🐟', types: ['reef'], scope: 'ground', base: 150, lore: 'Thousands of tiny fish, all turning at once in a great glittering ball. Nobody knows who decides which way.', hint: 'Look up for the glitter: it hangs in the air above the coral.' },
+  skyKoi: { name: 'Sky Koi', icon: '🎏', types: ['moss'], scope: 'ground', base: 170, lore: 'Once in a while, the koi leave their pond and swim up into the air in a great slow spiral. Then they go home again, and nobody mentions it.', hint: 'Look for the circle of bright fish above the moss.' },
+  powerSurge: { name: 'Power Surge', icon: '⚡', types: ['cyber'], scope: 'ground', base: 150, lore: "Somewhere under the ruins, an old generator wakes up for a moment. Rings of light race out across the ground, and every neon sign for miles flickers.", hint: 'Look for the column of light rising out of the ruins.' },
   crystalChorus: { name: 'Crystal Chorus', icon: '🔔', types: ['prism', 'glacia'], scope: 'ground', base: 100, lore: 'The crystals start to hum, sending rings of light rolling across the ground.', hint: 'Crystal and frozen worlds. Listen for the chimes.' },
 
   spaceComet: { name: 'Great Comet', icon: '🌠', types: ALL, scope: 'space', base: 130, lore: 'A great comet sweeping through the system, its tail streaming kilometres behind it.', hint: 'It keeps moving, so you may have to chase it.' },
@@ -562,6 +565,141 @@ class Petals extends RareEvent {
   seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position, 110); }
 }
 
+/** An old generator wakes up: rings of light race out over the ground around a column of light, and sparks rise. */
+class PowerSurge extends RareEvent {
+  private rings: { m: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = [];
+  private column: THREE.MeshBasicMaterial;
+  private s = new Swarm(200, 0.5);
+  private cols = ['#5ff0ff', '#ff5fd8', '#ffffff'].map((c) => new THREE.Color(c));
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    const ringGeo = new THREE.TorusGeometry(1, 0.012, 6, 64);
+    for (let i = 0; i < 5; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: i % 2 ? '#ff5fd8' : '#5ff0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const m = new THREE.Mesh(ringGeo, mat);
+      m.rotation.x = Math.PI / 2;
+      this.frame.add(m);
+      this.rings.push({ m, mat });
+    }
+    this.column = new THREE.MeshBasicMaterial({ color: '#8fd8ff', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 3, 90, 16, 1, true), this.column);
+    col.position.y = 44 + this.groundY(0, 0);
+    this.frame.add(col);
+    this.frame.add(this.s.points);
+    for (let i = 0; i < this.s.n; i++) {
+      const a2 = Math.random() * Math.PI * 2, r = Math.random() * 14;
+      this.s.data.set([Math.cos(a2) * r, Math.random() * 40, Math.sin(a2) * r, Math.random() * 10], i * 4);
+    }
+  }
+  protected update(dt: number, t: number) {
+    this.rings.forEach(({ m, mat }, i) => {
+      const u = (t * 0.22 + i / this.rings.length) % 1;
+      const r = 3 + u * 60;
+      m.scale.set(r, r, 16);
+      m.position.y = this.groundY(0, 0) + 1 + u * 2;
+      mat.opacity = (1 - u) * this.fade * 0.8;
+    });
+    this.column.opacity = this.fade * (0.28 + Math.sin(t * 7) * 0.08 + (Math.sin(t * 2.3) > 0.8 ? 0.12 : 0));
+    const s = this.s;
+    for (let i = 0; i < s.n; i++) {
+      const o = i * 4;
+      s.data[o + 1] = (s.data[o + 1] + (3 + (i % 5)) * dt) % 40;
+      s.pos.set([s.data[o] + Math.sin(t * 3 + s.data[o + 3]) * 0.6, s.data[o + 1] + this.groundY(0, 0), s.data[o + 2] + Math.cos(t * 3 + s.data[o + 3]) * 0.6], i * 3);
+      s.setColor(i, this.cols[i % 3], this.fade * (1 - s.data[o + 1] / 40));
+    }
+    s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 12), 170); }
+}
+
+/** A great ball of tiny fish, hanging in the air and turning as one. */
+class SilverSwirl extends RareEvent {
+  private s = new Swarm(650, 0.55, { additive: false });
+  private cols = ['#e8f4ff', '#b8d8f0', '#ffffff', '#a8c8e8'].map((c) => new THREE.Color(c));
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    this.frame.add(this.s.points);
+    for (let i = 0; i < this.s.n; i++) {
+      this.s.data.set([Math.random() * Math.PI * 2, Math.acos(2 * Math.random() - 1), 7 + Math.random() * 7, Math.random() * 10], i * 4);
+      this.s.setColor(i, this.cols[i % 4]);
+    }
+  }
+  protected update(_dt: number, t: number) {
+    const s = this.s;
+    s.mat.opacity = this.fade;
+    // the ball drifts about, and now and then squeezes as they all turn
+    const squeeze = 0.8 + Math.sin(t * 0.7) * 0.2;
+    const cy = this.groundY(0, 0) + 15 + Math.sin(t * 0.3) * 2;
+    const cx = Math.sin(t * 0.2) * 5, cz = Math.cos(t * 0.17) * 5;
+    for (let i = 0; i < s.n; i++) {
+      const o = i * 4;
+      const a = s.data[o] + t * (0.9 + (i % 7) * 0.04);
+      const tilt = s.data[o + 1] + Math.sin(t * 0.4 + s.data[o + 3]) * 0.2;
+      const r = s.data[o + 2] * squeeze;
+      s.pos.set([cx + Math.cos(a) * Math.sin(tilt) * r, cy + Math.cos(tilt) * r * 0.75, cz + Math.sin(a) * Math.sin(tilt) * r], i * 3);
+    }
+    s.flush();
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 15), 150); }
+}
+
+/** The koi leave their pond and swim up into the sky, in a great slow spiral. */
+class SkyKoi extends RareEvent {
+  private koi: { g: THREE.Group; a: number; r: number; y: number; v: number; tail: THREE.Object3D }[] = [];
+  private center = new THREE.Vector3();
+  constructor(...a: ConstructorParameters<typeof RareEvent>) {
+    super(...a);
+    const body = new THREE.SphereGeometry(1, 14, 10);
+    const white = toon('#fff4ec');
+    const patches = ['#ff7f4f', '#ff5f3f', '#ffa84f', '#2a2a30'].map((c) => toon(c));
+    for (let i = 0; i < 16; i++) {
+      const g = new THREE.Group();
+      const s = 0.8 + Math.random() * 0.5;
+      const main = new THREE.Mesh(body, white);
+      main.scale.set(0.42 * s, 0.34 * s, 1.1 * s);
+      addOutline(main, 0.03);
+      g.add(main);
+      const patch = patches[i % 4];
+      for (const [x, y, z, k] of [[0, 0.3, 0.3, 0.3], [0.2, 0.22, -0.35, 0.22]]) {
+        const p = new THREE.Mesh(body, patch);
+        p.scale.setScalar(k * s);
+        p.position.set(x * s, y * s, z * s);
+        g.add(p);
+      }
+      const tail = new THREE.Group();
+      tail.position.z = -1.05 * s;
+      const fin = new THREE.Mesh(body, patch);
+      fin.scale.set(0.04 * s, 0.42 * s, 0.5 * s);
+      fin.position.z = -0.35 * s;
+      tail.add(fin);
+      g.add(tail);
+      for (const side of [-1, 1]) {
+        const f = new THREE.Mesh(body, patch);
+        f.scale.set(0.28 * s, 0.03 * s, 0.16 * s);
+        f.position.set(side * 0.38 * s, -0.05 * s, 0.35 * s);
+        f.rotation.z = -side * 0.4;
+        g.add(f);
+      }
+      this.frame.add(g);
+      this.koi.push({ g, a: (i / 16) * Math.PI * 2, r: 9 + (i % 4) * 2.5, y: 5 + i * 1.5, v: 0.4 + (i % 3) * 0.05, tail });
+    }
+  }
+  protected update(_dt: number, t: number) {
+    const base = this.groundY(0, 0);
+    const look = new THREE.Vector3();
+    for (const k of this.koi) {
+      const a = k.a + t * k.v;
+      const rise = Math.sin(t * 0.15 + k.a) * 3;
+      k.g.position.set(Math.cos(a) * k.r, base + (k.y + rise) * this.fade, Math.sin(a) * k.r);
+      k.g.scale.setScalar(Math.max(0.01, this.fade));
+      look.set(Math.cos(a + 0.2) * k.r, k.g.position.y + 0.1, Math.sin(a + 0.2) * k.r);
+      k.g.lookAt(this.frame.localToWorld(look.clone()));
+      k.tail.rotation.y = Math.sin(t * 6 + k.a * 4) * 0.5;
+    }
+  }
+  seen(camera: THREE.Camera, cam: CamInfo) { return this.seenAround(camera, cam, this.frame.position.clone().addScaledVector(this.dir!, 14), 130); }
+}
+
 class Bubbles extends RareEvent {
   private bubbles: { s: THREE.Sprite; x: number; z: number; y: number; v: number; ph: number }[] = [];
   constructor(...a: ConstructorParameters<typeof RareEvent>) {
@@ -992,6 +1130,9 @@ export class EventManager {
       case 'spores': e = new Spores(...args); break;
       case 'lavaFountain': e = new LavaFountain(...args); break;
       case 'crystalChorus': e = new CrystalChorus(...args); break;
+      case 'powerSurge': e = new PowerSurge(...args); break;
+      case 'silverSwirl': e = new SilverSwirl(...args); break;
+      case 'skyKoi': e = new SkyKoi(...args); break;
       case 'moonbow': e = new Moonbow(...args); break;
       case 'butterflies': e = new Butterflies(...args); break;
       case 'glowingTide': e = new GlowingTide(...args); break;

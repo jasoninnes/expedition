@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toon, glowTexture } from '../core/gfx';
 import { Rng, cuteName, damp } from '../core/rng';
 import { buildRig, RigAnimator, ACT_SOUND, type Rig, type Plan, type Act, type Voice, type CreatureSound } from './creatureRig';
+import type { BotKind } from './creatureBot';
 import type { Planet } from './planet';
 import type { Biome } from './planetTypes';
 import type { Subject } from '../game/subject';
@@ -11,14 +12,14 @@ export type Special = 'none' | 'uv' | 'bait' | 'nocturnal';
 
 /** A critter's extras, beyond its body plan (see creatureParts.ts). */
 export interface Parts {
-  hair: 'none' | 'tuft' | 'spikes' | 'mane' | 'tendrils' | 'sprout';
+  hair: 'none' | 'tuft' | 'spikes' | 'mane' | 'tendrils' | 'sprout' | 'acorn' | 'leafHat';
   mouth: 'smile' | 'cat' | 'beak' | 'open' | 'buck';
-  eyeStyle: 'round' | 'sleepy' | 'sparkle' | 'lash';
+  eyeStyle: 'round' | 'sleepy' | 'sparkle' | 'lash' | 'visor';
   /** What its wings look like, if it has any. */
   wings: 'plain' | 'butterfly' | 'dragonfly' | 'feather' | 'dragon';
   feet: 'plain' | 'paws' | 'duck' | 'boots';
   arms: 'none' | 'stubby' | 'tentacle';
-  extra: 'none' | 'bow' | 'flower' | 'sail';
+  extra: 'none' | 'bow' | 'flower' | 'sail' | 'moss';
   mark: 'none' | 'hearts' | 'stars' | 'patch';
   cheeks: 'blush' | 'puffy' | 'freckles';
 }
@@ -45,11 +46,15 @@ export interface Species {
   plan: Plan;
   /** Extras (from generator version 7: older critters, and pets made from them, have none). */
   parts?: Parts;
+  /** What sort of robot it is (when its plan is 'bot'). */
+  bot?: BotKind;
+  /** How high it floats, if not high in the sky (metres, lowest and highest). */
+  cruise?: [number, number];
   deco: { crest: boolean; snoot: boolean; whiskers: boolean; collar: boolean; stripes: boolean };
   /** Its favourite little idle acts. */
   acts: Act[];
   voice: Voice;
-  tail: 'none' | 'puff' | 'long' | 'fin' | 'curly' | 'spade' | 'ribbon' | 'lantern' | 'fan';
+  tail: 'none' | 'puff' | 'long' | 'fin' | 'curly' | 'spade' | 'ribbon' | 'lantern' | 'fan' | 'fishtail';
   wings: boolean;
   eyes: number;
   eyeSize: number;
@@ -83,6 +88,11 @@ const RAD_GLOWS = ['#9dff4a', '#e8ff4a', '#4affb0'];
 function spookyName(rng: Rng): string {
   return rng.pick(['Boo', 'Grim', 'Gloom', 'Hob', 'Spook', 'Murk', 'Fang', 'Wisp', 'Batty', 'Pump', 'Ghoul', 'Creep', 'Shade', 'Mope', 'Hex'])
     + rng.pick(['ly', 'kin', 'bit', 'let', 'sy', 'ums', 'bo', 'wig', 'ble', 'kins', 'nubs']);
+}
+
+function botName(rng: Rng): string {
+  return rng.pick(['Bit', 'Zip', 'Volt', 'Pixel', 'Servo', 'Cog', 'Nano', 'Beep', 'Widget', 'Gizmo', 'Byte', 'Sprocket', 'Diode', 'Blip', 'Giga', 'Tinker', 'Whirr', 'Kilo'])
+    + rng.pick(['-3', '-7', '-42', '-X', '-9', 'bot', 'let', 'ette', 'y', ' Jr', ' Mk II', 'o']);
 }
 
 const HINTS: Record<Behavior, string> = {
@@ -174,10 +184,13 @@ export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: nu
   }
   if (planet.type.fauna === 'spooky') list.forEach((s, i) => spookify(s, rng.fork('spooky' + i)));
   if (planet.type.fauna === 'radiant') list.forEach((s, i) => irradiate(s, rng.fork('rad' + i)));
+  if (planet.type.fauna === 'robot') list.forEach((s, i) => cyberize(s, rng.fork('bot' + i)));
+  if (planet.type.fauna === 'sea') list.forEach((s, i) => seaify(s, rng.fork('sea' + i)));
+  if (planet.type.fauna === 'spirit') list.forEach((s, i) => spiritize(s, rng.fork('spirit' + i)));
   // no two critters on a world share a name: the first keeps it, and any others get new ones
   const names = new Set<string>();
   for (const s of list) {
-    while (names.has(s.name)) s.name = planet.type.fauna === 'spooky' ? spookyName(rng) : cuteName(rng);
+    while (names.has(s.name)) s.name = planet.type.fauna === 'spooky' ? spookyName(rng) : planet.type.fauna === 'robot' ? botName(rng) : cuteName(rng);
     names.add(s.name);
   }
   return list;
@@ -329,6 +342,214 @@ function spookify(s: Species, r: Rng) {
   }
 }
 
+/** Which robots each kind of critter can be. */
+const BOTS: Record<Behavior, BotKind[]> = {
+  grazer: ['mech', 'mech', 'tread', 'walker'],
+  curious: ['wheel', 'wheel', 'walker', 'tread'],
+  skittish: ['spider', 'spider', 'wheel'],
+  flyer: ['drone'],
+  swimmer: ['drone'],
+  giant: ['mech', 'walker', 'tread', 'spider'],
+};
+const BOT_HINTS: Partial<Record<Behavior, string>> = {
+  grazer: 'Trundles about in packs, scanning the ground.',
+  curious: 'Friendly and nosy. It really wants to scan you.',
+  skittish: 'Scuttles away from sudden moves. Crouch (C) and approach slowly.',
+  flyer: 'A little drone, buzzing high above the ruins.',
+  giant: 'A huge old machine. Rarely seen, and still running after all this time.',
+};
+const METALS = ['#e4e7f4', '#ccd4ec', '#bce4ec', '#ecdcf4', '#f4e8d8', '#c4ccdc', '#dcf4e8', '#f4d4e0'];
+const NEONS = ['#5ff5ff', '#ff6fe0', '#b8ff6f', '#ffd84a', '#a98bff', '#ff8f6f'];
+
+/** Cyber restyle: nearly everyone's a little robot; the rest are critters with a machine or two built in. */
+function cyberize(s: Species, r: Rng) {
+  s.name = botName(r);
+  s.color = r.pick(METALS);
+  s.glow = r.pick(NEONS);
+  s.glowSpots = true;
+  s.spots = false;
+  s.wings = false;
+  const hint = BOT_HINTS[s.behavior];
+  if (hint) s.hint = [hint, SPECIAL_HINTS[s.special]].filter(Boolean).join(' ');
+  const part: Parts = s.parts ?? { hair: 'none', mouth: 'smile', eyeStyle: 'round', wings: 'plain', feet: 'plain', arms: 'none', extra: 'none', mark: 'none', cheeks: 'blush' };
+  s.parts = { ...part, hair: 'none', extra: 'none', mark: 'none', arms: 'none', wings: 'plain', feet: 'plain', cheeks: 'blush' };
+  const cyborg = (['blob', 'quad', 'tall', 'stack', 'chick', 'stilt', 'longneck'] as Plan[]).includes(s.plan) && s.behavior !== 'flyer' && r.chance(0.22);
+  if (cyborg) {
+    // (lines around its body, a visor, and something electric on its head)
+    s.deco = { ...s.deco, stripes: true, crest: false, collar: false, whiskers: false };
+    s.parts.eyeStyle = 'visor';
+    s.parts.mouth = 'smile';
+    s.eyes = 2;
+    s.ears = r.pick(['coil', 'bulb', 'antenna'] as const);
+    if (s.tail !== 'none') s.tail = 'curly';
+    s.glowEyes = s.glow;
+    s.acts = s.acts.map((a) => (a === 'roll' ? 'wiggle' : a));
+    return;
+  }
+  s.plan = 'bot';
+  s.bot = r.pick(BOTS[s.behavior]);
+  s.deco = { crest: false, snoot: false, whiskers: false, collar: false, stripes: false };
+  s.ears = r.pick(['antenna', 'antenna', 'bulb', 'coil', 'coil', 'none', 'crown'] as const);
+  s.tail = s.bot === 'mech' || s.bot === 'walker' ? r.pick(['curly', 'none'] as const) : 'none';
+  s.eyes = r.chance(0.2) ? 1 : r.chance(0.08) ? 3 : 2;
+  s.parts.eyeStyle = r.pick(['round', 'round', 'sparkle', 'lash', 'visor'] as const);
+  s.acts = s.acts.map((a) => (a === 'roll' ? 'wiggle' : a));
+  s.voice = s.size < 0.5 ? r.pick(['squeak', 'boop'] as Voice[]) : s.behavior === 'giant' ? 'honk' : 'boop';
+  if (s.gait === 'float') { s.legs = 0; return; }
+  s.gait = 'walk';
+  s.legs = s.bot === 'mech' ? 4 : s.bot === 'walker' ? 2 : s.bot === 'spider' ? 6 : 0;
+}
+
+const NO_PARTS: Parts = { hair: 'none', mouth: 'smile', eyeStyle: 'round', wings: 'plain', feet: 'plain', arms: 'none', extra: 'none', mark: 'none', cheeks: 'blush' };
+const REEF_COLORS = ['#ffb36b', '#ff8fa8', '#8fd8ff', '#ffe27f', '#b8a8ff', '#7fe8c8', '#ffffff', '#ff9fd0'];
+const SEA_HINTS: Partial<Record<Behavior, string>> = {
+  grazer: 'Scuttles about the reef in little crowds.',
+  curious: 'Swims right through the thick air. Might come over for a look.',
+  skittish: 'Darts away if you rush at it. Crouch (C) and approach slowly.',
+  flyer: 'Glides high overhead, as if the whole sky were sea.',
+  giant: 'A huge, gentle shape cruising over the coral. Rarely seen.',
+};
+
+/** Sky Reef restyle: fish, rays and jellies swim through the air; crabs and snails keep to the sand. */
+function seaify(s: Species, r: Rng) {
+  s.color = r.pick(REEF_COLORS);
+  s.parts = { ...NO_PARTS, eyeStyle: r.pick(['round', 'sparkle', 'sparkle'] as const), cheeks: r.pick(['blush', 'blush', 'puffy'] as const), mouth: r.pick(['smile', 'cat', 'open'] as const) };
+  s.wings = false;
+  s.spots = r.chance(0.4);
+  s.deco = { crest: false, snoot: false, whiskers: false, collar: false, stripes: !s.spots && r.chance(0.7) };
+  s.ears = 'none';
+  s.tail = 'none';
+  s.eyes = 2;
+  const swimmers: Record<Behavior, Plan[]> = {
+    grazer: ['crab', 'crab', 'snail'],
+    curious: ['fish', 'fish', 'puffer', 'seahorse'],
+    skittish: ['fish', 'seahorse', 'seahorse'],
+    flyer: ['ray', 'ray', 'jelly'],
+    swimmer: ['fish'],
+    giant: ['ray', 'fish', 'jelly'],
+  };
+  s.plan = r.pick(swimmers[s.behavior]);
+  if (s.plan === 'crab' || s.plan === 'snail') {
+    s.gait = 'walk';
+    s.legs = s.plan === 'crab' ? 6 : 0;
+    s.ears = s.plan === 'crab' ? 'antenna' : r.pick(['bulb', 'antenna'] as const);
+    if (s.plan === 'snail') s.speed *= 0.55;
+  } else {
+    s.gait = 'float';
+    s.legs = 0;
+    if (s.behavior === 'giant') s.size = r.range(2.6, 3.8);
+    s.acts = r.shuffle<Act>(['loop', 'spin', 'wiggle']).slice(0, 3);
+    s.biomes = ['low', 'high'];
+    // (they're down among the coral, mostly: within reach of a camera)
+    s.cruise = s.behavior === 'flyer' ? [8, 16] : s.behavior === 'giant' ? [14, 24] : [2.5, 7];
+    if (s.plan === 'fish') { s.tail = 'fishtail'; s.deco.stripes = !s.spots; }
+    if (s.plan === 'ray') { s.tail = 'long'; s.spots = r.chance(0.5); s.deco.stripes = false; }
+  }
+  if (s.acts.includes('roll')) s.acts = s.acts.map((a) => (a === 'roll' ? 'wiggle' : a));
+  const hint = SEA_HINTS[s.behavior];
+  if (hint) s.hint = [hint, SPECIAL_HINTS[s.special]].filter(Boolean).join(' ');
+}
+
+const SPIRIT_COLORS = ['#f4f0e0', '#e8f4dc', '#f8ecd8', '#e4ecf4', '#f4e4e8'];
+const SPIRIT_HINTS: Partial<Record<Behavior, string>> = {
+  grazer: 'Plods about the moss in slow little groups.',
+  curious: 'A shy little forest spirit. It may toddle over if you keep still.',
+  skittish: 'Hops off at the first sudden move. Crouch (C) and approach slowly.',
+  flyer: 'A soft little light, drifting among the trees.',
+  swimmer: 'A koi, lazily circling the pond. Sometimes it leaps!',
+  giant: 'Very old, and covered in moss. It seems to be thinking about something.',
+};
+
+/** Moss Garden restyle: little forest spirits and frogs, mossy tortoises, wisps of light, and koi in the ponds. */
+function spiritize(s: Species, r: Rng) {
+  s.parts = { ...NO_PARTS, eyeStyle: r.pick(['round', 'sparkle', 'sleepy'] as const), cheeks: 'blush', mouth: r.pick(['smile', 'cat', 'smile'] as const) };
+  s.wings = false;
+  s.spots = false;
+  s.deco = { crest: false, snoot: false, whiskers: false, collar: false, stripes: false };
+  s.eyes = 2;
+  s.tail = 'none';
+  s.ears = 'none';
+  const hint = SPIRIT_HINTS[s.behavior];
+  if (hint) s.hint = [hint, SPECIAL_HINTS[s.special]].filter(Boolean).join(' ');
+  if (s.acts.includes('roll')) s.acts = s.acts.map((a) => (a === 'roll' ? 'wiggle' : a));
+  switch (s.behavior) {
+    case 'grazer':
+      // a tortoise with a garden on its back
+      s.plan = 'shell';
+      s.gait = 'walk';
+      s.legs = 4;
+      s.speed *= 0.5;
+      s.color = r.pick(['#a8c88f', '#b8c8a0', '#c8c8a0']);
+      s.accent = '#7f9f6a';
+      s.parts.extra = 'moss';
+      s.parts.feet = 'paws';
+      break;
+    case 'curious':
+      s.plan = 'spirit';
+      s.gait = 'hop';
+      s.legs = 0;
+      s.color = r.pick(SPIRIT_COLORS);
+      s.belly = s.color;
+      s.parts.hair = r.pick(['acorn', 'leafHat', 'sprout'] as const);
+      s.parts.arms = r.pick(['stubby', 'none'] as const);
+      break;
+    case 'skittish':
+      if (r.chance(0.5)) {
+        s.plan = 'frog';
+        s.gait = 'hop';
+        s.legs = 0;
+        s.color = r.pick(['#8fd87f', '#a8e08f', '#7fc8a0', '#c8e07f']);
+        s.parts.mouth = 'smile';
+      } else {
+        s.plan = 'spirit';
+        s.gait = 'hop';
+        s.legs = 0;
+        s.color = r.pick(SPIRIT_COLORS);
+        s.belly = s.color;
+        s.parts.hair = r.pick(['acorn', 'leafHat'] as const);
+      }
+      break;
+    case 'flyer':
+      s.plan = 'wisp';
+      s.gait = 'float';
+      s.legs = 0;
+      s.color = r.pick(['#fff4c8', '#d8fff0', '#ffe8f4']);
+      s.glow = r.pick(['#ffe88f', '#a8ffd8', '#ffc8e8']);
+      s.glowSpots = true;
+      s.cruise = [2, 7];
+      s.acts = ['spin', 'wiggle', 'loop'];
+      break;
+    case 'swimmer':
+      s.plan = 'fish';
+      s.color = r.pick(['#fff4ec', '#ffe8d8', '#ffffff']);
+      s.accent = r.pick(['#ff7f4f', '#ff5f3f', '#ffa84f']);
+      s.tail = 'fishtail';
+      s.spots = true;
+      break;
+    case 'giant':
+      if (r.chance(0.6)) {
+        s.plan = 'shell';
+        s.gait = 'walk';
+        s.legs = 4;
+        s.speed *= 0.6;
+        s.color = r.pick(['#a8b890', '#98b090']);
+        s.accent = '#6f8f60';
+        s.parts.extra = 'moss';
+        s.parts.feet = 'paws';
+      } else {
+        // a great forest deer
+        s.plan = 'longneck';
+        s.gait = 'walk';
+        s.legs = 4;
+        s.color = r.pick(['#c8b89a', '#d8c8b0']);
+        s.ears = 'antlers';
+        s.parts.extra = 'moss';
+        s.parts.hair = 'sprout';
+      }
+      break;
+  }
+}
+
 /** Radioactive restyle: zesty colours, glowing spots, and the odd extra eye. */
 function irradiate(s: Species, r: Rng) {
   if (s.special === 'uv') return;
@@ -354,6 +575,8 @@ export interface CreatureContext {
   camDir: THREE.Vector3 | null;
   /** Game time of the last critter whistle. */
   whistleAt: number;
+  /** Is there something solid here that it can't walk through? (Worlds with buildings.) */
+  solid?: (dir: THREE.Vector3) => boolean;
 }
 
 type State = 'idle' | 'wander' | 'flee' | 'approach' | 'play' | 'sleep' | 'eat' | 'hidden' | 'breach' | 'goHome' | 'social' | 'migrate';
@@ -414,7 +637,7 @@ export class Creature implements Subject {
     const t = new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1));
     this.heading = t.sub(this.dir.clone().multiplyScalar(t.dot(this.dir))).normalize();
     this.face.copy(this.heading);
-    this.flyAlt = species.form === 'ghost' ? rng.range(0.5, 1.4) : rng.range(9, 20);
+    this.flyAlt = species.form === 'ghost' ? rng.range(0.5, 1.4) : species.cruise ? rng.range(species.cruise[0], species.cruise[1]) : rng.range(9, 20);
     this.state = species.special === 'bait' ? 'hidden' : 'idle';
     if (species.special === 'uv') {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: species.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -690,7 +913,7 @@ export class Creature implements Subject {
     this.speedNow += (speed * turnSlow - this.speedNow) * damp(5, dt);
     if (this.speedNow > 0.01) {
       const next = _v2.copy(this.dir).addScaledVector(this.heading, (this.speedNow * dt) / planet.R).normalize();
-      const blocked = s.gait === 'swim' ? !planet.isLiquidAt(next) || planet.heightAt(next) > planet.seaLevel - 1.5 : planet.isLiquidAt(next);
+      const blocked = s.gait === 'swim' ? !planet.isLiquidAt(next) || planet.heightAt(next) > planet.seaLevel - 1.5 : planet.isLiquidAt(next) || (s.gait !== 'float' && !!ctx.solid?.(next));
       if (blocked) {
         this.heading.negate();
         if (this.state === 'wander') this.pickWander();

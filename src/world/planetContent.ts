@@ -57,6 +57,7 @@ export class PlanetContent {
           const off = new THREE.Vector3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)).multiplyScalar(12 / planet.R);
           const home = center.clone().add(off).normalize();
           if (sp.gait === 'swim' ? !planet.isLiquidAt(home) : planet.isLiquidAt(home)) continue;
+          if (planet.type.districts && this.solidAt(home)) continue;
           const c = new Creature(sp, home, r);
           c.mount(planet.group);
           c.setActive(false);
@@ -89,6 +90,7 @@ export class PlanetContent {
       const lm = new Landmark(planet, findLand(planet, lr), i, kind, lr, tier);
       planet.group.add(lm.root);
       this.landmarks.push(lm);
+      if (planet.type.districts) this.flora.clearAround(lm.dir, lm.radius + 8);
     });
   }
 
@@ -120,7 +122,30 @@ export class PlanetContent {
     b.mesh.position.copy(b.dir).multiplyScalar(this.planet.groundRadius(b.dir) + b.alt);
   }
 
+  /** What the ship can fly into on a world with buildings: the buildings, and the landmarks standing among them. */
+  get obstacles() {
+    if (!this.planet.type.districts) return null;
+    return (this.obstacleCache ??= {
+      cyls: this.flora.buildings,
+      spheres: this.landmarks.flatMap((lm) => {
+        lm.root.updateMatrix();
+        return lm.colliders.map((c) => ({ c: c.c.clone().applyMatrix4(lm.root.matrix), r: c.r }));
+      }),
+    });
+  }
+  private obstacleCache: { cyls: FloraField['buildings']; spheres: { c: THREE.Vector3; r: number }[] } | null = null;
+
+  /** Is there a building here? */
+  private solidAt(dir: THREE.Vector3): boolean {
+    const at = dir.clone().multiplyScalar(this.planet.groundRadius(dir));
+    for (const c of this.flora.grid.query(at)) {
+      if (c.kind === 'cyl' && !c.off && c.base.distanceTo(at) < c.r + 1) return true;
+    }
+    return false;
+  }
+
   update(dt: number, ctx: CreatureContext, cameraLocal: THREE.Vector3) {
+    if (this.planet.type.districts) ctx.solid = (d) => this.solidAt(d);
     this.ctx = ctx;
     this.flora.cull(cameraLocal);
     // night-time glow for flora

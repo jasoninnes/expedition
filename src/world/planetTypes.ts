@@ -1,7 +1,9 @@
 import type { ItemId } from '../game/items';
 
 export type Biome = 'sea' | 'beach' | 'low' | 'high' | 'peak' | 'polar';
-export type FloraKind = 'lollipop' | 'pine' | 'bush' | 'flower' | 'rock' | 'cactus' | 'palm' | 'mushroom' | 'crystal' | 'iceSpike' | 'lavaRock' | 'tuft' | 'puffball' | 'deadTree' | 'pumpkin' | 'gravestone';
+export type FloraKind = 'lollipop' | 'pine' | 'bush' | 'flower' | 'rock' | 'cactus' | 'palm' | 'mushroom' | 'crystal' | 'iceSpike' | 'lavaRock' | 'tuft' | 'puffball' | 'deadTree' | 'pumpkin' | 'gravestone' | 'ruinTower' | 'ruinBlock' | 'ruinLean' | 'neonSign' | 'rubble' | 'circuit'
+  | 'coralBranch' | 'coralBrain' | 'coralFan' | 'tubeSponge' | 'anemone' | 'kelp' | 'seaShell'
+  | 'bonsai' | 'mossRock' | 'stoneLantern' | 'bamboo' | 'zenGarden';
 
 export interface FloraSpec {
   kind: FloraKind;
@@ -10,10 +12,12 @@ export interface FloraSpec {
   colors: string[];
   scale: [number, number];
   glow?: boolean;
+  /** Goes where the world's districts are (see `districts`), and doesn't stand on top of its neighbours. */
+  district?: boolean;
 }
 
 export interface PlanetType {
-  id: 'verdant' | 'dune' | 'glacia' | 'ember' | 'mycel' | 'aqua' | 'prism' | 'rad' | 'spooky' | 'greenhouse' | 'barren';
+  id: 'verdant' | 'dune' | 'glacia' | 'ember' | 'mycel' | 'aqua' | 'prism' | 'rad' | 'spooky' | 'greenhouse' | 'barren' | 'cyber' | 'reef' | 'moss';
   label: string;
   requirement?: ItemId;
   reqMessage?: string;
@@ -36,7 +40,11 @@ export interface PlanetType {
   /** Star chart dot colour, when the land colour doesn't say what the world is like (ocean worlds read as blue). */
   mapColor?: string;
   /** Restyles the creature roster: Halloween monsters, or glowing radioactive mutants. Or there's nobody there at all. */
-  fauna?: 'spooky' | 'radiant' | 'none';
+  fauna?: 'spooky' | 'radiant' | 'none' | 'robot' | 'sea' | 'spirit';
+  /** How many clusters of buildings there are. */
+  districts?: number;
+  /** The ground itself gives off a little light. */
+  groundGlow?: { color: string; intensity: number };
   /** How much thicker the air is than usual, closing in the view; with drifting mist in this colour. */
   haze?: { thickness: number; mist: string };
   /** No air to speak of: a black sky full of stars, even by day. */
@@ -232,5 +240,67 @@ export const PLANET_TYPES: Record<PlanetType['id'], PlanetType> = {
       { kind: 'crystal', count: 260, biomes: ['low', 'high'], colors: ['#c8c0e8', '#a8d8e8'], scale: [0.4, 1.1], glow: true },
     ],
     music: { root: 48, scale: WHOLE_TONE },
+  },
+  cyber: {
+    id: 'cyber', label: 'Cyber world', requirement: 'radSuit',
+    reqMessage: "The old reactors still leak radiation out there. You need a Radiation Suit to go outside.",
+    colors: { seabed: '#2c2848', sand: '#403a60', low: '#3e3860', low2: '#4a4270', mid: '#544a7c', high: '#5e5488', peak: '#6c62a0', polar: '#6c62a0' },
+    water: null,
+    seaLevel: -200, bias: 0.18, continentAmp: 7, mountainAmp: 6, detailAmp: 0.7, freq: 1.1, polarCaps: false,
+    sky: { day: '#5f55c0', horizon: '#e88fe0', sunset: '#ff7fb0', night: '#140e34' },
+    atmosphere: '#a88fff', nightAmbient: 0.6, mapColor: '#a87fff',
+    fauna: 'robot', districts: 24,
+    groundGlow: { color: '#3a2a80', intensity: 0.55 },
+    haze: { thickness: 1.5, mist: '#c89fff' },
+    flora: [
+      { kind: 'ruinTower', count: 150, biomes: ['low', 'high', 'peak'], colors: ['#46416c', '#534d7a', '#3c3860', '#5c5684'], scale: [3.5, 7.5], district: true },
+      { kind: 'ruinBlock', count: 120, biomes: ['low', 'high', 'peak'], colors: ['#403c66', '#4c4674', '#58527e'], scale: [3, 6], district: true },
+      { kind: 'ruinLean', count: 55, biomes: ['low', 'high', 'peak'], colors: ['#46416c', '#534d7a'], scale: [3, 6], district: true },
+      { kind: 'neonSign', count: 80, biomes: ['low', 'high', 'peak'], colors: ['#4a4668'], scale: [2, 3.2], district: true },
+      { kind: 'rubble', count: 900, biomes: ['low', 'high', 'peak'], colors: ['#46416c', '#534d7a', '#3c3860'], scale: [0.5, 1.7] },
+      { kind: 'circuit', count: 1500, biomes: ['low', 'high', 'peak'], colors: ['#ffffff'], scale: [2.5, 5] },
+      { kind: 'tuft', count: 2600, biomes: ['low', 'high'], colors: ['#8f7fe0', '#6fd0e8', '#d07fe0'], scale: [0.6, 1.2], glow: true },
+    ],
+    music: { root: 50, scale: DORIAN },
+  },
+  reef: {
+    id: 'reef', label: 'Sky Reef world',
+    colors: { seabed: '#d8c8a0', sand: '#f4e4b8', low: '#f4dfb0', low2: '#f8e8c4', mid: '#e8c8a0', high: '#d8a890', peak: '#c89088', polar: '#fff4dc' },
+    water: null,
+    seaLevel: -200, bias: 0.14, continentAmp: 22, mountainAmp: 24, detailAmp: 1.4, freq: 1.25, dunes: 3, polarCaps: false,
+    sky: { day: '#3fb8d8', horizon: '#b8f4e8', sunset: '#ffc8a0', night: '#0c2a50' },
+    atmosphere: '#6fe0e8', nightAmbient: 0.68, mapColor: '#5fd8d0',
+    fauna: 'sea',
+    haze: { thickness: 1.5, mist: '#d0fff4' },
+    flora: [
+      { kind: 'coralBranch', count: 1500, biomes: ['low', 'high'], colors: ['#ff8fa8', '#ff9f6f', '#c88fff', '#ffd06f', '#ff6f9f'], scale: [1.1, 3.6] },
+      { kind: 'coralBrain', count: 800, biomes: ['low', 'high'], colors: ['#ff9fb8', '#8fe0c8', '#ffc88f', '#b8a8ff'], scale: [0.9, 3.2] },
+      { kind: 'coralFan', count: 900, biomes: ['low', 'high'], colors: ['#d87fe0', '#ff7fa0', '#ffa86f', '#8f9fff'], scale: [1.2, 3.2] },
+      { kind: 'tubeSponge', count: 500, biomes: ['low', 'high', 'peak'], colors: ['#ffe07f', '#ffb06f', '#8fe8d8'], scale: [1, 2.8] },
+      { kind: 'anemone', count: 1300, biomes: ['low', 'high'], colors: ['#ff8fd0', '#8fe8ff', '#ffb07f', '#d8a8ff'], scale: [0.6, 1.5] },
+      { kind: 'kelp', count: 900, biomes: ['low', 'high'], colors: ['#5fc88f', '#8fd86f', '#3fb8a0'], scale: [1, 2.4] },
+      { kind: 'seaShell', count: 1400, biomes: ['low', 'high'], colors: ['#fff0e0', '#ffc8d8', '#ffd8a8'], scale: [0.5, 1.2] },
+      { kind: 'rock', count: 500, biomes: ['low', 'high', 'peak'], colors: ['#e8d0b0', '#d8b8a0'], scale: [0.6, 2.4] },
+    ],
+    music: { root: 55, scale: LYDIAN },
+  },
+  moss: {
+    id: 'moss', label: 'Moss Garden world',
+    colors: { seabed: '#5f8f7f', sand: '#e8e0c8', low: '#6fa85f', low2: '#8fbf6a', mid: '#5f9a5f', high: '#7f9f7f', peak: '#a8b8a0', polar: '#e8f0e0' },
+    water: { color: '#6fc8b8', opacity: 0.84, kind: 'water' },
+    seaLevel: -3, bias: 0.16, continentAmp: 18, mountainAmp: 16, detailAmp: 1.2, freq: 1.7, polarCaps: false,
+    sky: { day: '#a8d8c8', horizon: '#f0f4dc', sunset: '#ffc8a8', night: '#1a2a3a' },
+    atmosphere: '#b8e8c8', nightAmbient: 0.62, mapColor: '#7fc87f',
+    fauna: 'spirit',
+    flora: [
+      { kind: 'bonsai', count: 1100, biomes: ['low', 'high', 'beach'], colors: ['#4f9a5f', '#6fae5f', '#d87f6f', '#e8a0b0'], scale: [0.9, 2.6] },
+      { kind: 'bamboo', count: 700, biomes: ['low', 'high'], colors: ['#8fc86f', '#a8d87f'], scale: [1, 1.9] },
+      { kind: 'mossRock', count: 1700, biomes: ['low', 'high', 'beach', 'peak'], colors: ['#6fa85f', '#8fbf6a', '#5f9a5f'], scale: [0.6, 2.6] },
+      { kind: 'stoneLantern', count: 260, biomes: ['low', 'beach'], colors: ['#a8a898', '#989888'], scale: [1, 1.5] },
+      { kind: 'zenGarden', count: 130, biomes: ['low', 'beach'], colors: ['#ece4cc'], scale: [3, 6] },
+      { kind: 'tuft', count: 9000, biomes: ['low', 'high', 'beach'], colors: ['#6fae5f', '#8fc46a', '#a8cf7a'], scale: [0.7, 1.4] },
+      { kind: 'flower', count: 3400, biomes: ['low'], colors: ['#ffffff', '#ffd8e8', '#f8f0a0'], scale: [0.6, 1] },
+    ],
+    music: { root: 52, scale: MAJOR_PENTA },
   },
 };

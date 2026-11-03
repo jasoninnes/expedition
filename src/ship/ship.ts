@@ -44,6 +44,11 @@ function isPlanet(f: Frame): f is Planet {
   return !!f && (f as Planet).R !== undefined;
 }
 
+/** How far the ship's middle stays from a building. */
+const SHIP_CLEARANCE = 8;
+/** A building, as an upright cylinder (see Collider). */
+export interface BuildingCyl { base: THREE.Vector3; axis: THREE.Vector3; r: number; h: number; off?: boolean }
+
 export class Ship {
   readonly model: ShipModel;
   readonly root: THREE.Group;
@@ -120,6 +125,48 @@ export class Ship {
     if (!p) return Infinity;
     const d = _v.copy(this.root.position).normalize();
     return this.root.position.length() - p.groundRadius(d) - this.model.legHeight;
+  }
+
+  /** A world's buildings, for flying into (from Game: this doesn't know what's on a planet). */
+  buildingsOn: ((p: Planet) => { cyls: BuildingCyl[]; spheres: { c: THREE.Vector3; r: number }[] } | null) | null = null;
+
+  /** Buildings stop the ship: out sideways off a wall, or back up off a roof. */
+  private dodgeBuildings(p: Planet) {
+    const b = this.buildingsOn?.(p);
+    if (!b) return;
+    const pos = this.root.position;
+    const bounce = (n: THREE.Vector3) => {
+      const vn = this.vel.dot(n);
+      if (vn < 0) { this.vel.addScaledVector(n, -vn * 1.3); if (vn < -15) this.events.push('bump'); }
+    };
+    for (const c of b.cyls) {
+      if (c.off) continue;
+      const rel = _v.copy(pos).sub(c.base);
+      if (rel.lengthSq() > (c.h + 40) ** 2) continue;
+      const along = rel.dot(c.axis);
+      if (along < -4 || along > c.h + SHIP_CLEARANCE) continue;
+      rel.addScaledVector(c.axis, -along);
+      const out = rel.length();
+      const reach = c.r + SHIP_CLEARANCE;
+      if (out >= reach) continue;
+      if (along > c.h) {
+        pos.addScaledVector(c.axis, c.h + SHIP_CLEARANCE - along);
+        bounce(_v.copy(c.axis));
+      } else {
+        const n = out > 0.01 ? rel.divideScalar(out) : rel.set(1, 0, 0);
+        pos.addScaledVector(n, reach - out);
+        bounce(n);
+      }
+    }
+    for (const c of b.spheres) {
+      const rel = _v.copy(pos).sub(c.c);
+      const dd = rel.length();
+      const reach = c.r + SHIP_CLEARANCE;
+      if (dd >= reach || dd < 0.01) continue;
+      rel.divideScalar(dd);
+      pos.copy(c.c).addScaledVector(rel, reach);
+      bounce(rel);
+    }
   }
 
   /** Hull colliders in the current frame's local space. */
@@ -519,6 +566,7 @@ export class Ship {
         }
       }
     }
+    if (p && this.state === 'flying') this.dodgeBuildings(p);
     const st = this.station;
     if (st && this.state === 'flying') {
       for (const c of st.colliders) {

@@ -22,7 +22,7 @@ export interface FieldNotes {
 }
 
 const LOW_WORDS: Record<PlanetType['id'], string> = {
-  greenhouse: 'steamy jungle', barren: 'dusty plains', verdant: 'grassy meadows', dune: 'rolling dunes', glacia: 'snowfields', ember: 'ash plains', mycel: 'mossy hollows',
+  cyber: 'neon ruins', reef: 'coral flats', moss: 'mossy gardens', greenhouse: 'steamy jungle', barren: 'dusty plains', verdant: 'grassy meadows', dune: 'rolling dunes', glacia: 'snowfields', ember: 'ash plains', mycel: 'mossy hollows',
   aqua: 'island meadows', prism: 'crystal meadows', rad: 'glowing grasslands', spooky: 'misty graveyards',
 };
 const BIOME_WORDS: Record<Biome, string> = { sea: 'the open sea', beach: 'the shores', low: 'the lowlands', high: 'the highlands', peak: 'the mountain tops', polar: 'the polar ice' };
@@ -53,6 +53,14 @@ const PERSONALITY: Record<Species['behavior'], string> = {
   swimmer: 'Playful and splashy. Loves to leap clean out of the water.',
   giant: 'Slow, gentle and enormous. Rarely seen, and never in a hurry.',
 };
+const BOT_PERSONALITY: Record<Species['behavior'], string> = {
+  grazer: 'Still doing the job it was built for, long after anyone told it to: scanning the ground and logging everything it finds.',
+  curious: 'A helpful little machine with nobody left to help. It is very pleased to meet you.',
+  skittish: 'A nervous little machine. Its sensors are far too sensitive, and it knows it.',
+  flyer: 'A delivery drone with nothing left to deliver. It keeps doing its rounds anyway.',
+  swimmer: 'A little machine that loves the water, against all advice.',
+  giant: 'Enormous and very old, and it moves as if it might wake something. It only wants to be useful.',
+};
 const FORM_PERSONALITY: Partial<Record<Species['form'], string>> = {
   pumpkin: 'Waddles about the pumpkin patch with a candle-bright grin. Mostly harmless. Entirely adorable.',
   ghost: 'A shy-but-friendly little ghost that says "oo!" a lot. Naps through the day and floats about at night.',
@@ -75,7 +83,7 @@ function looks(s: Species): string {
   if (s.eyes === 1) bits.push('one big eye');
   if (s.eyes === 3) bits.push('three eyes');
   if (s.glowEyes && s.form !== 'pumpkin') bits.push('glowing eyes');
-  const body: Partial<Record<Species['plan'], string>> = { chick: 'a round, birdy body', puffer: 'a puffed-up, spiky body', jelly: 'a see-through bell with long ribbons', snail: 'a spiral shell on its back', dragon: 'a tiny dragon\'s build', mushroom: 'a big spotted cap', stilt: 'very long, thin legs', fluff: 'a thick coat of wool' };
+  const body: Partial<Record<Species['plan'], string>> = { chick: 'a round, birdy body', puffer: 'a puffed-up, spiky body', jelly: 'a see-through bell with long ribbons', snail: 'a spiral shell on its back', dragon: 'a tiny dragon\'s build', mushroom: 'a big spotted cap', stilt: 'very long, thin legs', fluff: 'a thick coat of wool', bot: 'a boxy metal body', fish: 'a plump fish\'s body', ray: 'great soft wings', crab: 'two big claws', seahorse: 'a curled-up tail', spirit: 'a small, pale, very calm body', frog: 'a wide smile and bug eyes', wisp: 'a little flame on top' };
   if (body[s.plan]) bits.push(body[s.plan]!);
   const ears: Record<string, string> = { cat: 'pointy ears', bunny: 'long floppy ears', round: 'round ears', antenna: 'bobbly antennae', horns: 'little horns', floppy: 'droopy ears', unicorn: 'a single spiral horn', ram: 'curly horns', crown: 'what looks a lot like a crown', bulb: 'glowing antennae', coil: 'springy antennae', moth: 'feathery antennae', leaf: 'leafy ears', finEars: 'finny ears' };
   if (ears[s.ears]) bits.push(ears[s.ears]);
@@ -86,14 +94,24 @@ function looks(s: Species): string {
   if (s.wings && s.form !== 'ghost') bits.push(s.form === 'bat' ? 'leathery wings' : wings[s.parts?.wings ?? 'plain']);
   if (s.tail === 'puff') bits.push('a puffball tail');
   if (s.tail === 'long') bits.push('a long tail');
-  const tails: Partial<Record<Species['tail'], string>> = { curly: 'a curly tail', spade: 'a spade-tipped tail', ribbon: 'a tail tied in a bow', lantern: 'a glowing lantern on its tail', fan: 'a fan of a tail' };
+  const tails: Partial<Record<Species['tail'], string>> = { fishtail: 'a fishy tail', curly: 'a curly tail', spade: 'a spade-tipped tail', ribbon: 'a tail tied in a bow', lantern: 'a glowing lantern on its tail', fan: 'a fan of a tail' };
   if (tails[s.tail]) bits.push(tails[s.tail]!);
+  if (s.plan === 'bot' || s.parts?.eyeStyle === 'visor') bits.push('glowing neon lines');
   if (s.spots) bits.push(s.glowSpots ? 'glowing spots' : 'spots');
   return bits.length ? bits.slice(0, 4).join(', ') : 'a round, squishy body';
 }
 
 function movement(s: Species): string {
   if (s.form === 'ghost') return 'Floats just above the ground';
+  if (s.plan === 'bot') {
+    const ways: Record<NonNullable<Species['bot']>, string> = { walker: 'Clanks along on 2 legs', wheel: 'Rolls along on one wheel', tread: 'Trundles along on treads', spider: 'Scuttles along on 6 thin legs', drone: 'Hovers on a whirring rotor', mech: 'Clanks along on 4 legs' };
+    return ways[s.bot ?? 'walker'];
+  }
+  if (s.plan === 'ray' || s.plan === 'fish' || s.plan === 'seahorse') {
+    if (s.gait === 'float') return s.plan === 'ray' ? 'Glides through the thick air' : 'Swims through the thick air';
+  }
+  if (s.plan === 'crab') return 'Scuttles sideways on 6 legs';
+  if (s.plan === 'wisp') return 'Drifts about, flickering';
   if (s.plan === 'jelly' && s.gait === 'float') return 'Drifts through the air, pulsing gently';
   if (s.plan === 'puffer' && s.gait === 'float') return 'Bobs through the air like a balloon';
   if (s.gait === 'float') return 'Flutters through the air';
@@ -130,7 +148,7 @@ function creatureNotes(s: Species, found: boolean, pr: Progress): FieldNotes {
     tips.push('Fill the frame and catch it facing you for more stars.');
     return {
       icon: '🐾', kind: `Creature · ${p.name}`,
-      lead: FORM_PERSONALITY[s.form] ?? PERSONALITY[s.behavior],
+      lead: FORM_PERSONALITY[s.form] ?? (s.plan === 'bot' ? BOT_PERSONALITY[s.behavior] : PERSONALITY[s.behavior]),
       facts: [
         ['Habitat', habitat(p, s.biomes)],
         ['Size', `${size}, ${height}`],
@@ -181,6 +199,10 @@ const FLORA_LORE: Record<RareFloraSpecies['kind'], string> = {
   sunflower: 'A big, cheerful flower that turns its face to follow the sun across the sky.',
   fossil: 'A shell the size of a person, from when this world still had seas. Nothing has lived here for a very long time.',
   meteorite: 'A rock that fell from the sky and never left. The crystals inside it soak up starlight and glow.',
+  pearlshell: 'A great old oyster, holding up a pearl that glows after dark. It closes if you startle it, or it would if it could.',
+  glowfan: 'A fan of soft coral that gathers the light all day and gives it back at night.',
+  gearbloom: 'Part flower, part clockwork. Somebody built the first one. Nobody knows who builds the new ones.',
+  holotree: 'A tree made of light, from a projector that was left switched on. It flickers when the power dips.',
 };
 
 function floraNotes(f: RareFloraSpecies, found: boolean, pr: Progress): FieldNotes {
@@ -235,6 +257,18 @@ const LANDMARK_LORE: Record<LandmarkKind, [string, string]> = {
   geode: ['A giant cracked-open crystal egg.', 'Something rocky on the outside, sparkly on the inside.'],
   snowfriend: ['A gigantic snow friend with a scarf and a jaunty hat. Who built it?', 'Someone built something very big out of snow.'],
   haunted: ['A creaky little haunted house with glowing windows. Is anyone home?', 'Something spooky, with a light in the window.'],
+  giantClam: ['An enormous clam, open just a crack, with a pearl as big as your ship inside.', 'Something huge has been holding on to a treasure for a long, long time.'],
+  sunkenShip: ['An old sailing ship, sitting on the dry seabed where the water left it long ago.', 'Something here sailed once, and has been waiting ever since.'],
+  coralTower: ['A tower of coral, built up over a very long time by a great many very small creatures.', 'Something tall and pink, grown rather than built.'],
+  sandCastle: ['A sand castle the size of a real one. Whoever built it had a really good day.', 'Somebody had a lot of fun here, with a very big bucket.'],
+  sacredGate: ['A great red gate, standing alone in the moss. It doesn\'t seem to lead anywhere. It might, though.', 'Something red you could walk through.'],
+  giantBonsai: ['A tiny old tree, except that it isn\'t tiny. Someone has been trimming it, and nobody knows who.', 'A very little tree, very big.'],
+  mossPagoda: ['A many-roofed tower, slowly going green. There are bells at the corners, and they ring by themselves.', 'Listen for little bells, high up.'],
+  stoneBridge: ['An old arched bridge over nothing at all. Maybe the water will come back.', 'A way across, with nothing to cross.'],
+  megaTower: ['The last of the great towers, far taller than anything around it, and somehow still lit.', 'Something very tall, with a beacon on top.'],
+  fallenBot: ['The head of an enormous robot, half buried, smiling in its sleep. One hand still reaches out of the ground.', 'Someone very big is having a long nap here.'],
+  dataCore: ['A huge glowing cube, turning slowly in mid-air. Everything this civilization ever knew may be in there.', 'Something square, floating, and glowing.'],
+  holoBoard: ['A giant billboard, still running its last advert after all this time: one big pink heart.', 'Something big and pink, up on two legs.'],
 };
 
 function landmarkNotes(lm: Landmark, found: boolean, pr: Progress): FieldNotes {

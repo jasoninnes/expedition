@@ -24,7 +24,7 @@ function placeOnSurface(obj: THREE.Object3D, planet: Planet, dir: THREE.Vector3,
 
 // ---------------------------------------------------------------- rare flora
 
-type RareKind = 'bellbloom' | 'spiralfern' | 'orbtree' | 'jellybulb' | 'sunflower' | 'fossil' | 'meteorite';
+type RareKind = 'bellbloom' | 'spiralfern' | 'orbtree' | 'jellybulb' | 'sunflower' | 'fossil' | 'meteorite' | 'gearbloom' | 'holotree' | 'pearlshell' | 'glowfan';
 
 export interface RareFloraSpecies { id: string; name: string; kind: RareKind; color: string; color2: string; base: number; glow: boolean; hint: string; planet: Planet }
 
@@ -36,16 +36,20 @@ const RARE_HINTS: Record<RareKind, string> = {
   sunflower: 'A big flower that follows the sun.',
   fossil: 'A huge spiral shell, turned to stone long ago.',
   meteorite: 'A fallen rock with glowing crystals in it.',
+  pearlshell: 'A big open oyster, holding up a pearl.',
+  glowfan: 'A fan of coral, glowing softly.',
+  gearbloom: 'A metal flower with a slowly turning gear.',
+  holotree: 'A little tree made of light, flickering on its projector.',
 };
 
 /** A lifeless world's "rare plant" is something that was only ever stone. */
 export const isStone = (kind: RareKind) => kind === 'fossil' || kind === 'meteorite';
 
 export function makeRareFlora(planet: Planet, rng: Rng, tier: number): RareFloraSpecies {
-  const kind = rng.pick((planet.type.fauna === 'none' ? ['fossil', 'meteorite'] : ['bellbloom', 'spiralfern', 'orbtree', 'jellybulb', 'sunflower']) as RareKind[]);
+  const kind = rng.pick((planet.type.fauna === 'none' ? ['fossil', 'meteorite'] : planet.type.fauna === 'robot' ? ['gearbloom', 'holotree'] : planet.type.fauna === 'sea' ? ['pearlshell', 'glowfan'] : ['bellbloom', 'spiralfern', 'orbtree', 'jellybulb', 'sunflower']) as RareKind[]);
   return {
     id: `${planet.index}-F`,
-    name: cuteName(rng) + ' ' + { bellbloom: 'Bell', spiralfern: 'Fern', orbtree: 'Orbtree', jellybulb: 'Bulb', sunflower: 'Bloom', fossil: 'Fossil', meteorite: 'Meteorite' }[kind],
+    name: cuteName(rng) + ' ' + { bellbloom: 'Bell', spiralfern: 'Fern', orbtree: 'Orbtree', jellybulb: 'Bulb', sunflower: 'Bloom', fossil: 'Fossil', meteorite: 'Meteorite', gearbloom: 'Gearbloom', holotree: 'Holotree', pearlshell: 'Pearlshell', glowfan: 'Glowfan' }[kind],
     kind,
     color: rng.pick(['#ff9fd0', '#9fe7ff', '#fff19f', '#c8a8ff', '#a8ffb0', '#ffb38a']),
     color2: rng.pick(['#ffffff', '#ff6f91', '#6c5ce7', '#00b8a9']),
@@ -210,6 +214,94 @@ export class RareFlora implements Subject {
         top.add(bed);
         break;
       }
+      case 'pearlshell': {
+        const lower = new THREE.Mesh(sph, toon(s.color));
+        lower.scale.set(1.3, 0.28, 1.1);
+        lower.position.y = 0.32;
+        addOutline(lower, 0.04);
+        top.add(lower);
+        const upper = new THREE.Mesh(sph, toon(s.color));
+        upper.scale.set(1.25, 0.26, 1.05);
+        upper.position.set(0, 1.05, -0.62);
+        upper.rotation.x = -0.72;
+        addOutline(upper, 0.04);
+        top.add(upper);
+        const pearl = new THREE.Mesh(sph, glowMat(s.color2 === '#ffffff' ? '#fff4e8' : s.color2));
+        pearl.scale.setScalar(0.38);
+        pearl.position.set(0, 0.86, 0.2);
+        top.add(pearl);
+        break;
+      }
+      case 'glowfan': {
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.13, 1.1, 6), toon('#b89f8f'));
+        stalk.position.y = 0.55;
+        top.add(stalk);
+        const fan = new THREE.Mesh(sph, glowMat(s.color));
+        fan.scale.set(1.45, 1.35, 0.06);
+        fan.position.y = 2;
+        top.add(fan);
+        for (let i = 0; i < 9; i++) {
+          const a = (i - 4) * 0.28;
+          const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.04, 2.5, 4), toon(s.color2));
+          rib.position.set(Math.sin(a) * 1.25, 0.85 + Math.cos(a) * 1.25, 0.07);
+          rib.rotation.z = -a;
+          top.add(rib);
+        }
+        break;
+      }
+      case 'gearbloom': {
+        const steel = toon('#b8bcd0');
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 3, 6), steel);
+        st.position.y = 1.5;
+        top.add(st);
+        for (const side of [-1, 1]) {
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.05, 0.28), steel);
+          leaf.position.set(side * 0.38, 0.9 + side * 0.25, 0);
+          leaf.rotation.z = side * 0.4;
+          top.add(leaf);
+        }
+        const gear = new THREE.Group();
+        gear.position.set(0, 3.2, 0.1);
+        gear.rotation.x = -0.25;
+        const face = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 16), toon(s.color));
+        face.rotation.x = Math.PI / 2;
+        addOutline(face, 0.03);
+        gear.add(face);
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.12), toon(s.color));
+          tooth.position.set(Math.cos(a) * 0.65, Math.sin(a) * 0.65, 0);
+          tooth.rotation.z = a + Math.PI / 2;
+          gear.add(tooth);
+        }
+        const core = new THREE.Mesh(sph, glowMat(s.color2));
+        core.scale.set(0.24, 0.24, 0.1);
+        core.position.z = 0.08;
+        gear.add(core);
+        top.add(gear);
+        this.sway.push(gear);
+        break;
+      }
+      case 'holotree': {
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 0.3, 10), toon('#4a4668'));
+        base.position.y = 0.15;
+        addOutline(base, 0.03);
+        top.add(base);
+        const light = glowMat(s.color);
+        light.transparent = true;
+        light.opacity = 0.75;
+        light.depthWrite = false;
+        for (let i = 0; i < 3; i++) {
+          const tier = new THREE.Mesh(new THREE.ConeGeometry(1.1 - i * 0.28, 1.4, 6), light);
+          tier.position.y = 1.4 + i * 0.85;
+          top.add(tier);
+        }
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.9, 6), light);
+        trunk.position.y = 0.7;
+        top.add(trunk);
+        this.sway.push(top);
+        break;
+      }
       case 'meteorite': {
         const crater = new THREE.Mesh(sph, toon('#3f3b46'));
         crater.scale.set(2, 0.12, 2);
@@ -260,6 +352,13 @@ export class RareFlora implements Subject {
     const g = this.night ? 1.2 : 0.2;
     for (const m of this.glowMats) m.emissiveIntensity += (g - m.emissiveIntensity) * Math.min(1, dt * 2);
     if (isStone(this.species.kind)) return;
+    if (this.species.kind === 'gearbloom') { this.sway[1].rotation.z += dt * 0.5; this.sway[0].rotation.set(0, 0, 0); return; }
+    if (this.species.kind === 'holotree') {
+      // a slow turn, and the odd flicker
+      this.sway[0].rotation.y += dt * 0.4;
+      for (const m of this.glowMats) m.opacity = 0.7 + Math.sin(t * 11 + this.phase) * 0.07 + (Math.sin(t * 1.7 + this.phase) > 0.96 ? -0.3 : 0);
+      return;
+    }
     this.sway[0].rotation.z = Math.sin(t * 1.3 + this.phase) * 0.05;
     this.sway[0].rotation.x = Math.sin(t * 0.9 + this.phase) * 0.04;
     for (let i = 1; i < this.sway.length; i++) this.sway[i].position.y += Math.sin(t * 2 + i) * 0.002;
@@ -271,7 +370,10 @@ export class RareFlora implements Subject {
 
 export type LandmarkKind =
   | 'arch' | 'spire' | 'isles' | 'geyser' | 'stones' | 'bones' | 'bigtree' | 'volcano'
-  | 'rainbow' | 'wreck' | 'statue' | 'fallenStar' | 'giantShroom' | 'skyJellies' | 'hotSprings' | 'portal' | 'bigFlower' | 'geode' | 'snowfriend' | 'haunted';
+  | 'rainbow' | 'wreck' | 'statue' | 'fallenStar' | 'giantShroom' | 'skyJellies' | 'hotSprings' | 'portal' | 'bigFlower' | 'geode' | 'snowfriend' | 'haunted'
+  | 'megaTower' | 'fallenBot' | 'dataCore' | 'holoBoard'
+  | 'giantClam' | 'sunkenShip' | 'coralTower' | 'sandCastle'
+  | 'sacredGate' | 'giantBonsai' | 'mossPagoda' | 'stoneBridge';
 
 type PT = Planet['type']['id'];
 const ALL: PT[] = ['verdant', 'dune', 'glacia', 'ember', 'mycel', 'aqua', 'prism', 'rad', 'spooky', 'greenhouse', 'barren'];
@@ -280,29 +382,47 @@ export const LANDMARK_TYPES: Record<LandmarkKind, PT[]> = {
   arch: ALL,
   spire: ['prism', 'glacia', 'verdant', 'dune', 'barren'],
   isles: ['verdant', 'prism', 'glacia', 'mycel', 'aqua', 'greenhouse'],
-  geyser: ['verdant', 'dune', 'ember', 'aqua', 'glacia', 'rad', 'greenhouse'],
-  stones: ALL,
-  bones: ['dune', 'mycel', 'verdant', 'glacia', 'rad', 'spooky', 'barren'],
-  bigtree: ['verdant', 'mycel', 'aqua', 'spooky', 'greenhouse'],
+  geyser: ['verdant', 'dune', 'ember', 'aqua', 'glacia', 'rad', 'greenhouse', 'reef'],
+  stones: [...ALL, 'moss'],
+  bones: ['dune', 'mycel', 'verdant', 'glacia', 'rad', 'spooky', 'barren', 'reef'],
+  bigtree: ['verdant', 'mycel', 'aqua', 'spooky', 'greenhouse', 'moss'],
   volcano: ['ember'],
   rainbow: ['verdant', 'aqua', 'prism', 'dune'],
-  wreck: ALL,
+  wreck: [...ALL, 'cyber'],
   statue: ALL,
   fallenStar: ALL,
   giantShroom: ['verdant', 'mycel', 'aqua', 'ember', 'rad', 'spooky', 'greenhouse'],
   skyJellies: ['mycel', 'aqua', 'prism', 'verdant', 'rad', 'greenhouse'],
   hotSprings: ['glacia', 'verdant', 'dune', 'ember', 'greenhouse'],
-  portal: ALL,
+  portal: [...ALL, 'cyber'],
   bigFlower: ['verdant', 'prism', 'aqua', 'mycel', 'greenhouse'],
   geode: ['prism', 'glacia', 'dune', 'ember', 'rad', 'barren'],
   snowfriend: ['glacia'],
   haunted: ['spooky'],
+  megaTower: ['cyber'],
+  fallenBot: ['cyber'],
+  dataCore: ['cyber'],
+  holoBoard: ['cyber'],
+  giantClam: ['reef'],
+  sunkenShip: ['reef'],
+  coralTower: ['reef'],
+  sandCastle: ['reef'],
+  sacredGate: ['moss'],
+  giantBonsai: ['moss'],
+  mossPagoda: ['moss'],
+  stoneBridge: ['moss'],
 };
-export const LANDMARK_KINDS = Object.keys(LANDMARK_TYPES) as LandmarkKind[];
+/** Each seed's "which kinds exist here" draw shuffles this list, so it mustn't change or every seed's landmarks would. */
+const OWN_LANDMARKS: Partial<Record<PT, LandmarkKind[]>> = {
+  cyber: ['megaTower', 'fallenBot', 'dataCore', 'holoBoard'],
+  reef: ['giantClam', 'sunkenShip', 'coralTower', 'sandCastle'],
+  moss: ['sacredGate', 'giantBonsai', 'mossPagoda', 'stoneBridge'],
+};
+export const LANDMARK_KINDS = (Object.keys(LANDMARK_TYPES) as LandmarkKind[]).filter((k) => !Object.values(OWN_LANDMARKS).flat().includes(k));
 
 /** Pick `n` distinct landmark kinds for a planet from this seed's enabled set. */
 export function pickLandmarks(type: PT, enabled: Set<LandmarkKind>, rng: Rng, n: number, used: Map<LandmarkKind, number>): LandmarkKind[] {
-  let pool = rng.shuffle(LANDMARK_KINDS.filter((k) => enabled.has(k) && LANDMARK_TYPES[k].includes(type)));
+  let pool = rng.shuffle([...LANDMARK_KINDS.filter((k) => enabled.has(k) && LANDMARK_TYPES[k].includes(type)), ...(OWN_LANDMARKS[type] ?? [])]);
   if (pool.length < n) pool = [...pool, ...rng.shuffle(LANDMARK_KINDS.filter((k) => LANDMARK_TYPES[k].includes(type) && !pool.includes(k)))];
   // prefer kinds this system hasn't shown yet
   pool.sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0));
@@ -332,6 +452,18 @@ const LM_NAMES: Record<LandmarkKind, string[]> = {
   geode: ['Geode', 'Crystal Egg', 'Gem Cave'],
   snowfriend: ['Snow Friend', 'Frost Buddy', 'Ice Giant'],
   haunted: ['Haunted House', 'Spooky Manor', 'Creaky Cottage'],
+  megaTower: ['Megatower', 'Server Spire', 'Last Skyscraper'],
+  fallenBot: ['Fallen Colossus', 'Sleeping Giant', 'Old Guardian'],
+  dataCore: ['Data Core', 'Memory Cube', 'Mainframe'],
+  holoBoard: ['Holo-Billboard', 'Neon Sign', 'Light Board'],
+  giantClam: ['Giant Clam', 'Pearl Keeper', 'Great Oyster'],
+  sunkenShip: ['Stranded Galleon', 'Sunken Ship', 'Dry Dock'],
+  coralTower: ['Coral Tower', 'Reef Spire', 'Pink Citadel'],
+  sandCastle: ['Sand Castle', 'Sand Fortress', 'Bucket Keep'],
+  sacredGate: ['Great Gate', 'Red Gate', 'Moss Gate'],
+  giantBonsai: ['Great Bonsai', 'Tiny Giant', 'Patient Tree'],
+  mossPagoda: ['Moss Pagoda', 'Bell Tower', 'Green Pagoda'],
+  stoneBridge: ['Stone Bridge', 'Moon Bridge', 'Old Crossing'],
 };
 const LM_ADJ = ['Whispering', 'Sleepy', 'Rainbow', 'Lonely', 'Singing', 'Ancient', 'Mossy', 'Twinkling', 'Grumpy', 'Gentle', 'Starlit', 'Hidden'];
 
@@ -897,6 +1029,452 @@ export class Landmark implements Subject {
         this.nightTag = { label: 'Haunted glow', mult: 1.4 };
         break;
       }
+      case 'giantClam': {
+        const shell = toon('#f8c8d8', { side: THREE.DoubleSide });
+        const ridge = toon('#ffe4ec');
+        const half = (y: number, z: number, tilt: number) => {
+          const g = new THREE.Group();
+          g.position.set(0, y, z);
+          g.rotation.x = tilt;
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 26, 12, 0, Math.PI * 2, 0, Math.PI / 2), shell);
+          dome.scale.set(17, 6.5, 14);
+          g.add(dome);
+          // a scalloped rim
+          for (let i = 0; i < 26; i++) {
+            const a = (i / 26) * Math.PI * 2;
+            const lip = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 6), ridge);
+            lip.scale.y = 0.55;
+            lip.position.set(Math.cos(a) * 17, 0, Math.sin(a) * 14);
+            g.add(lip);
+          }
+          this.root.add(g);
+        };
+        half(6.5, 0, Math.PI); // (the bowl it's sitting in)
+        half(7.5, -9, -0.75);
+        const pearl = new THREE.Mesh(new THREE.SphereGeometry(5.2, 22, 16), this.glowMat('#fff4f0', 0.45));
+        pearl.position.set(0, 8.5, 2);
+        addOutline(pearl, 0.25);
+        this.root.add(pearl);
+        this.colliders.push({ c: new THREE.Vector3(0, 3, 0), r: 13 }, { c: new THREE.Vector3(0, 14, -9), r: 10 });
+        radius = 22;
+        this.centerY = 8;
+        this.nightTag = { label: 'Glowing', mult: 1.3 };
+        break;
+      }
+      case 'sunkenShip': {
+        // an old galleon, leaning over on the sand
+        const wood = toon('#a87f5f');
+        const dark = toon('#7a5a42');
+        const sailMat = toon('#f0e8d8', { side: THREE.DoubleSide });
+        const ship = new THREE.Group();
+        ship.position.y = 4.5;
+        ship.rotation.z = 0.2;
+        const hull = new THREE.Mesh(new THREE.CylinderGeometry(8, 5, 8, 18, 1), wood);
+        hull.scale.set(0.75, 1, 3);
+        addOutline(hull, 0.3);
+        ship.add(hull);
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(11, 0.6, 40), dark);
+        deck.position.y = 4;
+        ship.add(deck);
+        const stern = new THREE.Mesh(new THREE.BoxGeometry(11, 5, 8), wood);
+        stern.position.set(0, 6.5, -17);
+        addOutline(stern, 0.25);
+        ship.add(stern);
+        for (const z of [-8, 7]) {
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 24, 7), dark);
+          mast.position.set(0, 15, z);
+          ship.add(mast);
+          const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 13, 6), dark);
+          yard.rotation.z = Math.PI / 2;
+          yard.position.set(0, 21, z);
+          ship.add(yard);
+          // tattered sails
+          const sail = new THREE.Mesh(new THREE.PlaneGeometry(11, 10, 6, 4), sailMat);
+          const pos = sail.geometry.attributes.position as THREE.BufferAttribute;
+          for (let i = 0; i < pos.count; i++) {
+            pos.setZ(i, Math.sin(pos.getX(i) * 0.5) * 0.5 + (pos.getY(i) < 0 ? 0.8 : 0));
+            if (pos.getY(i) < -4.9) pos.setY(i, pos.getY(i) + Math.sin(pos.getX(i) * 2.3) * 1.6 + 1);
+          }
+          sail.geometry.computeVertexNormals();
+          sail.position.set(0, 15, z + 0.5);
+          ship.add(sail);
+        }
+        const flag = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4, 3), toon('#ff8fa8', { side: THREE.DoubleSide }));
+        flag.rotation.z = -Math.PI / 2;
+        flag.position.set(2, 26, 7);
+        ship.add(flag);
+        this.root.add(ship);
+        for (const z of [-18, -9, 0, 9, 18]) this.colliders.push({ c: new THREE.Vector3(0.5, 5, z), r: 7 });
+        radius = 24;
+        this.centerY = 9;
+        this.nightTag = null;
+        break;
+      }
+      case 'coralTower': {
+        const pinks = ['#ff8fa8', '#ffb08f', '#d88fe0'];
+        let y = 0;
+        for (let i = 0; i < 7; i++) {
+          const r = 14 - i * 1.6;
+          const h = 7 + (i % 2) * 2;
+          const tier = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.72, r, h, 11), toon(pinks[i % 3]));
+          tier.position.y = y + h / 2;
+          tier.rotation.y = i * 0.7;
+          addOutline(tier, 0.28);
+          this.root.add(tier);
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2 + i;
+            const knob = new THREE.Mesh(new THREE.SphereGeometry(1.2 + (k % 2) * 0.7, 10, 8), toon(pinks[(i + k) % 3]));
+            knob.position.set(Math.cos(a) * r * 0.86, y + h * 0.75, Math.sin(a) * r * 0.86);
+            this.root.add(knob);
+          }
+          y += h * 0.92;
+          this.colliders.push({ c: new THREE.Vector3(0, y - h / 2, 0), r: r * 0.88 });
+        }
+        const star = new THREE.Mesh(new THREE.SphereGeometry(2.6, 14, 10), this.glowMat('#fff0a8', 0.6));
+        star.position.y = y + 2;
+        this.root.add(star);
+        radius = 30;
+        this.centerY = y * 0.5;
+        this.nightTag = { label: 'Glowing', mult: 1.3 };
+        break;
+      }
+      case 'sandCastle': {
+        const sand = toon('#f0d8a0');
+        const wet = toon('#d8bc84');
+        const walls = new THREE.Mesh(new THREE.BoxGeometry(32, 7, 32), sand);
+        walls.position.y = 3.5;
+        addOutline(walls, 0.3);
+        this.root.add(walls);
+        const keep = new THREE.Mesh(new THREE.BoxGeometry(16, 10, 16), sand);
+        keep.position.y = 12;
+        addOutline(keep, 0.28);
+        this.root.add(keep);
+        const tower = (x: number, z: number, h: number, r: number, y0 = 0) => {
+          const t = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r, h, 14), sand);
+          t.position.set(x, y0 + h / 2, z);
+          addOutline(t, 0.25);
+          this.root.add(t);
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2;
+            const notch = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 1.1), wet);
+            notch.position.set(x + Math.cos(a) * r * 0.86, y0 + h + 0.5, z + Math.sin(a) * r * 0.86);
+            this.root.add(notch);
+          }
+        };
+        for (const [x, z] of [[-16, -16], [16, -16], [-16, 16], [16, 16]]) tower(x, z, 12, 4.5);
+        tower(0, 0, 8, 5.5, 17);
+        // a door, and the flag on a stick
+        const door = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 1, 16, 1, false, 0, Math.PI), toon('#7a5f4f'));
+        door.rotation.x = Math.PI / 2;
+        door.rotation.z = Math.PI / 2;
+        door.position.set(0, 2, 16.1);
+        this.root.add(door);
+        const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 8, 6), toon('#a87f5f'));
+        stick.position.set(0, 29, 0);
+        this.root.add(stick);
+        const flag = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.5, 3), toon('#ff7fa8', { side: THREE.DoubleSide }));
+        flag.rotation.z = -Math.PI / 2;
+        flag.position.set(2.2, 31.5, 0);
+        this.root.add(flag);
+        for (const [x, z] of [[0, 0], [-12, -12], [12, -12], [-12, 12], [12, 12]]) this.colliders.push({ c: new THREE.Vector3(x, 5, z), r: 10 });
+        radius = 30;
+        this.centerY = 12;
+        this.nightTag = null;
+        break;
+      }
+      case 'sacredGate': {
+        const red = toon('#e8574f');
+        const dark = toon('#3a3238');
+        for (const x of [-11, 11]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 28, 12), red);
+          post.position.set(x, 14, 0);
+          addOutline(post, 0.25);
+          this.root.add(post);
+          const foot = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.4, 2.5, 12), dark);
+          foot.position.set(x, 1.2, 0);
+          this.root.add(foot);
+          this.colliders.push({ c: new THREE.Vector3(x, 4, 0), r: 2.5 });
+        }
+        const low = new THREE.Mesh(new THREE.BoxGeometry(27, 1.6, 1.6), red);
+        low.position.y = 22;
+        this.root.add(low);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(35, 2.4, 3), red);
+        beam.position.y = 27;
+        addOutline(beam, 0.2);
+        this.root.add(beam);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(38, 1.3, 3.8), dark);
+        cap.position.y = 28.8;
+        this.root.add(cap);
+        const plaque = new THREE.Mesh(new THREE.BoxGeometry(2.6, 5, 0.6), dark);
+        plaque.position.y = 24.5;
+        this.root.add(plaque);
+        for (let i = 0; i < 9; i++) {
+          const tuft = new THREE.Mesh(new THREE.SphereGeometry(1.4 + (i % 3) * 0.5, 8, 6), toon('#7fbf6a'));
+          tuft.scale.y = 0.5;
+          tuft.position.set(-16 + i * 4, 29.5, 0);
+          this.root.add(tuft);
+        }
+        radius = 22;
+        this.centerY = 16;
+        this.nightTag = null;
+        break;
+      }
+      case 'giantBonsai': {
+        const bark = toon('#7a5f4f');
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 3, 18), toon('#a8a898'));
+        base.position.y = 1.5;
+        addOutline(base, 0.28);
+        this.root.add(base);
+        const curve = new THREE.CatmullRomCurve3([[0, 2, 0], [-3, 12, 1], [4, 22, -1], [-2, 32, 0], [2, 40, 1]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+        const trunk = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 2.6, 9), bark);
+        addOutline(trunk, 0.25);
+        this.root.add(trunk);
+        const leaves = ['#5f9f5f', '#7fb86a', '#4f8f5f'];
+        for (const [x, y, z, sx, sy, sz, arm] of [[2, 42, 1, 14, 6, 12, 0], [-15, 32, 2, 11, 4.5, 9, 1], [15, 25, -2, 12, 5, 10, 1], [-13, 17, 1, 9, 4, 8, 1]] as const) {
+          const pad = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), toon(leaves[(y | 0) % 3]));
+          pad.scale.set(sx, sy, sz);
+          pad.position.set(x, y, z);
+          addOutline(pad, 0.1);
+          this.root.add(pad);
+          if (arm) {
+            const b = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.2, Math.abs(x) + 3, 7), bark);
+            b.rotation.z = Math.sign(x) * (Math.PI / 2 - 0.25);
+            b.position.set(x / 2, y - 2, z / 2);
+            this.root.add(b);
+          }
+        }
+        this.colliders.push({ c: new THREE.Vector3(0, 6, 0), r: 5 }, { c: new THREE.Vector3(1, 22, 0), r: 4 });
+        radius = 30;
+        this.centerY = 22;
+        this.nightTag = null;
+        break;
+      }
+      case 'mossPagoda': {
+        const wall = toon('#b8a890');
+        const roof = toon('#6f9a6a');
+        const bell = this.glowMat('#ffd88f', 0.5);
+        let y = 0;
+        for (let i = 0; i < 5; i++) {
+          const w = 18 - i * 2.6;
+          const h = 7;
+          const room = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), wall);
+          room.position.y = y + h / 2;
+          addOutline(room, 0.22);
+          this.root.add(room);
+          const eave = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.45, w * 1.0, 2.4, 4, 1), roof);
+          eave.rotation.y = Math.PI / 4;
+          eave.position.y = y + h + 1.2;
+          addOutline(eave, 0.2);
+          this.root.add(eave);
+          for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+            const b = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), bell);
+            b.position.set(sx * w * 0.68, y + h, sz * w * 0.68);
+            this.root.add(b);
+          }
+          this.colliders.push({ c: new THREE.Vector3(0, y + 3.5, 0), r: w * 0.6 });
+          y += h + 2;
+        }
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(1, 7, 8), toon('#c8a860'));
+        spire.position.y = y + 3;
+        this.root.add(spire);
+        radius = 28;
+        this.centerY = y * 0.5;
+        this.nightTag = { label: 'Lit up', mult: 1.3 };
+        break;
+      }
+      case 'stoneBridge': {
+        const stone = toon('#a8a898');
+        const arc = new THREE.Mesh(new THREE.TorusGeometry(20, 2.6, 8, 28, Math.PI), stone);
+        arc.scale.y = 0.55;
+        arc.position.y = -1;
+        addOutline(arc, 0.3);
+        this.root.add(arc);
+        for (const side of [-1, 1]) {
+          for (let i = 0; i <= 8; i++) {
+            const a = (i / 8) * Math.PI;
+            const postTop = Math.sin(a) * 11 + 1.5;
+            const p = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.8, 0.8), toon('#8f8f80'));
+            p.position.set(Math.cos(a) * 20, postTop, side * 2);
+            this.root.add(p);
+          }
+        }
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 13) * Math.PI;
+          const tuft = new THREE.Mesh(new THREE.SphereGeometry(1.1 + (i % 3) * 0.3, 8, 6), toon('#7fbf6a'));
+          tuft.scale.y = 0.45;
+          tuft.position.set(Math.cos(a) * 20, Math.sin(a) * 11 + 0.8, (i % 2 ? 1 : -1) * 1.4);
+          this.root.add(tuft);
+        }
+        for (const [x, y] of [[-17, 3], [17, 3], [-10, 8], [10, 8], [0, 9]]) this.colliders.push({ c: new THREE.Vector3(x, y, 0), r: 3.5 });
+        radius = 24;
+        this.centerY = 6;
+        this.nightTag = null;
+        break;
+      }
+      case 'megaTower': {
+        // far taller than anything around it, and it still has power
+        const wall = toon('#5c5680');
+        const neon = this.glowMat('#ff5fd8', 0.7);
+        const neon2 = this.glowMat('#5ff0ff', 0.7);
+        const tiers: [number, number, number][] = [[24, 38, 19], [18, 30, 53], [12, 24, 80]];
+        for (const [w, h, y] of tiers) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), wall);
+          m.position.y = y;
+          addOutline(m, 0.3);
+          this.root.add(m);
+          for (let k = 0; k < 4; k++) {
+            const line = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.5, w + 0.3), k % 2 ? neon : neon2);
+            line.position.y = y - h / 2 + (h / 4) * (k + 0.5);
+            this.root.add(line);
+          }
+        }
+        // the broken crown, and a mast with a beacon
+        const stub = new THREE.Mesh(new THREE.BoxGeometry(7, 7, 7), wall);
+        stub.position.set(-1.5, 95, 1);
+        stub.rotation.set(0.15, 0.3, 0.2);
+        addOutline(stub, 0.25);
+        this.root.add(stub);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, 16, 6), toon('#3a3650'));
+        mast.position.set(3, 104, -2);
+        mast.rotation.z = -0.15;
+        this.root.add(mast);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), this.glowMat('#ffd84a', 1));
+        beacon.position.set(4.2, 112, -2);
+        this.root.add(beacon);
+        for (let y = 8; y < 90; y += 13) this.colliders.push({ c: new THREE.Vector3(0, y, 0), r: y < 38 ? 15 : y < 68 ? 11 : 8 });
+        radius = 48;
+        this.centerY = 52;
+        this.nightTag = { label: 'Lit up', mult: 1.3 };
+        break;
+      }
+      case 'fallenBot': {
+        // the head of an enormous robot, half buried, dreaming
+        const steel = toon('#c4ccdc');
+        const dark = toon('#3a3650');
+        const head = new THREE.Group();
+        head.position.y = 9;
+        head.rotation.set(-0.2, 0, 0.22);
+        const skull = new THREE.Mesh(rbox(26, 20, 22, 3, 2), steel);
+        addOutline(skull, 0.4);
+        head.add(skull);
+        const screen = new THREE.Mesh(rbox(21, 13, 1, 0.8, 2), toon('#191530'));
+        screen.position.z = 11;
+        head.add(screen);
+        // closed, sleepy eyes, and a tiny smile
+        const lit = this.glowMat('#5ff0ff', 0.9);
+        for (const x of [-5.5, 5.5]) {
+          const eye = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.4, 6, 14, Math.PI), lit);
+          eye.rotation.z = Math.PI;
+          eye.position.set(x, 1.5, 11.6);
+          head.add(eye);
+        }
+        const mouth = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.3, 6, 12, Math.PI), lit);
+        mouth.rotation.z = Math.PI;
+        mouth.position.set(0, -2.4, 11.6);
+        head.add(mouth);
+        const line = this.glowMat('#ff5fd8', 0.7);
+        const ring = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.5, 22.4), line);
+        ring.position.y = -7.5;
+        head.add(ring);
+        for (const side of [-1, 1]) {
+          const ear = new THREE.Mesh(rbox(3, 8, 8, 0.8, 2), dark);
+          ear.position.x = side * 14;
+          head.add(ear);
+        }
+        const aerial = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 11, 6), dark);
+        aerial.position.set(6, 14.5, 0);
+        aerial.rotation.z = -0.5;
+        head.add(aerial);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(1.3, 10, 8), this.glowMat('#ffd84a', 0.9));
+        tip.position.set(9, 19, 0);
+        head.add(tip);
+        this.root.add(head);
+        // and one huge hand, reaching out of the ground beside it
+        const hand = new THREE.Group();
+        hand.position.set(-24, 2, 8);
+        hand.rotation.set(0.1, 0.6, 0.2);
+        const palm = new THREE.Mesh(rbox(9, 5, 7, 1, 2), steel);
+        addOutline(palm, 0.25);
+        hand.add(palm);
+        for (let i = 0; i < 3; i++) {
+          const finger = new THREE.Mesh(rbox(2, 6, 2, 0.5, 2), steel);
+          finger.position.set(-3 + i * 3, 4.5, 2);
+          finger.rotation.x = -0.25;
+          hand.add(finger);
+        }
+        this.root.add(hand);
+        this.colliders.push({ c: new THREE.Vector3(0, 8, 0), r: 13 }, { c: new THREE.Vector3(-24, 3, 8), r: 5 });
+        radius = 30;
+        this.centerY = 9;
+        this.nightTag = { label: 'Dreaming', mult: 1.3 };
+        break;
+      }
+      case 'dataCore': {
+        // a big glowing cube, held up by nothing, turning slowly between four pillars
+        const dark = toon('#4a4668');
+        const cube = new THREE.Group();
+        cube.position.y = 22;
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14), this.glowMat('#7f6fff', 0.5));
+        addOutline(glass, 0.3);
+        cube.add(glass);
+        const trace = this.glowMat('#5ff0ff', 1);
+        for (const [x, y, w, h] of [[-3, 3, 6, 0.4], [2, -2, 8, 0.4], [-4, -4, 0.4, 5], [4, 3, 0.4, 7], [0, 0, 3, 3]] as const) {
+          for (const z of [-7.1, 7.1]) {
+            const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), trace);
+            t.position.set(x, y, z);
+            cube.add(t);
+          }
+        }
+        this.root.add(cube);
+        this.anim.push(cube);
+        for (const [x, z] of [[-15, -15], [15, -15], [-15, 15], [15, 15]]) {
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(4, 34, 4), dark);
+          pillar.position.set(x, 15, z);
+          addOutline(pillar, 0.25);
+          this.root.add(pillar);
+          const light = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 4.2), this.glowMat('#ff5fd8', 0.8));
+          light.position.set(x, 28, z);
+          this.root.add(light);
+          this.colliders.push({ c: new THREE.Vector3(x, 8, z), r: 4 });
+        }
+        radius = 28;
+        this.centerY = 22;
+        this.nightTag = { label: 'Lit up', mult: 1.3 };
+        break;
+      }
+      case 'holoBoard': {
+        // a giant sign on legs, still showing its last advert: a pink pixel heart
+        const dark = toon('#3a3650');
+        for (const x of [-16, 16]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(2.5, 20, 2.5), dark);
+          leg.position.set(x, 10, 0);
+          addOutline(leg, 0.2);
+          this.root.add(leg);
+          this.colliders.push({ c: new THREE.Vector3(x, 4, 0), r: 2.5 });
+        }
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(46, 26, 1.6), dark);
+        frame.position.y = 32;
+        addOutline(frame, 0.25);
+        this.root.add(frame);
+        const screen = this.glowMat('#2a2070', 0.7);
+        const heart = this.glowMat('#ff6fb0', 1);
+        for (const z of [-0.9, 0.9]) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(43, 23, 0.1), screen);
+          panel.position.set(0, 32, z);
+          this.root.add(panel);
+          const rows = ['.##...##.', '#########', '#########', '.#######.', '..#####..', '...###...', '....#....'];
+          rows.forEach((row, r) => [...row].forEach((c, i) => {
+            if (c !== '#') return;
+            const px = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.3, 0.1), heart);
+            px.position.set((i - 4) * 2.5, 39.5 - r * 2.5, z + Math.sign(z) * 0.08);
+            this.root.add(px);
+          }));
+        }
+        radius = 30;
+        this.centerY = 30;
+        this.nightTag = { label: 'Lit up', mult: 1.3 };
+        break;
+      }
       case 'volcano': {
         const cone = new THREE.Mesh(new THREE.CylinderGeometry(8, 34, 40, 16, 1, true), rock);
         cone.position.y = 16;
@@ -1009,6 +1587,7 @@ export class Landmark implements Subject {
         case 'isles': o.position.y += Math.sin(t * 0.6 + i * 1.7) * 0.01; o.rotation.y += dt * 0.03; break;
         case 'skyJellies': o.position.y = o.userData.y0 + Math.sin(t * 0.5 + i * 1.3) * 2.5; o.rotation.y += dt * 0.1; o.scale.setScalar(1 + Math.sin(t * 1.6 + i) * 0.05); break;
         case 'portal': o.rotation.z -= dt * 0.8; break;
+        case 'dataCore': o.rotation.y += dt * 0.25; o.rotation.x = Math.sin(t * 0.3) * 0.2; o.position.y = 22 + Math.sin(t * 0.6) * 1; break;
         case 'fallenStar': o.rotation.y = Math.sin(t * 0.7) * 0.2; o.position.y = 4.5 + Math.sin(t * 1.2) * 0.3; break;
         default: o.rotation.y = Math.sin(t * 0.5 + i) * 0.03;
       }

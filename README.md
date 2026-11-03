@@ -32,7 +32,7 @@ Each system has three to five planets, from the garden world and eight other typ
 
 Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor. The station's own engines carry you there, and your first sight of each new star (its First Light) pays a bonus.
 
-Later systems can also have greenhouse worlds (hazy, misty and steamy; they need the Gas Suit) and barren worlds (craters and a black sky full of stars, with no animals, plants, water or weather: their rare finds are fossils and meteorites).
+Later systems can also have cyber worlds (the ruins of a fallen machine civilization: flat land, clusters of neon-lit buildings and little robots, behind the Radiation Suit), sky reef worlds (a dry seabed of giant coral under air so thick that fish swim through it), moss gardens (rolling moss, koi ponds, bonsai and stone lanterns, with small round forest spirits), greenhouse worlds (hazy, misty and steamy; they need the Gas Suit) and barren worlds (craters and a black sky full of stars, with no animals, plants, water or weather: their rare finds are fossils and meteorites).
 
 Your first star is an ordinary sun. After that, each one is binary suns, a red dwarf with long days and longer sunsets, a star inside a nebula, or a black hole with one radioactive world among its harsher neighbors, and each has a rare event of its own. Stations stay the same (it's the same station, after all).
 
@@ -43,7 +43,7 @@ Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the
 - `src/main.ts`: game state machine (pilot / interior / on foot), camera, HUD, economy
 - `src/world/`: planet terrain (cube-sphere + noise, biomes, LOD), flora, creatures, landmarks, station, sky, system generation
 - `src/ship/`: ship model, flight/landing/docking/autopilot, walkable interior
-- `src/world/creatureRig.ts`: creature bodies built from body plans (blob, quad, long neck, stacked, tall, segmented, shell, tentacles, chick, puffer, jelly, snail, dragon, mushroom, stilt-legged, woolly) and the shared animator with idle acts; `src/world/creatureParts.ts`: their extras (hair, fancy wings and tails, feet, arms, markings)
+- `src/world/creatureRig.ts`: creature bodies built from body plans (blob, quad, long neck, stacked, tall, segmented, shell, tentacles, chick, puffer, jelly, snail, dragon, mushroom, stilt-legged, woolly) and the shared animator with idle acts; `src/world/creatureParts.ts`: their extras (hair, fancy wings and tails, feet, arms, markings); `src/world/creatureBot.ts`: robot bodies and faces
 - `src/world/events.ts`: rare events on planets (reported on the star chart, or surprises while exploring) and the event manager; `src/world/spaceEvents.ts`: rare events out in space (surprises turn up ahead of the ship while travelling)
 - `src/ship/pet.ts`: ship pets (up to 20, up to 4 of them swimmers in the aquarium): wander between rooms on a waypoint graph, follow you, nap, get petted and fed
 - `src/player/walker.ts`: interior and spherical-gravity surface walking + jetpack
@@ -54,7 +54,7 @@ Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the
 
 Dev helpers (browser console):
 - `game.debugGiveAll()` (or **F9** in dev builds): every tool, +5000 credits, +20 berries
-- `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus, moonbow, butterflies, glowingTide). Space events start 1.5 km ahead of the ship: spaceComet, asteroids, supernova, whalePod, worldTurtle, nebula, solarFlare, starJellies, ghostShip, roguePlanet, wormhole, mantas, crystals, lanterns, probe, dandelions. Around their own stars only: twinEclipse, flareRibbons, starNursery, stardustSpiral
+- `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus, powerSurge, silverSwirl, skyKoi, moonbow, butterflies, glowingTide). Space events start 1.5 km ahead of the ship: spaceComet, asteroids, supernova, whalePod, worldTurtle, nebula, solarFlare, starJellies, ghostShip, roguePlanet, wormhole, mantas, crystals, lanterns, probe, dandelions. Around their own stars only: twinEclipse, flareRibbons, starNursery, stardustSpiral
 - `game.balance`: economy knobs (also in `src/game/balance.ts`), e.g. `game.balance.photoReward = 0.3`
 - `game.debugLand(i)`: drop the ship onto planet `i`; `game.debugLand(i, true)` picks a night-side spot
 - `game.debugWarp()`: move straight on to the next system

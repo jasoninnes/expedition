@@ -236,6 +236,7 @@ export class Game {
       if (!this.progress.firstLightDue) label.textContent = l;
     });
     this.ship = new Ship(this.sys, this.scene);
+    this.ship.buildingsOn = (p) => this.sys.contents[p.index].obstacles;
     this.events = new EventManager(this.sys.planets, {
       scene: this.scene,
       contentOf: (p) => this.sys.contents[p.index],

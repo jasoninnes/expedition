@@ -18,8 +18,11 @@ const CLASSIC: PlanetType['id'][] = ['dune', 'glacia', 'ember', 'mycel', 'aqua',
 /** Everything that can turn up in a system after your first (from generator version 5). */
 const LATER: PlanetType['id'][] = ['verdant', ...CLASSIC, 'greenhouse', 'barren'];
 
+/** The kinds of world added by generator version 8. */
+const NEWEST: PlanetType['id'][] = ['cyber', 'reef', 'moss'];
+
 /** No gardens, oceans or ice around a black hole, and its one radioactive world is added separately. */
-const NOT_AT_BLACK_HOLES: PlanetType['id'][] = ['verdant', 'aqua', 'glacia', 'rad'];
+const NOT_AT_BLACK_HOLES: PlanetType['id'][] = ['verdant', 'aqua', 'glacia', 'moss', 'rad'];
 
 /** Gated worlds tend to sit further out. (Each world draws its place once: a sort that draws random numbers as it goes depends on the browser's sort.) */
 function gatedOutward(types: PlanetType['id'][], rng: Rng) {
@@ -36,8 +39,15 @@ function gatedOutward(types: PlanetType['id'][], rng: Rng) {
  * Version 5 adds greenhouse and barren worlds, after your first system.
  * Version 6 keeps black holes to one radioactive world, and away from gardens, oceans and ice. No system has two of a kind any more.
  * Version 7 brings new critter bodies and parts, on every kind of world.
+ * Version 8 adds cyber, sky reef and moss garden worlds, after your first system.
  */
 function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): PlanetType['id'][] {
+  // (from version 8, the newest worlds are simply more kinds of world, as likely as any other)
+  const later = version >= 8 ? [...LATER, ...NEWEST] : LATER;
+  if (kind === 'blackHole' && version >= 8) {
+    const rest = rng.shuffle(later.filter((t) => !NOT_AT_BLACK_HOLES.includes(t))).slice(0, rng.int(3, 5) - 1);
+    return gatedOutward([...rest, 'rad'], rng);
+  }
   if (kind === 'blackHole' && version >= 6) {
     const rest = rng.shuffle(LATER.filter((t) => !NOT_AT_BLACK_HOLES.includes(t))).slice(0, rng.int(3, 5) - 1);
     return gatedOutward([...rest, 'rad'], rng);
@@ -48,6 +58,7 @@ function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): P
     const rest = rng.shuffle((version >= 5 ? LATER : ['verdant', ...CLASSIC]).filter((t) => t !== 'rad') as PlanetType['id'][]).slice(0, count - irradiated);
     return gatedOutward([...rest, ...Array<PlanetType['id']>(irradiated).fill('rad')], rng);
   }
+  if (version >= 8 && number > 1) return gatedOutward(rng.shuffle([...later]).slice(0, rng.int(3, 5)), rng);
   if (version >= 3 && number > 1) return gatedOutward(rng.shuffle<PlanetType['id']>(version >= 5 ? [...LATER] : ['verdant', ...CLASSIC]).slice(0, rng.int(3, 5)), rng);
   const others = rng.shuffle([...CLASSIC]);
   let types: PlanetType['id'][];
@@ -66,7 +77,7 @@ function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): P
 }
 
 /** The current generator version (saved with each expedition, so older saves keep the systems they had). */
-export const SYSTEM_VERSION = 7;
+export const SYSTEM_VERSION = 8;
 
 /** The whole generated solar system. */
 export class SolarSystem {

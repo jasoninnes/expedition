@@ -20,10 +20,24 @@ const SOLID: Partial<Record<FloraKind, ['sphere' | 'cyl', number, number]>> = {
   deadTree: ['cyl', 0.3, 3.2],
   pumpkin: ['sphere', 0.65, 0.55],
   gravestone: ['cyl', 0.45, 1.3],
+  ruinTower: ['cyl', 0.72, 5.6],
+  ruinBlock: ['cyl', 1.2, 1.9],
+  ruinLean: ['cyl', 0.6, 4.2],
+  neonSign: ['cyl', 0.1, 3],
+  coralBrain: ['sphere', 0.7, 0.5],
+  coralBranch: ['cyl', 0.25, 2.2],
+  tubeSponge: ['cyl', 0.42, 1.6],
+  kelp: ['cyl', 0.08, 5],
+  bonsai: ['cyl', 0.2, 1.4],
+  mossRock: ['sphere', 0.8, 0.25],
+  stoneLantern: ['cyl', 0.25, 1.4],
+  bamboo: ['cyl', 0.12, 6],
 };
 
 /** `tint` attribute value for parts that keep their own colour and always glow (jack-o'-lantern faces). */
 const SELF_GLOW = 2;
+/** The same, far brighter: neon. */
+const NEON_GLOW = 3;
 
 /** Shared uniform: how strongly glowing flora glows (rises at night). */
 export const floraGlow = { value: 0.3 };
@@ -43,7 +57,7 @@ function tintMaterial(glow: boolean): THREE.MeshToonMaterial {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float tint;\nvarying float vTint;\nvarying float vSelf;')
       .replace('vColor.rgb *= instanceColor.rgb;', 'vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, tint > 1.5 ? 0.0 : tint);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint > 1.5 ? 0.0 : tint;\nvSelf = tint > 1.5 ? 1.0 : 0.0;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint > 1.5 ? 0.0 : tint;\nvSelf = tint > 2.5 ? 2.6 : tint > 1.5 ? 1.0 : 0.0;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vTint;\nvarying float vSelf;\nuniform float uGlow;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vSelf * (0.45 + uGlow);' + (glow ? '\ntotalEmissiveRadiance += vColor.rgb * vTint * uGlow;' : ''));
@@ -93,6 +107,8 @@ function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 const TRUNK = '#9a6b4f';
+const BOX = new THREE.BoxGeometry(1, 1, 1);
+const NEON = ['#5ff0ff', '#ff5fd8', '#ffd84a', '#9f7fff', '#7fff9f'];
 const W = '#ffffff';
 
 /** Procedural prop geometry for each flora kind (y-up, base at origin). */
@@ -246,6 +262,246 @@ export function floraGeometry(kind: FloraKind, rng: Rng): THREE.BufferGeometry {
         part(sph(1), '#4a3a50', M(0, 0, 0.55, 0.6, 0.15, 0.85)),
       ]);
     }
+    case 'ruinTower': {
+      // a tall block with neon floors and a few lit windows, its top broken away
+      const neon = rng.pick(NEON);
+      const lit = rng.pick(NEON.filter((c) => c !== neon));
+      const w = rng.range(1.15, 1.45);
+      const h = rng.range(4.8, 6);
+      const parts = [part(BOX, W, M(0, h / 2, 0, w, h, w), 1)];
+      for (let y = 0.8; y < h - 0.4; y += rng.range(0.9, 1.3)) parts.push(part(BOX, neon, M(0, y, 0, w + 0.03, 0.07, w + 0.03), NEON_GLOW));
+      for (const [nx, nz] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+        for (let i = 0; i < 9; i++) {
+          if (!rng.chance(0.55)) continue;
+          const across = rng.range(-0.34, 0.34) * w;
+          const y = rng.range(0.5, h - 0.4);
+          parts.push(part(BOX, lit, M(nx * (w / 2 + 0.01) + nz * across, y, nz * (w / 2 + 0.01) + nx * across, nx ? 0.02 : 0.17, 0.22, nz ? 0.02 : 0.17), NEON_GLOW));
+        }
+      }
+      // what's left of the upper floors, and a bent mast
+      parts.push(part(BOX, W, M(-w * 0.2, h + 0.3, -w * 0.15, w * 0.55, 0.65, w * 0.6, 0.08, 0, 0.1), 1));
+      parts.push(part(BOX, W, M(w * 0.28, h + 0.1, w * 0.25, w * 0.35, 0.3, w * 0.4, -0.1, 0.3, -0.12), 1));
+      parts.push(part(BOX, '#3a3650', M(w * 0.2, h + 0.6, -w * 0.2, 0.05, 1.3, 0.05, 0, 0, -0.22)));
+      parts.push(part(BOX, neon, M(w * 0.05, h + 1.2, -w * 0.2, 0.1, 0.1, 0.1), NEON_GLOW));
+      return mergeParts(parts);
+    }
+    case 'ruinBlock': {
+      // a wide, low building with a corner missing
+      const neon = rng.pick(NEON);
+      const lit = rng.pick(NEON.filter((c) => c !== neon));
+      const parts = [
+        part(BOX, W, M(-0.3, 0.8, 0, 2.2, 1.6, 2), 1),
+        part(BOX, W, M(0.95, 0.4, -0.35, 0.7, 0.8, 1.3), 1),
+        part(BOX, W, M(-0.65, 1.95, -0.25, 1.1, 0.7, 1.1, 0, 0, 0.05), 1),
+        part(BOX, neon, M(-0.3, 1.25, 0, 2.23, 0.05, 2.03), NEON_GLOW),
+        part(BOX, neon, M(0.95, 0.6, -0.35, 0.73, 0.04, 1.33), NEON_GLOW),
+      ];
+      for (let i = 0; i < 5; i++) parts.push(part(BOX, lit, M(-1.1 + i * 0.4, 0.75, 1.01, 0.22, 0.32, 0.02), NEON_GLOW));
+      for (let i = 0; i < 3; i++) parts.push(part(BOX, lit, M(-1.42, 0.75, -0.6 + i * 0.5, 0.02, 0.32, 0.26), NEON_GLOW));
+      parts.push(part(BOX, '#3a3650', M(-0.7, 2.55, -0.3, 0.3, 0.5, 0.3)));
+      return mergeParts(parts);
+    }
+    case 'ruinLean': {
+      // a tower that's started to topple, on a heap of its own lower floors
+      const neon = rng.pick(NEON);
+      const tilt = rng.range(0.14, 0.26);
+      const parts = [
+        part(BOX, W, M(0.5, 2.5, 0, 1, 4.6, 1, 0, 0, -tilt), 1),
+        part(BOX, W, M(0.05, 0.45, 0, 1.9, 0.9, 1.6, 0, 0.3, 0.02), 1),
+        part(BOX, neon, M(1.04, 4.75, 0, 1.05, 0.05, 1.05, 0, 0, -tilt), NEON_GLOW),
+      ];
+      for (let i = 0; i < 4; i++) {
+        const along = 1.4 + i * 0.9;
+        parts.push(part(BOX, neon, M(0.5 + (along - 2.5) * Math.sin(tilt), along, 0, 1.03, 0.05, 1.03, 0, 0, -tilt), NEON_GLOW));
+      }
+      return mergeParts(parts);
+    }
+    case 'neonSign': {
+      // a pole with a big glowing sign that's still lit, after all this time
+      const a = rng.pick(NEON);
+      const b = rng.pick(NEON.filter((c) => c !== a));
+      const parts = [
+        part(BOX, W, M(0, 1.6, 0, 0.14, 3.2, 0.14), 1),
+        part(BOX, W, M(0.55, 3, 0, 1.45, 1, 0.1), 1),
+        part(BOX, a, M(0.55, 3, 0.06, 1.3, 0.85, 0.02), NEON_GLOW),
+        part(BOX, a, M(0.55, 3, -0.06, 1.3, 0.85, 0.02), NEON_GLOW),
+      ];
+      // made-up lettering
+      for (const z of [0.075, -0.075]) {
+        for (let r = 0; r < 3; r++) {
+          for (let i = 0; i < 5; i++) {
+            if (rng.chance(0.3)) continue;
+            parts.push(part(BOX, '#1c1830', M(0.05 + i * 0.25, 3.26 - r * 0.26, z, 0.17, 0.14, 0.01)));
+          }
+        }
+      }
+      parts.push(part(BOX, b, M(-0.18, 1.9, 0.09, 0.22, 1.1, 0.03), NEON_GLOW));
+      return mergeParts(parts);
+    }
+    case 'rubble': {
+      const parts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 5; i++) {
+        const s = rng.range(0.25, 0.7);
+        parts.push(part(BOX, W, M(rng.range(-0.7, 0.7), s * 0.35, rng.range(-0.7, 0.7), s, s * rng.range(0.5, 1), s * rng.range(0.6, 1.2), rng.range(-0.5, 0.5), rng.range(0, 3), rng.range(-0.5, 0.5)), 1));
+      }
+      return mergeParts(parts);
+    }
+    case 'coralBranch': {
+      // stout pink fingers, forking as they go
+      const parts: THREE.BufferGeometry[] = [part(sph(1), W, M(0, 0.15, 0, 0.5, 0.25, 0.5), 1)];
+      const n = rng.int(5, 7);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rng.range(0, 0.5);
+        const lean = rng.range(0.2, 0.55);
+        const len = rng.range(1.5, 2.6);
+        const x = Math.cos(a) * Math.sin(lean) * len * 0.5, z = Math.sin(a) * Math.sin(lean) * len * 0.5;
+        parts.push(part(cyl(0.09, 0.15, 6), W, M(x, Math.cos(lean) * len * 0.5 + 0.1, z, 1, len, 1, Math.sin(a) * lean, 0, -Math.cos(a) * lean), 1));
+        parts.push(part(sph(1), W, M(x * 2, Math.cos(lean) * len + 0.1, z * 2, 0.12), 1));
+        // a side branch
+        const b = len * 0.55;
+        parts.push(part(cyl(0.06, 0.09, 5), W, M(x * 1.2 + Math.cos(a + 1) * 0.15, Math.cos(lean) * b + 0.3, z * 1.2 + Math.sin(a + 1) * 0.15, 1, 0.7, 1, Math.sin(a + 1) * 0.7, 0, -Math.cos(a + 1) * 0.7), 1));
+      }
+      return mergeParts(parts);
+    }
+    case 'coralBrain': {
+      // a big soft dome, with winding ridges
+      const parts = [part(sph(2), W, M(0, 0.45, 0, 1, 0.8, 1), 1)];
+      for (let i = 0; i < 7; i++) {
+        const y = 0.15 + i * 0.13;
+        const r = Math.sqrt(Math.max(0.02, 1 - ((y - 0.45) / 0.8) ** 2)) * 1.01;
+        parts.push(part(new THREE.TorusGeometry(r, 0.035, 5, 22), '#ffffff', M(rng.range(-0.02, 0.02), y, rng.range(-0.02, 0.02), 1, 1, 1, Math.PI / 2 + rng.range(-0.08, 0.08), rng.range(-0.08, 0.08), 0), 0.6));
+      }
+      return mergeParts(parts);
+    }
+    case 'coralFan': {
+      // a lacy fan standing on edge
+      const parts = [part(cyl(0.06, 0.1, 5), W, M(0, 0.25, 0, 1, 0.5, 1), 1)];
+      parts.push(part(sph(1), W, M(0, 1.2, 0, 1.15, 1.05, 0.04), 1));
+      for (let i = 0; i < 9; i++) {
+        const a = (i - 4) * 0.28;
+        const len = 2.1;
+        parts.push(part(cyl(0.02, 0.04, 4), '#fff4f8', M(Math.sin(a) * len * 0.5, 0.3 + Math.cos(a) * len * 0.5, 0.04, 1, len, 1, 0, 0, -a), 0.5));
+      }
+      return mergeParts(parts);
+    }
+    case 'tubeSponge': {
+      const parts: THREE.BufferGeometry[] = [];
+      for (const [x, z, h, r] of [[0, 0, 2.2, 0.32], [0.45, 0.15, 1.5, 0.24], [-0.35, 0.3, 1.2, 0.22], [0.05, -0.42, 1.7, 0.26]] as const) {
+        parts.push(part(cyl(r, r * 0.82, 10), W, M(x, h / 2, z, 1, h, 1), 1));
+        parts.push(part(new THREE.CylinderGeometry(r * 0.68, r * 0.68, 0.02, 10), '#5f3a4f', M(x, h + 0.01, z)));
+      }
+      return mergeParts(parts);
+    }
+    case 'anemone': {
+      // a soft mound of fat tentacles with bright tips
+      const parts = [part(sph(1), W, M(0, 0.18, 0, 0.62, 0.3, 0.62), 1)];
+      const n = 22;
+      for (let i = 0; i < n; i++) {
+        const y = i / n;
+        const a = i * 2.399963;
+        const r = Math.sqrt(y) * 0.5;
+        const lean = r * 1.1;
+        const len = 0.7 + rng.range(-0.1, 0.15);
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        parts.push(part(cyl(0.035, 0.06, 5), W, M(x + Math.cos(a) * Math.sin(lean) * len * 0.5, 0.35 + Math.cos(lean) * len * 0.5, z + Math.sin(a) * Math.sin(lean) * len * 0.5, 1, len, 1, Math.sin(a) * lean, 0, -Math.cos(a) * lean), 1));
+        parts.push(part(sph(0), '#fff0c8', M(x + Math.cos(a) * Math.sin(lean) * len, 0.35 + Math.cos(lean) * len, z + Math.sin(a) * Math.sin(lean) * len, 0.05), SELF_GLOW));
+      }
+      return mergeParts(parts);
+    }
+    case 'kelp': {
+      // a tall ribbon with leaves, waving to one side and back (frozen mid-wave)
+      const parts: THREE.BufferGeometry[] = [];
+      const ph = rng.range(0, 6);
+      for (let i = 0; i < 12; i++) {
+        const y = i * 0.5;
+        const x = Math.sin(y * 0.8 + ph) * 0.3, z = Math.cos(y * 0.5 + ph) * 0.2;
+        parts.push(part(cyl(0.035, 0.05, 5), W, M(x, y + 0.25, z, 1, 0.56, 1, 0, 0, -Math.cos(y * 0.8 + ph) * 0.24), 1));
+        const side = i % 2 ? 1 : -1;
+        parts.push(part(sph(1), W, M(x + side * 0.3, y + 0.32, z, 0.32, 0.1, 0.1, 0, 0, side * 0.5), 1));
+      }
+      return mergeParts(parts);
+    }
+    case 'seaShell': {
+      // half a spiral shell on the sand, or a scallop
+      const parts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 9; i++) {
+        const t = i / 9;
+        const a = t * Math.PI * 3.4;
+        const r = 0.34 * (1 - t);
+        parts.push(part(sph(1), i % 2 ? W : '#ffffff', M(Math.cos(a) * r, 0.2 + t * 0.34, Math.sin(a) * r, 0.25 * (1 - t * 0.75)), i % 2 ? 1 : 0.5));
+      }
+      return mergeParts(parts);
+    }
+    case 'bonsai': {
+      // a little old tree: a twisty trunk, and clouds of leaves on its branches
+      const bark = '#7a5f4f';
+      const parts = [
+        part(sph(1), '#6f7f5f', M(0, 0.05, 0, 0.75, 0.16, 0.75)),
+        part(cyl(0.11, 0.2, 7), bark, M(0.05, 0.42, 0, 1, 0.9, 1, 0, 0, -0.28)),
+        part(cyl(0.08, 0.12, 6), bark, M(0.08, 1.05, 0, 1, 0.75, 1, 0, 0, 0.42)),
+        part(cyl(0.05, 0.07, 5), bark, M(0.38, 0.95, 0.08, 1, 0.7, 1, 0, 0, -1)),
+        part(cyl(0.05, 0.07, 5), bark, M(-0.28, 1.5, -0.05, 1, 0.55, 1, 0, 0, 0.9)),
+      ];
+      parts.push(part(sph(1), W, M(-0.1, 1.72, 0, 0.72, 0.36, 0.62), 1));
+      parts.push(part(sph(1), W, M(0.72, 1.15, 0.1, 0.55, 0.26, 0.48), 1));
+      parts.push(part(sph(1), W, M(-0.62, 1.55, -0.08, 0.42, 0.22, 0.38), 1));
+      return mergeParts(parts);
+    }
+    case 'mossRock':
+      // grey stone under a soft green cap
+      return mergeParts([
+        part(sph(1), '#a0a098', M(0, 0.25, 0, 1, 0.68, 0.85)),
+        part(sph(1), W, M(0, 0.55, 0, 0.92, 0.46, 0.8), 1),
+        part(sph(1), W, M(0.45, 0.32, 0.45, 0.42, 0.2, 0.36), 1),
+      ]);
+    case 'stoneLantern': {
+      // a stone lantern, its little window lit
+      const stone = W;
+      return mergeParts([
+        part(cyl(0.3, 0.38, 6), stone, M(0, 0.08, 0, 1, 0.16, 1), 1),
+        part(cyl(0.09, 0.13, 6), stone, M(0, 0.5, 0, 1, 0.75, 1), 1),
+        part(cyl(0.26, 0.2, 6), stone, M(0, 0.92, 0, 1, 0.1, 1), 1),
+        part(BOX, '#ffe28a', M(0, 1.14, 0, 0.32, 0.3, 0.32), SELF_GLOW),
+        part(cyl(0.05, 0.42, 6), stone, M(0, 1.42, 0, 1, 0.26, 1), 1),
+        part(sph(0), stone, M(0, 1.6, 0, 0.08), 1),
+        part(sph(1), '#7fae6a', M(0.15, 1.38, 0.1, 0.18, 0.06, 0.16)),
+      ]);
+    }
+    case 'bamboo': {
+      // a few green canes with ringed joints and sprays of leaves
+      const parts: THREE.BufferGeometry[] = [];
+      for (const [x, z, h] of [[0, 0, 7], [0.5, 0.2, 5.6], [-0.35, 0.4, 6.2], [0.1, -0.5, 4.8]] as const) {
+        parts.push(part(cyl(0.07, 0.09, 7), W, M(x, h / 2, z, 1, h, 1), 1));
+        for (let y = 0.9; y < h; y += 0.95) parts.push(part(cyl(0.1, 0.1, 7), '#5f8f4f', M(x, y, z, 1, 0.04, 1)));
+        for (const side of [-1, 1]) parts.push(part(sph(1), '#7fbf6f', M(x + side * 0.42, h - 0.5, z, 0.5, 0.05, 0.14, 0, 0, side * 0.45)));
+      }
+      return mergeParts(parts);
+    }
+    case 'zenGarden': {
+      // a round bed of raked sand, ringed around three stones
+      const y = 0.16;
+      const parts = [part(new THREE.CylinderGeometry(1.2, 1.25, 0.03, 32), W, M(0, y, 0), 1)];
+      for (const r of [0.45, 0.62, 0.79, 0.96, 1.12]) parts.push(part(new THREE.TorusGeometry(r, 0.012, 4, 40), '#d0c8a8', M(0, y + 0.018, 0, 1, 1, 1, Math.PI / 2, 0, 0)));
+      parts.push(part(sph(1), '#8a8a82', M(0, y + 0.1, 0, 0.26, 0.22, 0.22)));
+      parts.push(part(sph(1), '#7a7a72', M(0.26, y + 0.05, 0.12, 0.13, 0.1, 0.12)));
+      parts.push(part(sph(1), '#7fa86a', M(-0.2, y + 0.05, -0.15, 0.11, 0.08, 0.1)));
+      return mergeParts(parts);
+    }
+    case 'circuit': {
+      // glowing traces in the ground, turning square corners
+      const a = rng.pick(NEON);
+      const b = rng.pick(NEON.filter((c) => c !== a));
+      const y = 0.17;
+      return mergeParts([
+        part(BOX, a, M(0, y, 0, 3, 0.02, 0.05), NEON_GLOW),
+        part(BOX, a, M(1.5, y, 0.75, 0.05, 0.02, 1.5), NEON_GLOW),
+        part(BOX, a, M(2.1, y, 1.5, 1.2, 0.02, 0.05), NEON_GLOW),
+        part(BOX, a, M(-0.6, y, -0.6, 0.05, 0.02, 1.2), NEON_GLOW),
+        part(BOX, b, M(-1.5, y, 0, 0.2, 0.02, 0.2), NEON_GLOW),
+        part(BOX, b, M(2.7, y, 1.5, 0.2, 0.02, 0.2), NEON_GLOW),
+        part(BOX, b, M(-0.6, y, -1.2, 0.16, 0.02, 0.16), NEON_GLOW),
+      ]);
+    }
   }
 }
 
@@ -253,6 +509,9 @@ const CLUSTER: Partial<Record<FloraKind, [number, number]>> = {
   flower: [24, 7], tuft: [30, 9], bush: [6, 8], lollipop: [7, 22], pine: [9, 22], palm: [4, 14], rock: [3, 10],
   cactus: [3, 14], mushroom: [6, 12], crystal: [4, 8], iceSpike: [4, 10], lavaRock: [3, 10], puffball: [4, 10],
   deadTree: [3, 16], pumpkin: [5, 6], gravestone: [6, 8],
+  ruinTower: [3, 42], ruinBlock: [3, 46], ruinLean: [2, 40], neonSign: [3, 46], rubble: [4, 26], circuit: [3, 30],
+  coralBranch: [6, 14], coralBrain: [4, 14], coralFan: [5, 13], tubeSponge: [4, 12], anemone: [7, 12], kelp: [8, 11], seaShell: [3, 16],
+  bonsai: [3, 16], mossRock: [4, 12], stoneLantern: [3, 14], bamboo: [5, 7], zenGarden: [1, 1],
 };
 
 interface Chunk { dir: THREE.Vector3; meshes: THREE.InstancedMesh[] }
@@ -262,6 +521,8 @@ export class FloraField {
   readonly group = new THREE.Group();
   /** Planet-local colliders for rocks, trunks, cacti, crystals… */
   readonly grid = new ColliderGrid(10);
+  /** The buildings among them (which stop the ship as well as you). */
+  readonly buildings: Extract<Collider, { kind: 'cyl' }>[] = [];
   private chunks: Chunk[] = [];
   /** Each instance's collider (if it has one), per mesh. */
   private solids = new Map<THREE.InstancedMesh, (Collider | null)[]>();
@@ -275,6 +536,10 @@ export class FloraField {
     const up = new THREE.Vector3(0, 1, 0);
     const q = new THREE.Quaternion();
     const qYaw = new THREE.Quaternion();
+    // (only worlds with districts draw numbers for them, so every other seed comes out as it always did)
+    const districts: [number, number, number][] = [];
+    for (let i = 0; i < (planet.type.districts ?? 0); i++) districts.push(rng.dir());
+    const standing: { d: THREE.Vector3; r: number }[] = [];
     for (const spec of planet.type.flora) {
       const geo = floraGeometry(spec.kind, rng);
       const [csize, spread] = CLUSTER[spec.kind] ?? [3, 8];
@@ -283,7 +548,7 @@ export class FloraField {
       let attempts = 0;
       while (placed < spec.count && attempts < spec.count * 4) {
         attempts++;
-        const [x, y, z] = rng.dir();
+        const [x, y, z] = spec.district ? rng.pick(districts) : rng.dir();
         const center = new THREE.Vector3(x, y, z);
         const clusterColor = new THREE.Color(rng.pick(spec.colors));
         for (let k = 0; k < csize && placed < spec.count; k++) {
@@ -294,6 +559,11 @@ export class FloraField {
           const biome = planet.biomeAt(dir.x, dir.y, dir.z, h);
           if (!spec.biomes.includes(biome)) continue;
           const s = rng.range(spec.scale[0], spec.scale[1]);
+          if (spec.district) {
+            const r = (SOLID[spec.kind]?.[1] ?? 0.5) * s;
+            if (standing.some((o) => o.d.angleTo(dir) * planet.R < o.r + r + 1.5)) continue;
+            standing.push({ d: dir.clone(), r });
+          }
           q.setFromUnitVectors(up, dir);
           qYaw.setFromAxisAngle(up, rng.range(0, Math.PI * 2));
           q.multiply(qYaw);
@@ -305,6 +575,7 @@ export class FloraField {
             const [shape, r, h] = solid;
             col = shape === 'sphere' ? { kind: 'sphere', c: p.clone().addScaledVector(dir, h * s), r: r * s } : { kind: 'cyl', base: p.clone(), axis: dir.clone(), r: r * s, h: h * s };
             this.grid.add(col);
+            if (spec.district && col.kind === 'cyl') this.buildings.push(col);
           }
           const cid = chunkId(dir);
           let l = lists.get(cid);
@@ -362,6 +633,26 @@ export class FloraField {
           this.tucked.push({ im, i, m: m.clone(), col });
           im.setMatrixAt(i, gone);
           im.instanceMatrix.needsUpdate = true;
+          if (col) col.off = true;
+        }
+      }
+    }
+  }
+
+  /** Clear everything within `r` metres of a surface direction for good (a landmark's standing there). */
+  clearAround(dir: THREE.Vector3, r: number) {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3();
+    const gone = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const c of this.chunks) {
+      for (const im of c.meshes) {
+        const solids = this.solids.get(im)!;
+        for (let i = 0; i < im.count; i++) {
+          im.getMatrixAt(i, m);
+          p.setFromMatrixPosition(m);
+          if (p.lengthSq() < 1 || p.normalize().angleTo(dir) * this.planet.R > r) continue;
+          im.setMatrixAt(i, gone);
+          im.instanceMatrix.needsUpdate = true;
+          const col = solids[i];
           if (col) col.off = true;
         }
       }
