@@ -450,7 +450,7 @@ export class Game {
       // on autopilot the mouse looks around the ship, and the ship flies itself
       if (ship.autopilot) {
         this.lookYaw -= i.mouseDX * 0.004;
-        this.lookPitch = clamp(this.lookPitch + i.mouseDY * 0.003, -0.95, 1.1);
+        this.lookPitch = clamp(this.lookPitch - i.mouseDY * 0.003, -0.95, 1.1);
       }
       pilot = {
         yaw: ship.autopilot ? 0 : i.mouseDX,
