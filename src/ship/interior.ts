@@ -1091,6 +1091,22 @@ export class Interior {
     });
   }
 
+  /**
+   * Is the cabin's photo a good part of this view, and facing it? Gives a point just in front of it, to check nothing's in the way.
+   */
+  photoInView(camera: THREE.PerspectiveCamera, camPos: THREE.Vector3): THREE.Vector3 | null {
+    const pic = this.photoPic;
+    if (!pic.visible) return null;
+    pic.updateWorldMatrix(true, false);
+    const at = pic.getWorldPosition(new THREE.Vector3());
+    const facing = new THREE.Vector3(0, 0, -1).transformDirection(this.root.matrixWorld);
+    if (camPos.clone().sub(at).dot(facing) <= 0) return null;
+    const onScreen = at.clone().project(camera);
+    if (onScreen.z > 1 || Math.abs(onScreen.x) > 0.7 || Math.abs(onScreen.y) > 0.7) return null;
+    const size = pic.scale.y / 2 / (at.distanceTo(camPos) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    return size >= 0.18 ? at.addScaledVector(facing, 0.3) : null;
+  }
+
   /** Size the frame to a photo's shape: as wide as fits comfortably on the wall, or as tall. */
   private fitPhoto(aspect: number) {
     const w = Math.min(1.9, 1.45 * aspect);

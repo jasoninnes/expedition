@@ -222,6 +222,13 @@ export abstract class RareEvent {
   }
 
   get id() { return `E-${this.kind}`; }
+
+  /** Can it be seen right now? (The bed can skip a spot straight into the wrong time of day.) A locator should only ever point at something that's there. */
+  get onShow(): boolean {
+    if (!this.dir || (!this.info.day && !this.info.night)) return true;
+    const el = this.planet.sunElevation(this.dir);
+    return this.info.day ? el >= -0.1 : el <= -0.1;
+  }
   timeLeft(t: number) { return Math.max(0, this.end - t); }
 
   /** Height of the ground (in frame-local y) under frame-local (x, z). */
@@ -918,10 +925,27 @@ export class EventManager {
         ?? sp.find((s) => (s.gait === 'walk' || s.gait === 'hop') && s.special === 'none')) ?? null;
   }
 
-  /** Find a spot on land (optionally at night) for a ground event. */
-  private spot(p: Planet, info: EventInfo, near?: THREE.Vector3): THREE.Vector3 | null {
+  /**
+   * How long something that only shows by day (or by night) would stay on show at this spot, as the planet turns. Measured a
+   * little inside the real limits, as you might be standing some way from its middle.
+   */
+  private showsFor(p: Planet, info: EventInfo, d: THREE.Vector3, time: number, limit: number): number {
+    for (let t = 0; t < limit; t += 6) {
+      const el = p.sunElevationAt(d, time + t);
+      if (info.day ? el < 0.1 : el > -0.3) return t;
+    }
+    return limit;
+  }
+
+  /**
+   * Find a spot on land for a ground event, and how long it can last there (`want` seconds, if it can). One that only shows by
+   * day or by night goes where that lasts longest, and ends before its spot turns into the wrong time of day.
+   */
+  private spot(p: Planet, info: EventInfo, time: number, want: number, near?: THREE.Vector3): { dir: THREE.Vector3; lasts: number } | null {
     const biomes = info.biomes ?? ['low', 'high', 'beach'];
     const d = new THREE.Vector3();
+    let best: THREE.Vector3 | null = null;
+    let lasts = 0;
     for (let i = 0; i < 300; i++) {
       if (near) {
         const off = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).projectOnPlane(near).normalize();
@@ -930,22 +954,26 @@ export class EventManager {
       const h = p.heightAt(d);
       const b = p.biomeAt(d.x, d.y, d.z, h);
       if (!biomes.includes(b)) continue;
-      if (info.night && p.sunElevation(d) > -0.25) continue;
-      if (info.day && p.sunElevation(d) < 0.2) continue;
-      return d.clone();
+      if (!info.day && !info.night) return { dir: d.clone(), lasts: want };
+      const here = this.showsFor(p, info, d, time, want);
+      if (here > lasts) { lasts = here; best = d.clone(); }
+      if (lasts >= want) break;
     }
-    return null;
+    // (too short to be worth going to: leave it for another time)
+    return best && lasts >= want * 0.45 ? { dir: best, lasts } : null;
   }
 
   start(kind: EventKind, p: Planet, time: number, announced: boolean, near?: THREE.Vector3): RareEvent | null {
     if (!this.possible(kind, p)) return null;
     const info = EVENTS[kind];
     if (info.scope === 'space') return this.startSpace(kind, p, time, announced, near);
-    const dur = announced ? (info.scope === 'sky' ? 240 : 210) : 130;
+    let dur = announced ? (info.scope === 'sky' ? 240 : 210) : 130;
     let dir: THREE.Vector3 | null = null;
     if (info.scope === 'ground') {
-      dir = this.spot(p, info, near);
-      if (!dir) return null;
+      const place = this.spot(p, info, time, dur, near);
+      if (!place) return null;
+      dir = place.dir;
+      dur = place.lasts;
     }
     const args = [kind, p, time, time + dur, announced, dir, this.hooks] as const;
     let e: RareEvent;

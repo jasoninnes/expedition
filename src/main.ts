@@ -311,6 +311,7 @@ export class Game {
       this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
       if (this.mode === 'interior') setTimeout(() => this.spine('seat', `Walk to the pilot seat at the front and press ${KB('use')}`), 1500);
     } else this.ui.toast('Welcome back, Explorer! 🌟', true);
+    this.catalogNudge();
     if (this.trophyWaiting) setTimeout(() => this.ui.toast('🏆 You finished this system! Its trophy is in the cabinet at the head of your bed.', false, 7000), 2500);
   }
 
@@ -988,6 +989,7 @@ export class Game {
       this.ui.fade(false);
       this.lock();
       this.ui.toast(`Welcome to ${this.sys.starName}! 🌟 ${STAR.welcome}`, true, 6000);
+      this.catalogNudge();
     }
   }
 
@@ -1206,6 +1208,11 @@ export class Game {
   private spineDone(id: string) {
     this.progress.tips.add(`g-${id}`);
     this.ui.guideDone(id);
+  }
+
+  /** Once you've sold your first photos and left the station: what next? */
+  private catalogNudge() {
+    if (this.progress.tips.has('catalog-due')) this.spine('catalog', "Visit your ship's Science Station and view the Catalog to see what photos are needed. Try to 100% a planet!", false);
   }
 
   private harvest() {
@@ -1470,7 +1477,28 @@ export class Game {
 
   private shoot(): ShotEval {
     const p = this.photoPlanet();
-    return evaluateShot(this.camera, p ? this.sys.contents[p.index].subjects : [], this.uvOn, this.progress, p, this.sceneryContext());
+    const scene = this.sceneryContext();
+    const ev = evaluateShot(this.camera, p ? this.sys.contents[p.index].subjects : [], this.uvOn, this.progress, p, scene);
+    return this.photoOfAPhoto(ev, scene) ?? ev;
+  }
+
+  /** You've pointed the camera at the photo on your cabin wall. And if that photo is itself a photo of the wall… */
+  private photoOfAPhoto(ev: ShotEval, scene: SceneryContext): ShotEval | null {
+    if (this.mode !== 'interior') return null;
+    const camPos = this.camera.getWorldPosition(new THREE.Vector3());
+    const at = this.interior.photoInView(this.camera, camPos);
+    if (!at || (scene.sight && !scene.sight(at))) return null;
+    const pr = this.progress;
+    const hung = pr.wall.id ? this.library()[pr.wall.id] : null;
+    const recursive = !!hung?.wallShot;
+    const bonus = recursive && !pr.tips.has('recursion');
+    return {
+      ...ev, primary: null, scenery: [], quality: 0, stars: 0, extras: 0, isNew: false, subjects: [], outside: false,
+      value: bonus ? 1111 : 1,
+      tags: [recursive ? '🌀 Infinite recursion' : '🖼️ Photo of a photo'],
+      title: recursive ? 'Photo of a photo of a photo??? Infinite recursion warning!' : 'Photo of a photo?',
+      facts: bonus ? ['photoWall', 'recursion'] : ['photoWall'],
+    };
   }
 
   /**
@@ -1821,7 +1849,7 @@ export class Game {
       const known = ev?.primary && this.progress.known(ev.primary.id);
       // a subject or your pet gets stars and tags; otherwise the view's name (sights in the sky, the cabin, a starscape)
       const rated = !!ev && ev.stars > 0;
-      const any = !!ev && (rated || ev.scenery.length > 0);
+      const any = !!ev && (rated || ev.scenery.length > 0 || ev.facts.includes('photoWall'));
       ui.text('vf-name', ev?.primary ? (known ? ev.primary.name : '???') : ev ? [ev.title, ...ev.scenery.map((h) => h.label)].filter(Boolean).join(' · ') : '');
       ui.text('vf-stars', rated ? '★'.repeat(ev!.stars) + '☆'.repeat(3 - ev!.stars) : '');
       ui.text('vf-tags', any || this.previewFills ? `${this.previewFills ? '📋 Fills a request!  ' : ''}${rated ? ev!.tags.join(' · ') + '  ' : ''}≈ ✦${ev!.value}` : '');
@@ -1848,7 +1876,7 @@ export class Game {
     // reported events here, or (flying) one out in space
     const ev = this.events.active.find((e) => e.announced && (e.info.scope === 'space'
       ? this.mode === 'pilot' && e.info.where !== 'far'
-      : e.planet === here && (e.dir || e.kind === 'skyWhale')));
+      : e.planet === here && e.onShow && (e.dir || e.kind === 'skyWhale')));
     if (ev) {
       const wp = ev.focusWorld(new THREE.Vector3());
       const d = wp.distanceTo(this.camera.position);
@@ -1943,7 +1971,14 @@ export class Game {
 
   openScience(tab = 'roll') {
     this.catalogPage = this.catalogHere();
-    this.ui.openPanel('science', 'Science Station', [{ id: 'roll', label: 'Camera Roll' }, { id: 'catalog', label: 'Catalog' }, { id: 'requests', label: '📋 Requests' }], tab, (t, b) => (t === 'roll' ? rollTab(this, b, false) : t === 'requests' ? requestsTab(this, b, false) : catalogTab(this, b)));
+    this.ui.openPanel('science', 'Science Station', [{ id: 'roll', label: 'Camera Roll' }, { id: 'catalog', label: 'Catalog' }, { id: 'requests', label: '📋 Requests' }], tab, (t, b) => {
+      if (t === 'roll') rollTab(this, b, false);
+      else if (t === 'requests') requestsTab(this, b, false);
+      else {
+        this.spineDone('catalog');
+        catalogTab(this, b);
+      }
+    });
     this.panelOpened();
   }
 
@@ -1957,6 +1992,8 @@ export class Game {
       else catalogTab(this, b);
     });
     this.panelOpened();
+    const closed = this.ui.onPanelClose;
+    this.ui.onPanelClose = () => { closed?.(); this.catalogNudge(); };
   }
 
   sellAll() {
@@ -1971,6 +2008,11 @@ export class Game {
     const listed = new Set(sections.flatMap((s) => s.entries.map((e) => e.id)));
     for (const p of pr.roll) {
       total += p.value;
+      // photos of your photo wall aren't discoveries, but they can go on the wall
+      if (p.facts?.includes('photoWall')) {
+        pr.catalog[`W-${p.id}`] = { name: p.subjectName, stars: 0, thumb: p.thumb, planetName: p.planetName, at: now, photoId: p.id, wallShot: true };
+        kept.add(p.id);
+      }
       if (p.subjectId) {
         const cur = pr.catalog[p.subjectId];
         if (!cur) discoveries++;
@@ -2003,6 +2045,7 @@ export class Game {
     pr.roll = [];
     if (!pr.tutorialDone) {
       pr.tutorialDone = true;
+      pr.tips.add('catalog-due');
       setTimeout(() => this.ui.toast('Check out the 🛍️ Shop for new gear — new tools open up new worlds and creatures!', false, 6000), 1500);
     }
     pr.save();
@@ -2369,6 +2412,8 @@ export class Game {
 
   /** Every new photo: tick off pinned clues it captures, and cheer if it fills a request. */
   private onPhotoTaken(photo: Photo) {
+    // (the big payout for a photo of a photo of a photo is once only)
+    if (photo.facts?.includes('recursion')) this.progress.tips.add('recursion');
     const ids = new Set([photo.subjectId, ...(photo.subjects ?? []), ...(photo.scenery ?? []).map((s) => s.id)].filter(Boolean) as string[]);
     const filled = this.progress.requests.filter((r) => !r.ready && fills(r, photo));
     for (const r of filled) {

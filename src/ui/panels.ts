@@ -449,7 +449,7 @@ export function mapTab(g: Game, body: HTMLElement) {
     const disc = sec ? sec.entries.filter((e) => g.progress.known(e.id)).length + '/' + sec.entries.length + (sec.entries.every((e) => g.progress.catalog[e.id]) ? ' 🏆' : '') : '';
     const req = !isStation && p.type.requirement ? itemById(p.type.requirement) : null;
     const reqTxt = req ? (g.progress.has(req.id) ? ` · ${req.icon} ✔` : ` · 🔒 needs ${req.name}`) : '';
-    const evs = isStation ? [] : g.events.active.filter((e) => e.announced && e.planet === p && !e.info.where);
+    const evs = isStation ? [] : g.events.active.filter((e) => e.announced && e.onShow && e.planet === p && !e.info.where);
     const evTxt = evs.map((e) => `<div class="map-event">📡 ${e.info.icon} ${e.info.name}${e.info.scope === 'space' ? ' (in space nearby)' : ''} · ${clock(e.timeLeft(g.time))} left</div>`).join('');
     const entry = el(`<div class="map-entry"><div class="name">${isStation ? '🏠 Home Station' : '🪐 ' + esc(p.name)}</div><div class="meta">${isStation ? 'Sell photos · shop · requests' : p.type.label + ' · found ' + disc}${reqTxt}</div><div class="meta">${(d / 1000).toFixed(1)} km away</div>${evTxt}</div>`);
     entry.onclick = () => select(t);
@@ -498,7 +498,7 @@ export function mapTab(g: Game, body: HTMLElement) {
       c.textAlign = 'center';
       c.fillText(p.name + (p.type.requirement && !g.progress.has(p.type.requirement) ? ' 🔒' : ''), X(pos), Y(pos) - 14 * devicePixelRatio);
       // something's happening here: a pulsing sparkle ring and the event's icon
-      const ev = g.events.active.find((e) => e.announced && e.planet === p && e.info.scope !== 'space');
+      const ev = g.events.active.find((e) => e.announced && e.onShow && e.planet === p && e.info.scope !== 'space');
       if (ev) {
         const pulse = (performance.now() / 900) % 1;
         c.strokeStyle = `rgba(255,216,74,${1 - pulse})`;

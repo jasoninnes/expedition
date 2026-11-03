@@ -35,6 +35,8 @@ export interface CatalogEntry {
   /** When it was catalogued (ms), and the photo id whose full-size copy is kept for postcards. */
   at?: number;
   photoId?: number;
+  /** It's a photo of the photo on your cabin wall. */
+  wallShot?: boolean;
 }
 
 /** The cabin's photo: what chooses it (newest, best, or you), and the catalog id it's showing. */

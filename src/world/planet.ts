@@ -391,6 +391,14 @@ export class Planet {
     sunLocal.applyQuaternion(inv);
     return localDir.dot(sunLocal);
   }
+
+  /** The same, at any other time: the planet turns and goes around its star meanwhile. */
+  sunElevationAt(localDir: THREE.Vector3, time: number): number {
+    const sunLocal = this.centerAt(time, new THREE.Vector3()).negate().normalize();
+    const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.spinRate * time + this.spinOffset);
+    sunLocal.applyQuaternion(this.tilt.clone().multiply(spin).invert());
+    return localDir.dot(sunLocal);
+  }
 }
 
 function makeAtmosphere(R: number, color: string): THREE.Mesh {
