@@ -2,7 +2,7 @@ import type { SolarSystem } from '../world/system';
 import type { Planet } from '../world/planet';
 import type { Biome, PlanetType } from '../world/planetTypes';
 import type { Species } from '../world/creatures';
-import type { LandmarkKind, Landmark, RareFloraSpecies } from '../world/landmarks';
+import { isStone, type LandmarkKind, type Landmark, type RareFloraSpecies } from '../world/landmarks';
 import type { Progress } from './progress';
 import { itemById } from './items';
 import { KB } from '../ui/ui';
@@ -166,26 +166,33 @@ const FLORA_LORE: Record<RareFloraSpecies['kind'], string> = {
   orbtree: 'A small tree whose round fruit floats in the air around it, bobbing gently.',
   jellybulb: 'A wobbly, see-through bulb that glows from within. Squishy to the touch.',
   sunflower: 'A big, cheerful flower that turns its face to follow the sun across the sky.',
+  fossil: 'A shell the size of a person, from when this world still had seas. Nothing has lived here for a very long time.',
+  meteorite: 'A rock that fell from the sky and never left. The crystals inside it soak up starlight and glow.',
 };
 
 function floraNotes(f: RareFloraSpecies, found: boolean, pr: Progress): FieldNotes {
   const p = f.planet;
-  const where = habitat(p, ['low', 'high', 'beach']);
+  const stone = isStone(f.kind);
+  // (no shores on a world with no water)
+  const where = habitat(p, stone ? ['low', 'high'] : ['low', 'high', 'beach']);
+  const label = stone ? 'Rare find' : 'Rare plant';
   if (found) {
     return {
-      icon: '🌸', kind: `Rare plant · ${p.name}`, lead: FLORA_LORE[f.kind],
-      facts: [['Habitat', where], ['Rarity', `Only a handful grow on all of ${p.name}`], ['Glows', f.glow ? 'Softly, especially at night' : 'No, but it loves the sun']],
+      icon: stone ? '🪨' : '🌸', kind: `${label} · ${p.name}`, lead: FLORA_LORE[f.kind],
+      facts: [[stone ? 'Found on' : 'Habitat', where], ['Rarity', `Only a handful ${stone ? 'lie' : 'grow'} on all of ${p.name}`], ['Glows', f.glow ? 'Softly, especially at night' : stone ? 'No, it\'s only stone' : 'No, but it loves the sun']],
       tipsTitle: '📷 Photo tips',
-      tips: [f.glow ? 'It looks its best at night, when the glow shows.' : 'Catch it by day, turned towards the sun.', 'Get close and fill the frame for more stars.'],
+      tips: [f.glow ? 'It looks its best at night, when the glow shows.' : stone ? 'Catch it in low sun, when the shadows pick out the spiral.' : 'Catch it by day, turned towards the sun.', 'Get close and fill the frame for more stars.'],
     };
   }
   return {
-    icon: '❔', kind: `Rare plant · ${p.name}`, lead: f.hint,
+    icon: '❔', kind: `${label} · ${p.name}`, lead: f.hint,
     facts: [['Where', `Scattered across the ${where} of ${p.name}`], ['How many', 'Only about 14 on the whole planet']],
     tipsTitle: '🔎 How to find it',
     tips: [
       ...(f.glow ? ['It glows, so it is much easier to spot at night.'] : []),
-      pr.has('detector') ? 'Your Lifeform Detector shows rare plants as green diamonds.' : 'A Lifeform Detector (shop) shows rare plants as green diamonds.',
+      stone
+        ? `${pr.has('detector') ? 'Your' : 'A'} Lifeform Detector${pr.has('detector') ? '' : ' (shop)'} shows these as green diamonds too. Nobody's quite sure why.`
+        : pr.has('detector') ? 'Your Lifeform Detector shows rare plants as green diamonds.' : 'A Lifeform Detector (shop) shows rare plants as green diamonds.',
       'Fly low and slow over the land and look for something that stands out.',
       ...suitTip(p, pr),
     ],
@@ -333,7 +340,7 @@ export function pinClue(sys: SolarSystem, id: string, pr: Progress): { icon: str
   const clue = id.includes('-S-') || id.startsWith('S-') || id.startsWith('E-') || id.startsWith('SP-')
     ? strip(n.tips[0] ?? n.lead)
     : [strip(n.lead).replace(/^Somewhere out there lives (an?) /, 'A ').replace(/\. Nobody has photographed it yet!$/, '.'), where ? strip(where[1]) : ''].filter(Boolean).join(' ');
-  return { icon: kind[0] === 'Creature' ? '🐾' : kind[0] === 'Rare plant' ? '🌸' : kind[0] === 'Landmark' ? '⛰️' : kind[0] === 'Rare event' ? '📡' : kind[0] === 'Space sight' ? '🌌' : '🌅', title: n.kind, clue };
+  return { icon: kind[0] === 'Creature' ? '🐾' : kind[0] === 'Rare plant' ? '🌸' : kind[0] === 'Rare find' ? '🪨' : kind[0] === 'Landmark' ? '⛰️' : kind[0] === 'Rare event' ? '📡' : kind[0] === 'Space sight' ? '🌌' : '🌅', title: n.kind, clue };
 }
 
 /** Field notes for a catalog entry: rich details once it's discovered, a fuller hint while it isn't. */

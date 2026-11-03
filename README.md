@@ -32,7 +32,7 @@ Each system has three to five planets, from the garden world and eight other typ
 
 Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor. The station's own engines carry you there, and your first sight of each new star (its First Light) pays a bonus.
 
-Later systems can also have greenhouse worlds (hazy, misty and steamy; they need the Gas Suit) and barren worlds (craters and a black sky full of stars, with no animals, water or weather).
+Later systems can also have greenhouse worlds (hazy, misty and steamy; they need the Gas Suit) and barren worlds (craters and a black sky full of stars, with no animals, plants, water or weather: their rare finds are fossils and meteorites).
 
 Your first star is an ordinary sun. After that, each one is binary suns, a red dwarf with long days and longer sunsets, a star inside a nebula, or a black hole with one radioactive world among its harsher neighbors, and each has a rare event of its own. Stations stay the same (it's the same station, after all).
 

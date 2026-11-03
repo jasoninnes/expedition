@@ -272,7 +272,7 @@ export function newRequest(sys: SolarSystem, pr: Progress): Request | null {
     () => {
       if (!open.length) return null;
       const p = pick(open);
-      return make({ key: 'plant-night', icon: '🌿', text: `A rare plant on <b>${p.name}</b>, by night`, difficulty: 'medium', base: 150, need: { kind: 'flora', planet: p.index, night: true }, planet: p.index });
+      return make({ key: 'plant-night', icon: p.type.fauna === 'none' ? '🪨' : '🌿', text: `${p.type.fauna === 'none' ? 'A rare find' : 'A rare plant'} on <b>${p.name}</b>, by night`, difficulty: 'medium', base: 150, need: { kind: 'flora', planet: p.index, night: true }, planet: p.index });
     },
 
     // --- your pets ---

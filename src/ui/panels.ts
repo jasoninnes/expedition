@@ -278,7 +278,7 @@ function sectionPage(g: Game, body: HTMLElement, sections: CatalogSection[], s: 
       card = el(`<div class="card${st.provisional ? ' provisional' : ''}"><img src="${st.photo.thumb}"/>${st.provisional ? '<div class="roll-banner">📷 On camera roll</div>' : ''}<div class="name">${esc(st.photo.name)}</div><div class="stars">${stars(st.photo.stars)}</div><div class="meta">${e.kind}${st.provisional ? ' · sell to report' : ''}</div></div>`);
       selectable(card, grid, () => showNotes(g, side, e.id, st.photo, st.provisional));
     } else {
-      const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? '✿' : e.kind === 'scenery' ? '🌅' : e.kind === 'space' ? '🌌' : '⛰';
+      const icon = e.kind === 'creature' ? '?' : e.kind === 'flora' ? (p?.type.fauna === 'none' ? '🪨' : '✿') : e.kind === 'scenery' ? '🌅' : e.kind === 'space' ? '🌌' : '⛰';
       card = el(`<div class="card locked" data-id="${e.id}"><button class="pin-btn">📌</button><div class="sil">${icon}</div><div class="name">???</div><div class="meta">${esc(e.hint)}</div></div>`);
       selectable(card, grid, () => showNotes(g, side, e.id));
       (card.querySelector('.pin-btn') as HTMLElement).onclick = (ev) => {

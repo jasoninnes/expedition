@@ -24,7 +24,7 @@ function placeOnSurface(obj: THREE.Object3D, planet: Planet, dir: THREE.Vector3,
 
 // ---------------------------------------------------------------- rare flora
 
-type RareKind = 'bellbloom' | 'spiralfern' | 'orbtree' | 'jellybulb' | 'sunflower';
+type RareKind = 'bellbloom' | 'spiralfern' | 'orbtree' | 'jellybulb' | 'sunflower' | 'fossil' | 'meteorite';
 
 export interface RareFloraSpecies { id: string; name: string; kind: RareKind; color: string; color2: string; base: number; glow: boolean; hint: string; planet: Planet }
 
@@ -34,18 +34,23 @@ const RARE_HINTS: Record<RareKind, string> = {
   orbtree: 'A little tree with floating fruit.',
   jellybulb: 'A wobbly, translucent bulb.',
   sunflower: 'A big flower that follows the sun.',
+  fossil: 'A huge spiral shell, turned to stone long ago.',
+  meteorite: 'A fallen rock with glowing crystals in it.',
 };
 
+/** A lifeless world's "rare plant" is something that was only ever stone. */
+export const isStone = (kind: RareKind) => kind === 'fossil' || kind === 'meteorite';
+
 export function makeRareFlora(planet: Planet, rng: Rng, tier: number): RareFloraSpecies {
-  const kind = rng.pick(['bellbloom', 'spiralfern', 'orbtree', 'jellybulb', 'sunflower'] as RareKind[]);
+  const kind = rng.pick((planet.type.fauna === 'none' ? ['fossil', 'meteorite'] : ['bellbloom', 'spiralfern', 'orbtree', 'jellybulb', 'sunflower']) as RareKind[]);
   return {
     id: `${planet.index}-F`,
-    name: cuteName(rng) + ' ' + { bellbloom: 'Bell', spiralfern: 'Fern', orbtree: 'Orbtree', jellybulb: 'Bulb', sunflower: 'Bloom' }[kind],
+    name: cuteName(rng) + ' ' + { bellbloom: 'Bell', spiralfern: 'Fern', orbtree: 'Orbtree', jellybulb: 'Bulb', sunflower: 'Bloom', fossil: 'Fossil', meteorite: 'Meteorite' }[kind],
     kind,
     color: rng.pick(['#ff9fd0', '#9fe7ff', '#fff19f', '#c8a8ff', '#a8ffb0', '#ffb38a']),
     color2: rng.pick(['#ffffff', '#ff6f91', '#6c5ce7', '#00b8a9']),
     base: Math.round(30 * tier),
-    glow: kind !== 'sunflower',
+    glow: kind !== 'sunflower' && kind !== 'fossil',
     hint: RARE_HINTS[kind],
     planet,
   };
@@ -165,6 +170,72 @@ export class RareFlora implements Subject {
         top.add(head);
         break;
       }
+      case 'fossil': {
+        // a big ammonite on edge, half out of the rock: a rounded stone disc with its spiral standing proud on both faces
+        const shell = new THREE.Group();
+        shell.position.y = 1.35;
+        shell.rotation.x = -0.25;
+        top.add(shell);
+        const R = 1.55;
+        const thick = 0.45;
+        const disc = new THREE.Mesh(sph, toon('#cfc4a6'));
+        disc.scale.set(R, R, thick);
+        addOutline(disc, 0.04);
+        shell.add(disc);
+        const ridge = toon('#f1e8d0');
+        // how far the disc's surface stands out from its middle, at distance r from the center
+        const bulge = (r: number) => thick * Math.sqrt(Math.max(0, 1 - (r * r) / (R * R)));
+        for (const side of [-1, 1]) {
+          const whorl: THREE.Vector3[] = [];
+          for (let i = 0; i <= 64; i++) {
+            const t = i / 64;
+            const a = t * 3.2 * Math.PI * 2;
+            const r = 1.4 * (1 - t) + 0.08;
+            whorl.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, side * bulge(r)));
+          }
+          shell.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(whorl), 160, 0.075, 6), ridge));
+        }
+        // ribs round the outer turn
+        const ribGeo = new THREE.BoxGeometry(0.3, 0.09, bulge(1.2) * 2 + 0.06);
+        for (let i = 0; i < 22; i++) {
+          const a = (i / 22) * Math.PI * 2;
+          const rib = new THREE.Mesh(ribGeo, ridge);
+          rib.position.set(Math.cos(a) * 1.2, Math.sin(a) * 1.2, 0);
+          rib.rotation.z = a;
+          shell.add(rib);
+        }
+        const bed = new THREE.Mesh(sph, toon('#6f6b78'));
+        bed.scale.set(1.9, 0.5, 1.1);
+        bed.position.y = 0.2;
+        top.add(bed);
+        break;
+      }
+      case 'meteorite': {
+        const crater = new THREE.Mesh(sph, toon('#3f3b46'));
+        crater.scale.set(2, 0.12, 2);
+        top.add(crater);
+        // (separate faces, so it reads as a chipped rock and not a ball)
+        const lump = new THREE.IcosahedronGeometry(1, 1);
+        lump.computeVertexNormals();
+        const rock = new THREE.Mesh(lump, toon('#57525f'));
+        rock.scale.set(1.3, 1.05, 1.15);
+        rock.rotation.set(0.5, 0.8, 0.2);
+        rock.position.y = 1;
+        addOutline(rock, 0.04);
+        top.add(rock);
+        const shard = new THREE.OctahedronGeometry(1);
+        for (let i = 0; i < 6; i++) {
+          const a = i * 2.4;
+          const up = 0.15 + (i % 3) * 0.32;
+          const dir = new THREE.Vector3(Math.cos(a), up, Math.sin(a)).normalize();
+          const crystal = new THREE.Mesh(shard, glowMat(i % 2 ? s.color : s.color2));
+          crystal.position.set(dir.x * 1.2, 1 + dir.y * 1, dir.z * 1.05);
+          crystal.scale.set(0.2, 0.42, 0.2);
+          crystal.quaternion.setFromUnitVectors(UP, dir);
+          top.add(crystal);
+        }
+        break;
+      }
     }
     this.root.scale.setScalar(1.3);
   }
@@ -188,6 +259,7 @@ export class RareFlora implements Subject {
     this.night = this.species.planet.sunElevation(this.dir) < -0.05;
     const g = this.night ? 1.2 : 0.2;
     for (const m of this.glowMats) m.emissiveIntensity += (g - m.emissiveIntensity) * Math.min(1, dt * 2);
+    if (isStone(this.species.kind)) return;
     this.sway[0].rotation.z = Math.sin(t * 1.3 + this.phase) * 0.05;
     this.sway[0].rotation.x = Math.sin(t * 0.9 + this.phase) * 0.04;
     for (let i = 1; i < this.sway.length; i++) this.sway[i].position.y += Math.sin(t * 2 + i) * 0.002;
