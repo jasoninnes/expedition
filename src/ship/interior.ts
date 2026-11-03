@@ -1073,14 +1073,15 @@ export class Interior {
     this.solid(cx - W_ / 2, cx + W_ / 2, 0, back + D + 0.05, 3);
   }
 
-  /** Put your trophies on show: the latest ones, if there are more than it holds, with the oldest of those first. */
+  /** Put your trophies on show: the newest at the lower right, the older ones along to its left and then up a shelf (the very oldest drop off the end). */
   setTrophies(trophies: Trophy[]) {
     for (const m of this.trophyModels) m.removeFromParent();
     this.trophyModels = [];
     this.trophyOrbiters = [];
     const lit = new THREE.MeshBasicMaterial({ color: '#7ff6ff' });
-    trophies.slice(-this.trophyPads.length).forEach((t, i) => {
-      const pad = this.trophyPads[i];
+    const showing = trophies.slice(-this.trophyPads.length);
+    showing.forEach((t, i) => {
+      const pad = this.trophyPads[this.trophyPads.length - showing.length + i];
       const { root, orbiters } = buildTrophy(t);
       root.position.copy(pad.position);
       this.root.add(root);

@@ -18,7 +18,7 @@ export interface Item {
 }
 
 export const ITEMS: Item[] = [
-  { id: 'warpCharge', name: 'Warp Drive Charge', icon: '🌌', price: 1000, desc: "Charges the Home Station's warp drive, so you and the station can leap to a new star system whenever you're ready. Start the jump from the star chart in your cockpit, while docked. One charge, one jump, one way. Every jump makes the next charge dearer." },
+  { id: 'warpCharge', name: 'Warp Drive Charge', icon: '🌌', price: 1000, desc: "Charges the Home Station's warp drive, so you and the station can leap to a new star system whenever you're ready. Start the jump from the star chart in your cockpit, while docked. One charge, one jump, one way. Every jump makes the next charge more expensive." },
   { id: 'film24', name: 'Bigger Camera Roll', icon: '🎞️', price: 180, desc: 'Hold 24 photos before you need to head home.' },
   { id: 'film48', name: 'Huge Camera Roll', icon: '📼', price: 600, desc: 'Hold 48 photos. Long expeditions!', requires: 'film24' },
   { id: 'detector', name: 'Lifeform Detector', icon: '📡', price: 280, desc: 'A little radar that senses creatures and rare plants in a 90° arc ahead of you. Undiscovered ones glow pink!' },

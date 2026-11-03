@@ -21,7 +21,7 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
   { id: 'bait', label: 'Drop bait', group: 'Actions' },
   { id: 'uv', label: 'UV filter (while framing)', group: 'Actions' },
   { id: 'whistle', label: 'Critter whistle (with the whistle)', group: 'Actions' },
-  { id: 'dismiss', label: 'Dismiss a pet (hold, while pointing at it)', group: 'Actions' },
+  { id: 'dismiss', label: 'Release a pet (hold, while pointing at it)', group: 'Actions' },
   { id: 'map', label: 'Star chart', group: 'Other' },
   { id: 'roll', label: 'Camera roll (quick look)', group: 'Other' },
   { id: 'view', label: 'First / third-person view', group: 'Other' },

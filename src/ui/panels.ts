@@ -697,7 +697,7 @@ export function reconstructorTab(g: Game, body: HTMLElement) {
       const row = el(`<div class="pet-row"><div class="pet-name"><b>${esc(pet.name)}</b> <span class="meta">${esc(pet.species.name)} from ${esc(pet.species.planet.name)}${pet.aquatic ? ' · in the aquarium' : ''}</span></div></div>`);
       const rn = el(`<button class="btn">Rename</button>`) as HTMLButtonElement;
       rn.onclick = () => nameForm(g, body, `Rename ${pet.name}`, pet.name, 'Save', (n) => { g.renamePet(pet, n); body.innerHTML = ''; reconstructorTab(g, body); });
-      const rl = el(`<button class="btn">Dismiss</button>`) as HTMLButtonElement;
+      const rl = el(`<button class="btn">Release</button>`) as HTMLButtonElement;
       rl.onclick = () => { if (confirm(`Send ${pet.name} back into the photo archive? Their photo stays in your catalog.`)) { g.releasePet(pet); body.innerHTML = ''; reconstructorTab(g, body); } };
       row.append(rn, rl);
       roster.appendChild(row);
@@ -705,7 +705,7 @@ export function reconstructorTab(g: Game, body: HTMLElement) {
     body.appendChild(roster);
   }
   const enough = pr.bait >= PET_COST;
-  body.appendChild(el(`<div class="recon-info">🧬 The reconstructor rebuilds a living animal from the data in your photo, so no real critters are taken from their homes. Each rebuild uses <b>🍓 ${PET_COST} Snack Berries</b> (you have ${pr.bait})${pr.has('hydroKit') ? '.' : '. Grow them with a Hydroponics Kit from the shop.'} You can keep up to ${PET_LIMIT} pets, as many of a kind as you like; water creatures live in the aquarium, which holds ${AQUARIUM_MAX}. To dismiss one, point at it and hold ${KB('dismiss')}.</div>`));
+  body.appendChild(el(`<div class="recon-info">🧬 The reconstructor rebuilds a living animal from the data in your photo, so no real critters are taken from their homes. Each rebuild uses <b>🍓 ${PET_COST} Snack Berries</b> (you have ${pr.bait})${pr.has('hydroKit') ? '.' : '. Grow them with a Hydroponics Kit from the shop.'} You can keep up to ${PET_LIMIT} pets, as many of a kind as you like; water creatures live in the aquarium, which holds ${AQUARIUM_MAX}. To release one, point at it and hold ${KB('dismiss')}.</div>`));
   const list = g.petCandidates();
   if (!list.length) {
     body.appendChild(el(`<div class="empty">No animals in your catalog yet.<br/>Photograph some creatures and sell the photos at the station to add them.</div>`));

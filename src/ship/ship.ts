@@ -30,8 +30,9 @@ export interface PilotInput {
 /** Altitude (m) at which the ship enters a planet's local frame — the space→planet transition. */
 export const SOI_ALT = 1000;
 
-/** How far the ship coasts out from the port, between the guide lights, when it undocks. */
-const UNDOCK_RUN = 120;
+/** How far the ship runs out from the port when it undocks (clear of the last guide light), and how long that takes. */
+const UNDOCK_RUN = 240;
+const UNDOCK_TIME = 3.5;
 const _up = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -318,13 +319,13 @@ export class Ship {
         break;
       }
       case 'undocking': {
-        this.anim = Math.min(1, this.anim + dt / 4);
-        const e = this.anim * this.anim * (3 - 2 * this.anim);
-        this.root.position.lerpVectors(this.animFrom, this.animTo, e);
-        // (once it's clear of the gangway, so the tail doesn't swing into the port)
-        this.root.quaternion.slerpQuaternions(this.qFrom, this.qTo, smoothstep(0.15, 0.85, this.anim));
-        this.throttle = 0.4;
-        if (this.anim >= 1) { this.state = 'flying'; this.vel.set(0, 0, 20); }
+        this.anim = Math.min(1, this.anim + dt / UNDOCK_TIME);
+        // gathering speed all the way, and handed over at that speed, so there's no lurch as you take the controls
+        this.root.position.lerpVectors(this.animFrom, this.animTo, this.anim * this.anim);
+        // (just clear of the gangway first, so the tail doesn't swing into the port)
+        this.root.quaternion.slerpQuaternions(this.qFrom, this.qTo, smoothstep(0.08, 0.5, this.anim));
+        this.throttle = 0.4 + this.anim * 0.4;
+        if (this.anim >= 1) { this.state = 'flying'; this.vel.set(0, 0, (2 * UNDOCK_RUN) / UNDOCK_TIME); }
         break;
       }
       case 'landed':

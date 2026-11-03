@@ -147,6 +147,9 @@ export class Game {
   private wantLock = false;
   private detector = new Detector(document.getElementById('detector') as HTMLCanvasElement);
   private hudDt = 0;
+  /** How far you've turned the view round the ship, on autopilot. */
+  private lookYaw = 0;
+  private lookPitch = 0;
   /** The chase camera's downward tilt near a planet (eased). */
   private camTilt = 0;
   /** Seconds spent on foot this session (for the view-toggle tip). */
@@ -444,9 +447,14 @@ export class Game {
     const flying = ship.state === 'flying';
     let pilot = null;
     if (flying && !i.uiOpen) {
+      // on autopilot the mouse looks around the ship, and the ship flies itself
+      if (ship.autopilot) {
+        this.lookYaw -= i.mouseDX * 0.004;
+        this.lookPitch = clamp(this.lookPitch + i.mouseDY * 0.003, -0.95, 1.1);
+      }
       pilot = {
-        yaw: i.mouseDX,
-        pitch: i.mouseDY,
+        yaw: ship.autopilot ? 0 : i.mouseDX,
+        pitch: ship.autopilot ? 0 : i.mouseDY,
         move: new THREE.Vector3(i.axis('left', 'right'), i.axis('down', 'up'), i.axis('back', 'forward')),
         boost: i.key('boost'),
       };
@@ -549,7 +557,12 @@ export class Game {
       // eased, so arriving at (or leaving) a planet doesn't jolt the view
       this.camTilt += (tilt - this.camTilt) * damp(1.5, dt);
       const tq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.camTilt);
-      const camQ = this.camBaseQuat.clone().multiply(tq);
+      // autopilot over: ease back round behind the ship, the short way
+      if (!ship.autopilot) {
+        this.lookYaw = Math.atan2(Math.sin(this.lookYaw), Math.cos(this.lookYaw)) * (1 - damp(2.5, dt));
+        this.lookPitch *= 1 - damp(2.5, dt);
+      }
+      const camQ = this.camBaseQuat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(this.lookPitch, this.lookYaw, 0, 'YXZ'))).multiply(tq);
       const off = new THREE.Vector3(0, 9, 34).applyQuaternion(camQ);
       cam.position.copy(sp).add(off);
       const look = new THREE.Vector3(0, 3, -30).applyQuaternion(camQ).add(sp);
@@ -739,7 +752,7 @@ export class Game {
     I.register({
       id: 'pet', pos: this.petFocus, radius: 0.6,
       enabled: () => !!this.aimPet,
-      label: () => `${KB('use')} Pet ${safeName(this.aimPet!.name)}${this.progress.bait > 0 ? ` · ${KB('bait')} Give a Snack Berry (🍓 ${this.progress.bait})` : ''} · <span class="hold-ring">${KB('dismiss')}</span> Hold to dismiss`,
+      label: () => `${KB('use')} Pet ${safeName(this.aimPet!.name)}${this.progress.bait > 0 ? ` · ${KB('bait')} Give a Snack Berry (🍓 ${this.progress.bait})` : ''} · <span class="hold-ring">${KB('dismiss')}</span> Hold to release`,
       action: () => this.aimPet?.pet(),
     });
     I.register({
@@ -913,6 +926,8 @@ export class Game {
     const pos = at(38 + 300 * smoothstep(0, 2.1, t), 10 + 95 * u, 232 - 790 * u);
     const charge = smoothstep(3, 7, t);
     st.warpCharge = charge;
+    // the port faces the home planet, so swing round first and not leave straight through it
+    st.warpTurn = smoothstep(0, 5, t) * 0.65;
     const jump = THREE.MathUtils.clamp((t - 7) / 1.1, 0, 1);
     st.warpStretch = 1 + 13 * jump * jump;
     st.warpOffset = 90000 * jump ** 4;
@@ -1789,7 +1804,7 @@ export class Game {
       ui.prompt(prompt);
       // while the autopilot flies, the "get up" hint pulses so people notice they can wander about
       const getUp = ship.autopilot ? `<span class="pulse-hint">${KB('use')} get up</span>` : `${KB('use')} get up`;
-      ui.hint(`${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
+      ui.hint(`${ship.autopilot ? `${K('Mouse')} look around · ` : ''}${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
     } else if (this.framing) {
       if (this.mode === 'interior') ui.prompt(null);
       ui.hint(`${K('Left-click')}/${KB('use')} snap · ${K('Wheel')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`);

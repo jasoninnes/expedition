@@ -29,6 +29,8 @@ export class Station {
   warpCharge = 0;
   warpStretch = 1;
   warpOffset = 0;
+  /** Turned this far off its usual heading, to leave without going through the home planet. */
+  warpTurn = 0;
   readonly angleOffset: number;
 
   constructor(readonly home: Planet) {
@@ -203,8 +205,9 @@ export class Station {
     this.centerAt(time, this.group.position);
     const o = this.home.orbit;
     const a = o.angle0 + o.angVel * time + this.angleOffset;
-    // face along the orbit, tilted slightly, so the port faces "forward"
-    this.group.rotation.set(0, -a, 0);
+    // the docking port faces the home planet, so that's what's ahead of you as you leave
+    const h = this.home.group.position;
+    this.group.rotation.set(0, Math.atan2(h.x - this.group.position.x, h.z - this.group.position.z) + this.warpTurn, 0);
     this.group.position.addScaledVector(new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion), this.warpOffset);
     this.group.scale.z = this.warpStretch;
     this.updateFlares(time);
