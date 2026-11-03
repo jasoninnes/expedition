@@ -12,7 +12,7 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
   { id: 'right', label: 'Right (or →)', group: 'Moving' },
   { id: 'up', label: 'Jump · jetpack (hold) · fly up · take off', group: 'Moving' },
   { id: 'down', label: 'Crouch · fly down', group: 'Moving' },
-  { id: 'boost', label: 'Sprint · boost', group: 'Moving' },
+  { id: 'boost', label: 'Sprint · boost (or right Shift)', group: 'Moving' },
   { id: 'use', label: 'Interact · board ship · get up · snap photo', group: 'Actions' },
   { id: 'land', label: 'Land · dock · engage autopilot on the star chart', group: 'Actions' },
   { id: 'exit', label: 'Step outside (from the pilot seat)', group: 'Actions' },
@@ -36,8 +36,8 @@ export const DEFAULT_KEYS: Record<Action, string> = {
   use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ', zoomIn: 'KeyQ', zoomOut: 'KeyZ', camera: 'KeyH',
 };
 
-/** The arrow keys also move you, unless you've given one of them another job. */
-const ARROWS: Partial<Record<Action, string>> = { forward: 'ArrowUp', back: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+/** Second keys, so either hand can do the moving: each works unless you've given it another job. */
+const ALTERNATES: Partial<Record<Action, string>> = { forward: 'ArrowUp', back: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', boost: 'ShiftRight' };
 
 /** Zooming only happens while framing and releasing a pet only while not, so these can share a key. */
 const canShare = (a: Action, b: Action) => (a === 'dismiss' && (b === 'zoomIn' || b === 'zoomOut')) || (b === 'dismiss' && (a === 'zoomIn' || a === 'zoomOut'));
@@ -94,7 +94,7 @@ class Controls {
 
   /** An action's second key, if it has one and it's still free. */
   alternate(a: Action): string | null {
-    const code = ARROWS[a];
+    const code = ALTERNATES[a];
     return code && !Object.values(this.keys).includes(code) ? code : null;
   }
 

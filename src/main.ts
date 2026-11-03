@@ -1843,7 +1843,7 @@ export class Game {
       ui.hint(`${ship.autopilot ? `${K('Mouse')} look around · ` : ''}${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
     } else if (this.framing) {
       if (this.mode === 'interior') ui.prompt(null);
-      ui.hint(`${K('Left-click')}/${KB('use')} snap · ${K('Wheel')}/${KB('zoomIn')}/${KB('zoomOut')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}`);
+      ui.hint(`${K('Left-click')}/${KB('use')} snap · ${K('Wheel')}/${KB('zoomIn')}/${KB('zoomOut')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}${this.cameraUp ? ` · ${KB('camera')} lower camera` : ''}`);
     } else if (this.mode === 'interior') {
       ui.prompt(this.focused ? this.focused.label() : null);
       ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${K('RMB')}/${KB('camera')} camera · ${KB('map')} star chart · ${KB('roll')} photos · ${KB('view')} view`);
