@@ -9,6 +9,20 @@ import type { Subject } from '../game/subject';
 export type Behavior = 'grazer' | 'curious' | 'skittish' | 'flyer' | 'swimmer' | 'giant';
 export type Special = 'none' | 'uv' | 'bait' | 'nocturnal';
 
+/** A critter's extras, beyond its body plan (see creatureParts.ts). */
+export interface Parts {
+  hair: 'none' | 'tuft' | 'spikes' | 'mane' | 'tendrils' | 'sprout';
+  mouth: 'smile' | 'cat' | 'beak' | 'open' | 'buck';
+  eyeStyle: 'round' | 'sleepy' | 'sparkle' | 'lash';
+  /** What its wings look like, if it has any. */
+  wings: 'plain' | 'butterfly' | 'dragonfly' | 'feather' | 'dragon';
+  feet: 'plain' | 'paws' | 'duck' | 'boots';
+  arms: 'none' | 'stubby' | 'tentacle';
+  extra: 'none' | 'bow' | 'flower' | 'sail';
+  mark: 'none' | 'hearts' | 'stars' | 'patch';
+  cheeks: 'blush' | 'puffy' | 'freckles';
+}
+
 export interface Species {
   id: string;
   name: string;
@@ -26,14 +40,16 @@ export interface Species {
   belly: string;
   accent: string;
   glow: string;
-  ears: 'none' | 'cat' | 'bunny' | 'round' | 'antenna' | 'horns' | 'antlers';
-  /** Overall build: blob, four-legged with a head, long neck, stacked, tall, segmented, shelled, tentacled. */
+  ears: 'none' | 'cat' | 'bunny' | 'round' | 'antenna' | 'horns' | 'antlers' | 'floppy' | 'unicorn' | 'ram' | 'crown' | 'bulb' | 'coil' | 'moth' | 'leaf' | 'finEars';
+  /** Overall build: blob, four-legged with a head, long neck, stacked, tall, segmented, shelled, tentacled, and the newer ones. */
   plan: Plan;
+  /** Extras (from generator version 7: older critters, and pets made from them, have none). */
+  parts?: Parts;
   deco: { crest: boolean; snoot: boolean; whiskers: boolean; collar: boolean; stripes: boolean };
   /** Its favourite little idle acts. */
   acts: Act[];
   voice: Voice;
-  tail: 'none' | 'puff' | 'long' | 'fin';
+  tail: 'none' | 'puff' | 'long' | 'fin' | 'curly' | 'spade' | 'ribbon' | 'lantern' | 'fan';
   wings: boolean;
   eyes: number;
   eyeSize: number;
@@ -85,7 +101,7 @@ const SPECIAL_HINTS: Record<Special, string> = {
 };
 
 /** Generate the creature roster for a planet. */
-export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: number): Species[] {
+export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: number, version: number): Species[] {
   const list: Species[] = [];
   if (planet.type.fauna === 'none') return list;
   const waterOk = planet.hasLiquid && planet.type.water?.kind === 'water';
@@ -146,6 +162,7 @@ export function makeSpecies(planet: Planet, rng: Rng, special: Special, tier: nu
       hint: [HINTS[behavior], SPECIAL_HINTS[sp]].filter(Boolean).join(' '),
     });
     shapeBody(list[list.length - 1], r.fork('body'));
+    if (version >= 7) dressUp(list[list.length - 1], r.fork('parts'));
   });
   if (planet.type.polarCaps) for (const s of list) if (s.behavior === 'grazer' && rng.chance(0.4)) s.biomes = ['polar', 'low'];
   // every creature lives somewhere this world really has (its field notes say where, so that had better exist)
@@ -202,22 +219,105 @@ function shapeBody(s: Species, r: Rng) {
   s.voice = s.behavior === 'giant' ? 'honk' : s.size < 0.5 ? r.pick(['squeak', 'chirp', 'trill'] as Voice[]) : r.pick(['chirp', 'boop', 'trill', 'squeak'] as Voice[]);
 }
 
+/** Bodies from generator version 7 on: about half of each kind of critter gets one, the rest stay with the older ones. */
+const NEW_PLANS: Record<Behavior, Plan[]> = {
+  grazer: ['fluff', 'fluff', 'chick', 'snail', 'dragon', 'stilt', 'mushroom'],
+  curious: ['chick', 'chick', 'mushroom', 'fluff', 'stilt', 'dragon'],
+  skittish: ['chick', 'stilt', 'fluff', 'mushroom'],
+  flyer: ['puffer', 'jelly', 'jelly', 'dragon', 'chick'],
+  swimmer: ['jelly', 'puffer', 'jelly'],
+  giant: ['dragon', 'dragon', 'mushroom', 'fluff', 'snail', 'stilt'],
+};
+
+/** Give a critter a newer body perhaps, and extras either way. (From its own stream of numbers: nothing else changes.) */
+function dressUp(s: Species, r: Rng) {
+  const swim = s.gait === 'swim';
+  const float = s.gait === 'float';
+  const ground = !swim && !float;
+  if (r.chance(0.55)) {
+    s.plan = r.pick(NEW_PLANS[s.behavior]);
+    if (ground) {
+      switch (s.plan) {
+        case 'chick': s.legs = 2; break;
+        case 'fluff': if (s.gait === 'walk') s.legs = 4; else s.legs = 0; break;
+        case 'snail': s.gait = 'walk'; s.legs = 0; s.speed *= 0.55; break;
+        case 'dragon': case 'stilt': s.gait = 'walk'; s.legs = 4; break;
+        case 'mushroom': s.legs = s.gait === 'walk' ? 2 : 0; break;
+      }
+    }
+    if (s.acts.includes('roll')) s.acts = s.acts.map((a) => (a === 'roll' ? 'wiggle' : a));
+  }
+  const p: Parts = {
+    hair: 'none', mouth: 'smile', eyeStyle: 'round', wings: 'plain', feet: 'plain', arms: 'none', extra: 'none', mark: 'none', cheeks: 'blush',
+  };
+  const plan = s.plan;
+  // ears and antennae, in far more kinds
+  if (!swim && plan !== 'mushroom') {
+    if (plan === 'snail') s.ears = r.pick(['bulb', 'antenna', 'coil'] as const);
+    else if (plan === 'jelly') s.ears = r.pick(['none', 'none', 'bulb'] as const);
+    else if (plan === 'puffer') s.ears = r.pick(['none', 'none', 'finEars', 'coil', 'bulb'] as const);
+    else if (plan === 'dragon') s.ears = r.pick(['horns', 'horns', 'ram', 'unicorn', 'finEars'] as const);
+    else if (r.chance(0.65)) s.ears = r.pick(['cat', 'bunny', 'round', 'floppy', 'floppy', 'unicorn', 'ram', 'bulb', 'bulb', 'coil', 'moth', 'moth', 'leaf', 'finEars', 'antenna', 'crown'] as const);
+  } else if (swim && plan === 'jelly') s.ears = 'none';
+  else if (swim && r.chance(0.5)) s.ears = r.pick(['finEars', 'bulb', 'none'] as const);
+  else if (plan === 'mushroom') s.ears = 'none';
+  // tails
+  if (plan === 'dragon') s.tail = 'spade';
+  else if (plan === 'chick') s.tail = r.pick(['fan', 'fan', 'puff', 'none'] as const);
+  else if (plan === 'puffer') s.tail = 'fin';
+  else if (plan === 'mushroom' || plan === 'jelly' || plan === 'snail') s.tail = 'none';
+  else if (!swim && r.chance(0.55)) s.tail = r.pick(['curly', 'curly', 'spade', 'ribbon', 'lantern', 'fan', 'puff', 'long'] as const);
+  else if (swim && r.chance(0.3)) s.tail = 'lantern';
+  // wings: a flyer always has them, and now and then a little ground critter does too
+  if (plan === 'dragon') { s.wings = true; p.wings = 'dragon'; }
+  else if (plan === 'puffer' || plan === 'jelly') s.wings = false;
+  else if (float) p.wings = r.pick(['butterfly', 'butterfly', 'dragonfly', 'feather', 'plain'] as const);
+  else if (ground && s.behavior !== 'giant' && plan !== 'snail' && plan !== 'fluff' && r.chance(0.15)) { s.wings = true; p.wings = r.pick(['butterfly', 'feather', 'dragonfly'] as const); }
+  // heads and faces
+  if (plan === 'chick') p.mouth = r.chance(0.8) ? 'beak' : 'smile';
+  else p.mouth = r.pick(['smile', 'smile', 'cat', 'cat', 'open', 'buck'] as const);
+  p.eyeStyle = s.eyes === 1 ? r.pick(['round', 'sparkle'] as const) : r.pick(['round', 'round', 'sparkle', 'sparkle', 'sleepy', 'lash'] as const);
+  p.cheeks = r.pick(['blush', 'blush', 'blush', 'puffy', 'freckles'] as const);
+  if (plan !== 'mushroom' && plan !== 'jelly' && plan !== 'puffer' && !swim && r.chance(0.42)) {
+    p.hair = plan === 'fluff' ? r.pick(['tuft', 'sprout'] as const) : r.pick(['tuft', 'tuft', 'spikes', 'mane', 'tendrils', 'tendrils', 'sprout'] as const);
+  }
+  // limbs
+  if (plan === 'chick') p.feet = 'duck';
+  else if (plan === 'dragon' || plan === 'fluff' || plan === 'quad' || plan === 'longneck') p.feet = r.pick(['paws', 'paws', 'plain'] as const);
+  else if (s.legs) p.feet = r.pick(['plain', 'paws', 'boots', 'duck'] as const);
+  if (ground && (plan === 'blob' || plan === 'mushroom')) p.arms = r.pick(['none', 'stubby', 'stubby', 'tentacle'] as const);
+  else if (swim && plan === 'blob') p.arms = r.pick(['none', 'tentacle'] as const);
+  // little extras
+  if (r.chance(0.3) && plan !== 'jelly' && plan !== 'puffer') {
+    p.extra = plan === 'snail' || plan === 'mushroom' || plan === 'fluff' ? r.pick(['bow', 'flower'] as const) : r.pick(['bow', 'flower', 'sail'] as const);
+  }
+  if (plan !== 'jelly' && plan !== 'puffer' && plan !== 'snail' && plan !== 'fluff' && plan !== 'mushroom' && r.chance(0.3)) {
+    p.mark = r.pick(['hearts', 'stars', 'patch'] as const);
+    if (p.mark !== 'patch') s.spots = false;
+  }
+  if (plan === 'dragon') s.deco.crest = s.deco.snoot = true;
+  // (these don't show any spots or tails, so their field notes shouldn't mention them)
+  if (plan === 'puffer' || plan === 'jelly' || plan === 'snail' || plan === 'fluff' || plan === 'mushroom') s.spots = false;
+  if (plan === 'segmented' || plan === 'octo') s.tail = 'none';
+  s.parts = p;
+}
+
 /** Halloween restyle: grazers become walking pumpkins, curious ones ghosts, flyers bats, the rest fanged little monsters. */
 function spookify(s: Species, r: Rng) {
   s.name = spookyName(r);
   s.spots = false;
   switch (s.behavior) {
     case 'grazer':
-      Object.assign(s, { form: 'pumpkin', plan: 'blob', acts: ['wiggle', 'spin', 'sit'], shape: 'ball', color: r.pick(['#ff9a3c', '#ffa94d', '#f5822a', '#f4efe4']), ears: 'none', tail: 'none', eyes: 2, glowEyes: '#ffd84a' });
+      Object.assign(s, { form: 'pumpkin', plan: 'blob', wings: false, parts: undefined, acts: ['wiggle', 'spin', 'sit'], shape: 'ball', color: r.pick(['#ff9a3c', '#ffa94d', '#f5822a', '#f4efe4']), ears: 'none', tail: 'none', eyes: 2, glowEyes: '#ffd84a' });
       if (s.gait === 'hop') s.legs = 0;
       s.hint = s.hint.replace('Grazes in herds', 'Waddles about in pumpkin patches');
       break;
     case 'curious':
-      Object.assign(s, { form: 'ghost', plan: 'blob', acts: ['spin', 'wiggle', 'look'], voice: 'boop', nightOwl: true, gait: 'float', legs: 0, shape: 'egg', color: '#f6f2ff', belly: '#ffffff', ears: 'none', tail: 'none', eyes: 2, eyeSize: r.range(1.2, 1.5) });
+      Object.assign(s, { form: 'ghost', plan: 'blob', wings: false, parts: undefined, acts: ['spin', 'wiggle', 'look'], voice: 'boop', nightOwl: true, gait: 'float', legs: 0, shape: 'egg', color: '#f6f2ff', belly: '#ffffff', ears: 'none', tail: 'none', eyes: 2, eyeSize: r.range(1.2, 1.5) });
       s.hint = s.hint.replace('Friendly and curious', 'A friendly little ghost') + ' Naps by day, floats about at night.';
       break;
     case 'flyer':
-      Object.assign(s, { form: 'bat', plan: 'blob', acts: ['loop', 'spin', 'wiggle'], voice: 'squeak', nightOwl: true, shape: 'ball', color: r.pick(['#5a4282', '#4a3570', '#634590']), belly: '#7a63a8', ears: 'cat', tail: 'none', eyes: 2, fangs: true, glowEyes: r.pick(['#ffd84a', '#ff7a7a', '#9dff7a']) });
+      Object.assign(s, { form: 'bat', plan: 'blob', wings: true, parts: undefined, acts: ['loop', 'spin', 'wiggle'], voice: 'squeak', nightOwl: true, shape: 'ball', color: r.pick(['#5a4282', '#4a3570', '#634590']), belly: '#7a63a8', ears: 'cat', tail: 'none', eyes: 2, fangs: true, glowEyes: r.pick(['#ffd84a', '#ff7a7a', '#9dff7a']) });
       s.hint = 'Flaps about on leathery wings after dark.';
       break;
     case 'giant':

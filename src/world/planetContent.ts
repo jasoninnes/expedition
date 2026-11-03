@@ -42,11 +42,11 @@ export class PlanetContent {
   mist: Mist | null = null;
   ctx!: CreatureContext;
 
-  constructor(readonly planet: Planet, rng: Rng, special: Special, tier: number, landmarkKinds: LandmarkKind[]) {
+  constructor(readonly planet: Planet, rng: Rng, special: Special, tier: number, landmarkKinds: LandmarkKind[], version: number) {
     this.flora = new FloraField(planet, rng.fork('flora'));
     planet.group.add(this.flora.group);
 
-    this.species = makeSpecies(planet, rng.fork('species'), special, tier);
+    this.species = makeSpecies(planet, rng.fork('species'), special, tier, version);
     for (const sp of this.species) {
       const r = rng.fork(sp.id);
       for (let g = 0; g < sp.groups; g++) {

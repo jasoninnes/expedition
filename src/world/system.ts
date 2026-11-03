@@ -35,6 +35,7 @@ function gatedOutward(types: PlanetType['id'][], rng: Rng) {
  * Version 4 brings different stars, and black holes bathe most of their worlds in radiation.
  * Version 5 adds greenhouse and barren worlds, after your first system.
  * Version 6 keeps black holes to one radioactive world, and away from gardens, oceans and ice. No system has two of a kind any more.
+ * Version 7 brings new critter bodies and parts, on every kind of world.
  */
 function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): PlanetType['id'][] {
   if (kind === 'blackHole' && version >= 6) {
@@ -65,7 +66,7 @@ function pickTypes(rng: Rng, version: number, number: number, kind: StarKind): P
 }
 
 /** The current generator version (saved with each expedition, so older saves keep the systems they had). */
-export const SYSTEM_VERSION = 6;
+export const SYSTEM_VERSION = 7;
 
 /** The whole generated solar system. */
 export class SolarSystem {
@@ -136,7 +137,7 @@ export class SolarSystem {
         aurora: type.polarCaps && fr.chance(0.6),
       });
       const kinds = pickLandmarks(type.id, enabled, pr.fork('lmkinds'), 3, usedKinds);
-      this.contents.push(new PlanetContent(planet, pr.fork('content'), specials.get(type.id)!, tier, kinds));
+      this.contents.push(new PlanetContent(planet, pr.fork('content'), specials.get(type.id)!, tier, kinds, this.version));
     }
     this.station = new Station(this.planets[1]);
     this.scene.add(this.station.group);

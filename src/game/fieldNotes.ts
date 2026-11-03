@@ -1,7 +1,7 @@
 import type { SolarSystem } from '../world/system';
 import type { Planet } from '../world/planet';
 import type { Biome, PlanetType } from '../world/planetTypes';
-import type { Species } from '../world/creatures';
+import type { Parts, Species } from '../world/creatures';
 import { isStone, type LandmarkKind, type Landmark, type RareFloraSpecies } from '../world/landmarks';
 import type { Progress } from './progress';
 import { itemById } from './items';
@@ -75,21 +75,34 @@ function looks(s: Species): string {
   if (s.eyes === 1) bits.push('one big eye');
   if (s.eyes === 3) bits.push('three eyes');
   if (s.glowEyes && s.form !== 'pumpkin') bits.push('glowing eyes');
-  const ears: Record<string, string> = { cat: 'pointy ears', bunny: 'long floppy ears', round: 'round ears', antenna: 'bobbly antennae', horns: 'little horns' };
+  const body: Partial<Record<Species['plan'], string>> = { chick: 'a round, birdy body', puffer: 'a puffed-up, spiky body', jelly: 'a see-through bell with long ribbons', snail: 'a spiral shell on its back', dragon: 'a tiny dragon\'s build', mushroom: 'a big spotted cap', stilt: 'very long, thin legs', fluff: 'a thick coat of wool' };
+  if (body[s.plan]) bits.push(body[s.plan]!);
+  const ears: Record<string, string> = { cat: 'pointy ears', bunny: 'long floppy ears', round: 'round ears', antenna: 'bobbly antennae', horns: 'little horns', floppy: 'droopy ears', unicorn: 'a single spiral horn', ram: 'curly horns', crown: 'what looks a lot like a crown', bulb: 'glowing antennae', coil: 'springy antennae', moth: 'feathery antennae', leaf: 'leafy ears', finEars: 'finny ears' };
   if (ears[s.ears]) bits.push(ears[s.ears]);
+  const hair: Partial<Record<Parts['hair'], string>> = { tuft: 'a tuft of hair', spikes: 'spiky hair', mane: 'a big fluffy mane', tendrils: 'wiggly tentacle hair', sprout: 'a little sprout on its head' };
+  if (s.parts && hair[s.parts.hair]) bits.push(hair[s.parts.hair]!);
   if (s.fangs) bits.push('tiny fangs');
-  if (s.wings && s.form !== 'ghost') bits.push(s.form === 'bat' ? 'leathery wings' : 'fluttery wings');
+  const wings: Record<Parts['wings'], string> = { plain: 'fluttery wings', butterfly: 'butterfly wings', dragonfly: 'clear, buzzing wings', feather: 'feathery wings', dragon: 'stubby dragon wings' };
+  if (s.wings && s.form !== 'ghost') bits.push(s.form === 'bat' ? 'leathery wings' : wings[s.parts?.wings ?? 'plain']);
   if (s.tail === 'puff') bits.push('a puffball tail');
   if (s.tail === 'long') bits.push('a long tail');
+  const tails: Partial<Record<Species['tail'], string>> = { curly: 'a curly tail', spade: 'a spade-tipped tail', ribbon: 'a tail tied in a bow', lantern: 'a glowing lantern on its tail', fan: 'a fan of a tail' };
+  if (tails[s.tail]) bits.push(tails[s.tail]!);
   if (s.spots) bits.push(s.glowSpots ? 'glowing spots' : 'spots');
   return bits.length ? bits.slice(0, 4).join(', ') : 'a round, squishy body';
 }
 
 function movement(s: Species): string {
   if (s.form === 'ghost') return 'Floats just above the ground';
+  if (s.plan === 'jelly' && s.gait === 'float') return 'Drifts through the air, pulsing gently';
+  if (s.plan === 'puffer' && s.gait === 'float') return 'Bobs through the air like a balloon';
   if (s.gait === 'float') return 'Flutters through the air';
   if (s.gait === 'swim') return 'Swims, and leaps when happy';
   if (s.gait === 'hop') return 'Bounces along';
+  if (s.plan === 'snail') return 'Glides along, in no hurry at all';
+  if (s.plan === 'octo') return 'Ambles along on its tentacles';
+  if (s.plan === 'segmented') return 'Ripples along the ground';
+  if (s.legs === 0) return 'Shuffles along';
   return `Walks on ${s.legs} legs`;
 }
 

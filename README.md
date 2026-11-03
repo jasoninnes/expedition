@@ -43,7 +43,7 @@ Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the
 - `src/main.ts`: game state machine (pilot / interior / on foot), camera, HUD, economy
 - `src/world/`: planet terrain (cube-sphere + noise, biomes, LOD), flora, creatures, landmarks, station, sky, system generation
 - `src/ship/`: ship model, flight/landing/docking/autopilot, walkable interior
-- `src/world/creatureRig.ts`: creature bodies built from body plans (blob, quad, long neck, stacked, tall, segmented, shell, tentacles) and the shared animator with idle acts
+- `src/world/creatureRig.ts`: creature bodies built from body plans (blob, quad, long neck, stacked, tall, segmented, shell, tentacles, chick, puffer, jelly, snail, dragon, mushroom, stilt-legged, woolly) and the shared animator with idle acts; `src/world/creatureParts.ts`: their extras (hair, fancy wings and tails, feet, arms, markings)
 - `src/world/events.ts`: rare events on planets (reported on the star chart, or surprises while exploring) and the event manager; `src/world/spaceEvents.ts`: rare events out in space (surprises turn up ahead of the ship while travelling)
 - `src/ship/pet.ts`: ship pets (up to 20, up to 4 of them swimmers in the aquarium): wander between rooms on a waypoint graph, follow you, nap, get petted and fed
 - `src/player/walker.ts`: interior and spherical-gravity surface walking + jetpack
