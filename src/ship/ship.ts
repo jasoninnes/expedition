@@ -130,6 +130,29 @@ export class Ship {
   /** A world's buildings, for flying into (from Game: this doesn't know what's on a planet). */
   buildingsOn: ((p: Planet) => { cyls: BuildingCyl[]; spheres: { c: THREE.Vector3; r: number }[] } | null) | null = null;
 
+  /** Big solid things out in space (and the odd one in the sky): from Game, in world space. */
+  solidsNear: (() => { c: THREE.Vector3; r: number }[]) | null = null;
+
+  /** Rogue planets, giant turtles and so on are solid: the ship bounces off them. */
+  private dodgeSolids() {
+    const list = this.solidsNear?.();
+    if (!list?.length) return;
+    const group = this.frameGroup(this.frame);
+    group.updateMatrixWorld();
+    const pos = this.root.position;
+    for (const s of list) {
+      const c = group.worldToLocal(s.c.clone());
+      const rel = _v.copy(pos).sub(c);
+      const dd = rel.length();
+      const reach = s.r + SHIP_CLEARANCE;
+      if (dd >= reach || dd < 0.01) continue;
+      rel.divideScalar(dd);
+      pos.copy(c).addScaledVector(rel, reach);
+      const vn = this.vel.dot(rel);
+      if (vn < 0) { this.vel.addScaledVector(rel, -vn * 1.3); if (vn < -15) this.events.push('bump'); }
+    }
+  }
+
   /** Buildings stop the ship: out sideways off a wall, or back up off a roof. */
   private dodgeBuildings(p: Planet) {
     const b = this.buildingsOn?.(p);
@@ -567,6 +590,7 @@ export class Ship {
       }
     }
     if (p && this.state === 'flying') this.dodgeBuildings(p);
+    if (this.state === 'flying') this.dodgeSolids();
     const st = this.station;
     if (st && this.state === 'flying') {
       for (const c of st.colliders) {

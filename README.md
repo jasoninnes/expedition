@@ -20,7 +20,7 @@ These are the defaults. Every keyboard control can be remapped on the Controls t
 | **Flying** | Mouse steer (on autopilot, mouse looks around the ship) · W/S or ↑/↓ forward/back · A/D or ←/→ strafe · Space/C up/down · either Shift boost · L land/dock/take off · T target · R autopilot · M star chart (click a world, then L to engage autopilot; only from the pilot seat or the chart beside it) · E get up |
 | **In the ship** | WASD or arrow keys walk · E use stations (pilot seat, star chart, science station, galley hydroponics, bed, photo wall, cargo, suit locker, airlock, light switches in the cockpit and airlock, Bio Reconstructor) · near a pet: E pet, B give a Snack Berry, hold Q to release |
 | **On foot** | WASD or arrow keys · either Shift sprint · C crouch · Space jump, hold for jetpack · E board ship · B drop bait · R recall ship |
-| **Camera** | Hold right-click or tap H to frame · left-click or E to snap · wheel, trackpad scroll or pinch, or Q/Z to zoom · F for the UV filter · works aboard too, through the windows |
+| **Camera** | Hold right-click or tap H to frame · left-click or Enter to snap · E still works on whatever you're next to (it lowers the camera first) · wheel, trackpad scroll or pinch, or Q/Z to zoom · F for the UV filter · works aboard too, through the windows |
 | **View** | V first/third person (on foot and inside the ship; remembered) · wheel, trackpad scroll or pinch for camera distance · framing a photo is always first person |
 | **Other** | Tab camera roll · N music · Esc closes the open window, or pauses when none is open |
 

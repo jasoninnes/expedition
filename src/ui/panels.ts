@@ -95,7 +95,7 @@ const notesPrompt = (what: string) => el(`<div class="fn-empty">📖<br/>Click $
 export function rollTab(g: Game, body: HTMLElement, canSell: boolean) {
   const roll = g.progress.roll;
   if (!roll.length) {
-    body.appendChild(el(`<div class="empty">Your camera roll is empty.<br/>Land on a planet, hold ${K('Right-click')} or tap ${KB('camera')} to frame a shot, and ${K('Left-click')} or ${KB('use')} to snap!</div>`));
+    body.appendChild(el(`<div class="empty">Your camera roll is empty.<br/>Land on a planet, hold ${K('Right-click')} or tap ${KB('camera')} to frame a shot, and ${K('Left-click')} or ${KB('snap')} to snap!</div>`));
     return;
   }
   const { main, side } = splitPane(body);
@@ -395,7 +395,7 @@ export function helpTab(body: HTMLElement, note = '') {
     <div class="ctl-row"><span class="ctl-label">Sensitivity</span><input class="sens" type="range" min="0.2" max="3" step="0.05"/><span class="sens-val"></span></div>
     <div class="ctl-row"><span class="ctl-label">Look · steer</span>${K('Mouse')}</div>
     <div class="ctl-row"><span class="ctl-label">Frame a photo (hold, or tap ${KB('camera')})</span>${K('Right-click')}</div>
-    <div class="ctl-row"><span class="ctl-label">Snap (or ${KB('use')})</span>${K('Left-click')}</div>
+    <div class="ctl-row"><span class="ctl-label">Snap (or ${KB('snap')})</span>${K('Left-click')}</div>
     <div class="ctl-row"><span class="ctl-label">Zoom (also the keys above) · camera distance</span>${K('Wheel')}</div>
     <div class="ctl-row"><span class="ctl-label">Close window · pause</span>${K('Esc')}</div>
   </div>`);

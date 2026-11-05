@@ -239,6 +239,7 @@ export class Game {
     });
     this.ship = new Ship(this.sys, this.scene);
     this.ship.buildingsOn = (p) => this.sys.contents[p.index].obstacles;
+    this.ship.solidsNear = () => this.events?.solids() ?? [];
     this.events = new EventManager(this.sys.planets, {
       scene: this.scene,
       contentOf: (p) => this.sys.contents[p.index],
@@ -327,7 +328,7 @@ export class Game {
       <p class="brief-lead">You are a <b>researcher</b> exploring a brand-new star system. We need to learn all about its planets and the creatures who live there. But we don't want to hurt them! You'll do your research by <b>taking pictures</b>. 📷</p>
       <div class="brief-steps">
         <div><span>🚀</span><div><b>Fly</b> to a planet and land. Take the pilot seat with ${KB('use')} and pick a world on the star chart (${KB('map')}).</div></div>
-        <div><span>📸</span><div><b>Photograph</b> creatures, rare plants, landmarks and views. Hold ${K('Right-click')} or tap ${KB('camera')} to frame, ${K('Left-click')} or ${KB('use')} to snap.</div></div>
+        <div><span>📸</span><div><b>Photograph</b> creatures, rare plants, landmarks and views. Hold ${K('Right-click')} or tap ${KB('camera')} to frame, ${K('Left-click')} or ${KB('snap')} to snap.</div></div>
         <div><span>🏠</span><div><b>Fly home</b> to the station to sell your photos and fill in your <b>catalog</b>.</div></div>
         <div><span>🛍️</span><div><b>Buy gear</b> like suits, lenses and upgrades to reach new worlds and new critters.</div></div>
       </div>
@@ -687,7 +688,9 @@ export class Game {
     this.setFov(this.framing ? 60 / this.zoom : this.thirdPerson ? 70 : 75, dt);
     this.camera.updateMatrixWorld();
     document.getElementById('speedlines')!.style.opacity = '0';
-    if (this.framing) { this.focused = null; this.updateDismiss(null, dt); return; }
+    // (with the camera up from the camera key, the use key still works on whatever you're next to: it lowers the camera first)
+    const reach = this.framing && this.cameraUp && this.input.hit('use');
+    if (this.framing && !reach) { this.focused = null; this.updateDismiss(null, dt); return; }
 
     // interactable in focus (in third person: whatever is ahead of the explorer in the camera's heading)
     const fwdLocal = new THREE.Vector3(0, 0, -1).applyQuaternion(look);
@@ -705,6 +708,10 @@ export class Game {
       if (ang > 0.7) continue;
       const score = d + ang * 3;
       if (score < bestScore) { bestScore = score; best = it; }
+    }
+    if (reach) {
+      if (!best) { this.focused = null; this.updateDismiss(null, dt); return; }
+      this.cameraUp = this.framing = false;
     }
     this.focused = best;
     if (best && this.input.hit('use')) best.action();
@@ -1335,7 +1342,7 @@ export class Game {
       this.progress.tips.add(tip);
       this.ui.toast(`Welcome to ${p.name}! 🌍`, true);
       setTimeout(() => this.ui.toast('📷 Take pictures of creatures, exotic sights, and special discoveries!', false, 6000), 1500);
-      setTimeout(() => this.spine('frame', `Hold ${K('Right-click')} or tap ${KB('camera')} to frame a shot, ${K('Left-click')} or ${KB('use')} to snap. Bring photos home to sell!`), 4000);
+      setTimeout(() => this.spine('frame', `Hold ${K('Right-click')} or tap ${KB('camera')} to frame a shot, ${K('Left-click')} or ${KB('snap')} to snap. Bring photos home to sell!`), 4000);
     }
   }
 
@@ -1399,11 +1406,11 @@ export class Game {
 
     // board ship from anywhere close to the hull
     let nearShip = false;
-    if (ship.planet === p && ship.state === 'landed' && !this.framing) {
+    if (ship.planet === p && ship.state === 'landed' && (!this.framing || this.cameraUp)) {
       nearShip = ship.near(this.surf.pos, 5);
-      if (nearShip && i.hit('use')) { this.enterShip(); return; }
+      if (nearShip && i.hit('use')) { this.cameraUp = this.framing = false; this.enterShip(); return; }
     }
-    this.ui.prompt(nearShip ? `${KB('use')} Board ship` : null);
+    this.ui.prompt(nearShip && !this.framing ? `${KB('use')} Board ship` : null);
 
     // camera: first person while framing a photo (or in first-person view), otherwise behind the explorer
     const eye = new THREE.Vector3();
@@ -1468,7 +1475,7 @@ export class Game {
         if (this.progress.has('uvFilter')) { this.uvFilter = !this.uvFilter; audio.blip(true); }
         else { audio.error(); this.ui.toast('You need a UV Filter (station shop)'); }
       }
-      if (i.lmbPressed || i.hit('use')) this.snap();
+      if (i.lmbPressed || i.hit('snap')) this.snap();
     } else if (i.lmbPressed && this.mode === 'onfoot') {
       this.ui.toast(`Hold ${K('Right-click')} or tap ${KB('camera')} to raise your camera`);
     }
@@ -1843,7 +1850,7 @@ export class Game {
       ui.hint(`${ship.autopilot ? `${K('Mouse')} look around · ` : ''}${KB('map')} star chart · ${KB('target')} target · ${KB('autopilot')} autopilot · ${KB('boost')} boost · ${getUp}`);
     } else if (this.framing) {
       if (this.mode === 'interior') ui.prompt(null);
-      ui.hint(`${K('Left-click')}/${KB('use')} snap · ${K('Wheel')}/${KB('zoomIn')}/${KB('zoomOut')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}${this.cameraUp ? ` · ${KB('camera')} lower camera` : ''}`);
+      ui.hint(`${K('Left-click')}/${KB('snap')} snap · ${K('Wheel')}/${KB('zoomIn')}/${KB('zoomOut')} zoom${this.progress.has('uvFilter') ? ` · ${KB('uv')} UV` : ''}${this.cameraUp ? ` · ${KB('camera')} lower camera` : ''}`);
     } else if (this.mode === 'interior') {
       ui.prompt(this.focused ? this.focused.label() : null);
       ui.hint(`${K(controls.moveLabel())} walk · ${KB('use')} interact · ${K('RMB')}/${KB('camera')} camera · ${KB('map')} star chart · ${KB('roll')} photos · ${KB('view')} view`);
@@ -1860,7 +1867,9 @@ export class Game {
       const status = !ev || rated ? '' : ev.isNew ? 'NEW!  ' : ev.tags.includes('Duplicate') ? 'Duplicate  ' : '';
       ui.text('vf-name', ev?.primary ? (known ? ev.primary.name : '???') : ev ? [ev.title, ...ev.scenery.map((h) => h.label)].filter(Boolean).join(' · ') : '');
       ui.text('vf-stars', rated ? '★'.repeat(ev!.stars) + '☆'.repeat(3 - ev!.stars) : '');
-      ui.text('vf-tags', ev ? `${this.previewFills ? '📋 Fills a request!  ' : ''}${rated ? ev.tags.join(' · ') + '  ' : status}≈ ✦${ev.value}` : '');
+      // (a value only once something's actually framed: a subject, a sight, a pet. Not for an empty landscape or the cabin)
+      const target = !!ev && (rated || ev.scenery.length > 0 || ev.facts.includes('photoWall'));
+      ui.text('vf-tags', target ? `${this.previewFills ? '📋 Fills a request!  ' : ''}${rated ? ev!.tags.join(' · ') + '  ' : status}≈ ✦${ev!.value}` : this.previewFills ? '📋 Fills a request!' : '');
       ui.text('vf-zoom', `${this.zoom.toFixed(1)}×`);
       ui.text('vf-filter', this.uvFilter && this.progress.has('uvFilter') ? '🟣 UV' : '');
       ui.text('vf-film', `📷 ${pr.rollMax - pr.roll.length} left`);
@@ -2148,7 +2157,9 @@ export class Game {
     const cam = info && p ? { ...info, clear } : null;
     // space events: from anywhere, as long as no planet (or the sun) is in the way
     const spaceCam: CamInfo = { world: camPos.clone(), local: null, up: new THREE.Vector3(0, 1, 0), night: false, clearSpace: (w) => clear(w) && !bodyBlocks(this.sys.planets, camPos, w) };
-    const seen = [...(p && cam ? this.events.seen(this.camera, p, cam) : []), ...this.events.seenSpace(this.camera, spaceCam)];
+    // planet events: from that planet, or from anywhere else they're in view (another world, or out in space)
+    const camAt = (q: Planet): CamInfo => (q === p && cam ? { ...cam, here: true } : { ...this.camInfo(q)!, clear: (w) => clear(w) && !bodyBlocks(this.sys.planets, camPos, w, q) });
+    const seen = [...this.events.seen(this.camera, camAt), ...this.events.seenSpace(this.camera, spaceCam)];
     const events = seen.map((e) => ({ id: e.id, name: e.info.name, label: `${e.info.icon} ${e.info.name}`, base: e.info.base }));
     const station = { c: this.sys.station.group.position, r: 170 };
     return { planets: this.sys.planets, shipWorld, blockers, events, sight, pets, station, wasOutside: !!this.lastEval?.outside };

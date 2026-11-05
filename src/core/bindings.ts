@@ -2,7 +2,7 @@
 
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'up' | 'down' | 'boost'
-  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll' | 'dismiss' | 'zoomIn' | 'zoomOut' | 'camera';
+  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll' | 'dismiss' | 'zoomIn' | 'zoomOut' | 'camera' | 'snap';
 
 /** Every action, grouped and described for the controls screen. */
 export const ACTIONS: { id: Action; label: string; group: string }[] = [
@@ -13,13 +13,14 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
   { id: 'up', label: 'Jump · jetpack (hold) · fly up · take off', group: 'Moving' },
   { id: 'down', label: 'Crouch · fly down', group: 'Moving' },
   { id: 'boost', label: 'Sprint · boost (or right Shift)', group: 'Moving' },
-  { id: 'use', label: 'Interact · board ship · get up · snap photo', group: 'Actions' },
+  { id: 'use', label: 'Interact · board ship · get up', group: 'Actions' },
   { id: 'land', label: 'Land · dock · engage autopilot on the star chart', group: 'Actions' },
   { id: 'exit', label: 'Step outside (from the pilot seat)', group: 'Actions' },
   { id: 'target', label: "Target what you're looking at", group: 'Actions' },
   { id: 'autopilot', label: 'Autopilot · recall ship (with beacon)', group: 'Actions' },
   { id: 'bait', label: 'Drop bait', group: 'Actions' },
   { id: 'camera', label: 'Raise · lower camera', group: 'Actions' },
+  { id: 'snap', label: 'Snap a photo (while framing)', group: 'Actions' },
   { id: 'uv', label: 'UV filter (while framing)', group: 'Actions' },
   { id: 'zoomIn', label: 'Zoom in (while framing)', group: 'Actions' },
   { id: 'zoomOut', label: 'Zoom out (while framing)', group: 'Actions' },
@@ -33,11 +34,11 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'Space', down: 'KeyC', boost: 'ShiftLeft',
-  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ', zoomIn: 'KeyQ', zoomOut: 'KeyZ', camera: 'KeyH',
+  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ', zoomIn: 'KeyQ', zoomOut: 'KeyZ', camera: 'KeyH', snap: 'Enter',
 };
 
 /** Second keys, so either hand can do the moving: each works unless you've given it another job. */
-const ALTERNATES: Partial<Record<Action, string>> = { forward: 'ArrowUp', back: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', boost: 'ShiftRight' };
+const ALTERNATES: Partial<Record<Action, string>> = { forward: 'ArrowUp', back: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', boost: 'ShiftRight', snap: 'NumpadEnter' };
 
 /** Zooming only happens while framing and releasing a pet only while not, so these can share a key. */
 const canShare = (a: Action, b: Action) => (a === 'dismiss' && (b === 'zoomIn' || b === 'zoomOut')) || (b === 'dismiss' && (a === 'zoomIn' || a === 'zoomOut'));

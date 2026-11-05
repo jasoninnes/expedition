@@ -89,6 +89,13 @@ abstract class SpaceEvent extends RareEvent {
     if (this.g.visible) this.update(dt, t, cam, u);
   }
 
+  /** A sphere of the event (in its own frame), in world space, grown or shrunk along with it. */
+  protected solid(from: THREE.Object3D, x: number, y: number, z: number, r: number) {
+    return { c: from.localToWorld(new THREE.Vector3(x, y, z)), r: r * this.g.scale.x };
+  }
+  /** (only once it's properly there: nothing to bump into while it's fading in or out) */
+  protected get solidNow() { return this.g.visible && this.fade > 0.3; }
+
   /** Is a thing at `world` (radius `r`) in the shot: there, in frame, big enough, and in plain view? */
   protected sees(camera: THREE.Camera, cam: CamInfo, world: THREE.Vector3, r: number, minSize = 0.05, margin = 1): boolean {
     if (this.fade < 0.5 || !this.g.visible) return false;
@@ -179,6 +186,8 @@ class AsteroidDrift extends SpaceEvent {
     this.g.rotation.y += dt * 0.01;
   }
   seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 500, 0.1); }
+  /** (the bigger rocks) */
+  solids() { return this.solidNow ? this.rocks.filter((k) => k.m.scale.y > 18).map((k) => ({ c: k.m.getWorldPosition(new THREE.Vector3()), r: k.m.scale.x * this.g.scale.x })) : []; }
 }
 
 // ---------------------------------------------------------------- supernova (far away)
@@ -253,6 +262,11 @@ class WhalePod extends SpaceEvent {
     }
   }
   seen(camera: THREE.Camera, cam: CamInfo) { return this.count(camera, cam, this.whales.map((k) => k.w), 110, 0.035) >= 2; }
+  /** Each whale's body, front and back (in the whale's own units: it's scaled up a lot). */
+  solids() {
+    if (!this.solidNow) return [];
+    return this.whales.flatMap((k) => ([[0, 0, 6, 9], [0, 0, -9, 7]] as const).map(([x, y, z, r]) => ({ c: k.w.localToWorld(new THREE.Vector3(x, y, z)), r: r * k.w.scale.x * this.g.scale.x })));
+  }
 }
 
 // ---------------------------------------------------------------- the world turtle
@@ -341,6 +355,8 @@ class WorldTurtle extends SpaceEvent {
     this.head.rotation.y = Math.sin(t * 0.2) * 0.25;
   }
   seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 380, 0.08); }
+  /** Its shell (and the little world on it), and its head. */
+  solids() { return this.solidNow ? [this.solid(this.g, 0, 30, 0, 300), this.solid(this.head, 0, 0, 40, 85)] : []; }
 }
 
 // ---------------------------------------------------------------- nebula bloom
@@ -506,6 +522,8 @@ class GhostShip extends SpaceEvent {
     this.sails.forEach((s, i) => ((s.material as THREE.MeshBasicMaterial).opacity = 0.26 + Math.sin(t * 0.7 + i) * 0.08));
   }
   seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 110, 0.05); }
+  /** The hull, bow to stern. (Sails and rigging you can sail right through: it's a ghost ship.) */
+  solids() { return this.solidNow ? [-65, -20, 25, 70, 105].map((z) => this.solid(this.ship, 0, 4, z, 34)) : []; }
 }
 
 // ---------------------------------------------------------------- rogue planet
@@ -536,6 +554,7 @@ class RoguePlanet extends SpaceEvent {
     this.world.rotation.y += dt * 0.02;
   }
   seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 260, 0.1); }
+  solids() { return this.solidNow ? [this.solid(this.g, 0, 0, 0, 260)] : []; }
 }
 
 // ---------------------------------------------------------------- wormhole
@@ -666,6 +685,8 @@ class Crystals extends SpaceEvent {
     this.glints.forEach((gl, i) => ((gl.material as THREE.SpriteMaterial).opacity = Math.max(0, Math.sin(t * 1.3 + i * 2.1)) ** 6));
   }
   seen(camera: THREE.Camera, cam: CamInfo) { return this.sees(camera, cam, this.g.position, 450, 0.1); }
+  /** (the bigger crystals) */
+  solids() { return this.solidNow ? this.gems.filter((k) => k.m.scale.x > 25).map((k) => ({ c: k.m.getWorldPosition(new THREE.Vector3()), r: k.m.scale.x * 1.6 * this.g.scale.x })) : []; }
 }
 
 // ---------------------------------------------------------------- lantern drift

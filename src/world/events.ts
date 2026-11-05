@@ -46,7 +46,7 @@ export interface EventInfo {
 
 export const EVENTS: Record<EventKind, EventInfo> = {
   meteors: { name: 'Meteor Shower', icon: '☄️', types: ALL, scope: 'sky', night: true, base: 90, lore: 'Streaks of light raining across the night sky. Make a wish!', hint: 'Happens at night. Look up!' },
-  comet: { name: 'Comet', icon: '💫', types: ALL, scope: 'sky', base: 80, lore: 'A visiting comet, its glowing tail stretched across the sky.', hint: 'Look up from the surface while it passes overhead.' },
+  comet: { name: 'Comet', icon: '💫', types: ALL, scope: 'sky', base: 80, lore: 'A visiting comet, its glowing tail stretched across the sky.', hint: 'It hangs in space near its planet. Look up from the ground, or fly out for a closer look.' },
   skyWhale: { name: 'Sky Whale', icon: '🐋', types: ['verdant', 'aqua', 'prism', 'mycel', 'dune', 'glacia', 'reef'], scope: 'sky', base: 150, lore: 'A gentle giant that swims through the sky, singing as it goes.', hint: 'It glides right around the planet, high above the ground. Listen for its song.' },
   migration: { name: 'Herd Migration', icon: '🦬', types: ['verdant', 'dune', 'glacia', 'aqua', 'prism', 'mycel', 'rad', 'ember', 'greenhouse', 'cyber', 'reef', 'moss'], scope: 'ground', base: 120, lore: 'A long parade of critters on the move, all heading somewhere together.', hint: 'Fit at least four of the travellers in one shot.' },
   ghostParade: { name: 'Ghost Parade', icon: '👻', types: ['spooky'], scope: 'ground', night: true, base: 130, lore: 'A procession of little ghosts floating through the night, giggling.', hint: 'Spooky worlds, at night. Fit at least four ghosts in one shot.' },
@@ -104,6 +104,8 @@ export interface CamInfo {
   clear?: (world: THREE.Vector3) => boolean;
   /** For photos of space events: the same, but planets and the sun get in the way too. */
   clearSpace?: (world: THREE.Vector3) => boolean;
+  /** The camera's at this event's planet (on it, or in its sky), not just looking at it from further off. */
+  here?: boolean;
 }
 
 /** Arguments to build a space event: what, its neighbourhood planet, when, reported or not, its offset, the hooks. */
@@ -226,6 +228,9 @@ export abstract class RareEvent {
 
   get id() { return `E-${this.kind}`; }
 
+  /** What the ship bumps into (world-space spheres): nothing, for most events. */
+  solids(): { c: THREE.Vector3; r: number }[] { return []; }
+
   /** Can it be seen right now? (The bed can skip a spot straight into the wrong time of day.) A locator should only ever point at something that's there. */
   get onShow(): boolean {
     if (!this.dir || (!this.info.day && !this.info.night)) return true;
@@ -338,7 +343,8 @@ class Meteors extends RareEvent {
   }
   protected offstage() { this.sky.visible = false; }
   seen(camera: THREE.Camera, cam: CamInfo) {
-    if (!cam.local || !cam.night || this.fade < 0.5) return false;
+    // (the shower is drawn in the sky round the camera, so it's only there to see from this planet)
+    if (!cam.local || !cam.here || !cam.night || this.fade < 0.5) return false;
     const fwd = _v.set(0, 0, -1).applyQuaternion(camera.quaternion);
     if (fwd.dot(this.planet.group.localToWorld(cam.up.clone().add(cam.local)).sub(cam.world).normalize()) <= 0.2) return false;
     // the sky ahead, not a hillside
@@ -383,7 +389,9 @@ class Comet extends RareEvent {
   seen(camera: THREE.Camera, cam: CamInfo) {
     if (!cam.local || this.fade < 0.5) return false;
     const upW = cam.up.clone().applyQuaternion(this.planet.group.quaternion);
-    return inFrame(camera, this.g.position, 0.95) && this.g.position.clone().sub(cam.world).normalize().dot(upW) > 0 && this.clear(cam, this.g.position);
+    const above = this.g.position.clone().sub(cam.world).normalize().dot(upW) > 0;
+    const near = this.g.position.distanceTo(cam.world) < this.planet.R * 16;
+    return near && inFrame(camera, this.g.position, 0.95) && (above || !cam.here) && this.clear(cam, this.g.position);
   }
   dispose() { super.dispose(); this.g.removeFromParent(); }
 }
@@ -436,6 +444,11 @@ class SkyWhale extends RareEvent {
     ({ whale: this.whale, tail: this.tail, fins: this.fins } = buildWhale(r));
     this.planet.group.add(this.whale);
   }
+  /** It keeps swimming whether you're here or not (you might be watching from space). */
+  tick(dt: number, t: number, cam: CamInfo) {
+    super.tick(dt, t, cam);
+    if (!cam.local) this.update(dt, t, cam);
+  }
   protected update(dt: number, t: number, cam: CamInfo) {
     const R = this.planet.R;
     const a = (t - this.start) * (14 / (R + 200));
@@ -451,7 +464,7 @@ class SkyWhale extends RareEvent {
     this.songT -= dt;
     if (this.songT <= 0) {
       this.songT = 7 + Math.random() * 5;
-      const d = cam.local!.distanceTo(pos);
+      const d = cam.local ? cam.local.distanceTo(pos) : Infinity;
       if (d < 700) this.hooks.sound('whale', 0.25 * (1 - d / 700));
     }
   }
@@ -459,9 +472,11 @@ class SkyWhale extends RareEvent {
     if (!cam.local || this.fade < 0.5) return false;
     const w = this.whale.getWorldPosition(new THREE.Vector3());
     const d = w.distanceTo(cam.world);
-    return d < 1100 && inFrame(camera, w, 1) && this.whale.position.clone().sub(cam.local).dot(cam.up) > 0 && this.clear(cam, w);
+    const above = this.whale.position.clone().sub(cam.local).dot(cam.up) > 0;
+    return d < 1100 && inFrame(camera, w, 1) && (above || !cam.here) && this.clear(cam, w);
   }
   focusLocal(out: THREE.Vector3) { return out.copy(this.whale.position); }
+  solids() { return this.fade > 0.3 ? [{ c: this.whale.getWorldPosition(new THREE.Vector3()), r: 22 * this.whale.scale.x }] : []; }
   dispose() { super.dispose(); this.whale.removeFromParent(); }
 }
 
@@ -1226,9 +1241,17 @@ export class EventManager {
     }
   }
 
-  /** Planet events showing in a photo taken now on planet `p`. */
-  seen(camera: THREE.Camera, p: Planet, cam: CamInfo): RareEvent[] {
-    return this.active.filter((e) => e.planet === p && e.info.scope !== 'space' && e.seen(camera, cam));
+  /**
+   * Planet events showing in a photo taken now: from that planet or from anywhere else, if it's in frame and near enough.
+   * `cams` gives the camera relative to each event's planet.
+   */
+  seen(camera: THREE.Camera, cams: (p: Planet) => CamInfo): RareEvent[] {
+    return this.active.filter((e) => e.info.scope !== 'space' && e.seen(camera, cams(e.planet)));
+  }
+
+  /** Big solid things out in space the ship can't fly through (world-space spheres). */
+  solids(): { c: THREE.Vector3; r: number }[] {
+    return this.active.flatMap((e) => e.solids());
   }
 
   /** Space events showing in a photo taken now (from anywhere). */

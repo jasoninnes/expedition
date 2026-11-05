@@ -252,13 +252,14 @@ export function floraGeometry(kind: FloraKind, rng: Rng): THREE.BufferGeometry {
       return mergeParts(parts);
     }
     case 'gravestone': {
-      // rounded headstone on a little mound, with a carved cross
+      // rounded headstone on a little mound, with a few carved lines of somebody's name
       const slab = new THREE.CylinderGeometry(0.45, 0.45, 0.22, 14, 1, false, -Math.PI / 2, Math.PI);
       return mergeParts([
         part(new THREE.BoxGeometry(0.9, 0.9, 0.22), W, M(0, 0.45, 0, 1, 1, 1, -0.08, 0, 0.03), 1),
         part(slab, W, M(0, 0.9, -0.035, 1, 1, 1, -Math.PI / 2 - 0.08, 0, 0.03), 1),
-        part(new THREE.BoxGeometry(0.08, 0.38, 0.03), '#6a6288', M(0.02, 0.75, 0.12, 1, 1, 1, -0.08, 0, 0.03)),
-        part(new THREE.BoxGeometry(0.26, 0.08, 0.03), '#6a6288', M(0.02, 0.82, 0.125, 1, 1, 1, -0.08, 0, 0.03)),
+        part(new THREE.BoxGeometry(0.42, 0.05, 0.03), '#6a6288', M(0.02, 0.82, 0.125, 1, 1, 1, -0.08, 0, 0.03)),
+        part(new THREE.BoxGeometry(0.32, 0.05, 0.03), '#6a6288', M(0.02, 0.7, 0.13, 1, 1, 1, -0.08, 0, 0.03)),
+        part(new THREE.BoxGeometry(0.36, 0.05, 0.03), '#6a6288', M(0.02, 0.58, 0.14, 1, 1, 1, -0.08, 0, 0.03)),
         part(sph(1), '#4a3a50', M(0, 0, 0.55, 0.6, 0.15, 0.85)),
       ]);
     }
