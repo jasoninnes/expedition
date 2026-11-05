@@ -30,7 +30,7 @@ Each system has three to five planets, from the garden world and eight other typ
 
 ## Warping to new systems
 
-Buy a Warp Drive Charge at the station (✦1000, and ✦1000 more for each jump you've made), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor. The station's own engines carry you there, and your first sight of each new star (its First Light) pays a bonus.
+Buy a Warp Drive Charge at the station (✦1000, and ✦500 more for each one you've bought, up to ✦6000; finishing a system charges it for free), then start the jump from the star chart in your cockpit while docked. It's one way. Your credits, gear, pets and photos come with you, and unsold photos still sell but add nothing to your catalog. Animals from earlier systems stay available in the Bio Reconstructor. The station's own engines carry you there, and your first sight of each new star (its First Light) pays a bonus.
 
 Later systems can also have cyber worlds (the ruins of a fallen machine civilization: flat land, clusters of neon-lit buildings and little robots, behind the Radiation Suit), sky reef worlds (a dry seabed of giant coral under air so thick that fish swim through it), moss gardens (rolling moss, koi ponds, bonsai and stone lanterns, with small round forest spirits), greenhouse worlds (hazy, misty and steamy; they need the Gas Suit) and barren worlds (craters and a black sky full of stars, with no animals, plants, water or weather: their rare finds are fossils and meteorites).
 

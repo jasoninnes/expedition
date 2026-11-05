@@ -13,15 +13,20 @@ export const BALANCE = {
   repeatScenery: 0,
   /** Multiplies the bonus for completing a catalog section (and the whole catalog). */
   catalogReward: 1,
-  /** Multiplies request board payouts. */
-  requestReward: 1,
+  /** Multiplies request board payouts. (Halved once photos themselves paid less.) */
+  requestReward: 0.5,
   /** Multiplies shop prices. */
   prices: 1,
   /** Paid when you first see each new star. */
   firstLight: 500,
+  /** Each Warp Drive Charge you buy puts the next one up by this much (free ones don't)… */
+  warpStep: 500,
+  /** …until it reaches this. */
+  warpCap: 6000,
 };
 
 export const priceOf = (it: { price: number }) => Math.round(it.price * BALANCE.prices);
 
-/** What an item costs you right now: each warp drive charge costs more than the last (✦1000, then ✦2000…). */
-export const costOf = (it: { id: string; price: number }, systemNumber: number) => priceOf(it.id === 'warpCharge' ? { price: it.price * systemNumber } : it);
+/** What an item costs you right now: each warp drive charge you've bought puts the next one up (✦1000, then ✦1500…, to ✦6000). */
+export const costOf = (it: { id: string; price: number }, chargesBought: number) =>
+  priceOf(it.id === 'warpCharge' ? { price: Math.min(BALANCE.warpCap, it.price + BALANCE.warpStep * chargesBought) } : it);

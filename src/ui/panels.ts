@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ITEMS, SUITS, itemById, type ItemId, type SuitId } from '../game/items';
+import { ITEMS, SUITS, itemById, itemDesc, type ItemId, type SuitId } from '../game/items';
 import { audio } from '../core/audio';
 import { K, KB } from './ui';
 import { controls, ACTIONS, RESERVED, type Action } from '../core/bindings';
@@ -319,11 +319,11 @@ export function shopTab(g: Game, body: HTMLElement) {
   for (const it of ITEMS) {
     const owned = !it.berries && g.progress.has(it.id);
     const locked = it.requires && !g.progress.has(it.requires);
-    const row = el(`<div class="shop-item"><div class="icon">${it.icon}</div><div class="info"><div class="name">${it.name}</div><div class="desc">${it.desc}</div></div></div>`);
+    const row = el(`<div class="shop-item"><div class="icon">${it.icon}</div><div class="info"><div class="name">${it.name}</div><div class="desc">${itemDesc(it)}</div></div></div>`);
     if (owned) row.appendChild(el(`<div class="owned">${it.id === 'warpCharge' ? 'Charged ✔' : 'Owned ✔'}</div>`));
     else if (locked) row.appendChild(el(`<div class="meta">Requires ${itemById(it.requires!).name}</div>`));
     else {
-      const price = costOf(it, g.progress.systemNumber);
+      const price = costOf(it, g.progress.chargesBought);
       const b = el(`<button class="btn teal">✦ ${price}</button>`) as HTMLButtonElement;
       b.disabled = g.progress.credits < price;
       b.onclick = () => { g.buy(it.id); body.innerHTML = ''; shopTab(g, body); };
@@ -337,7 +337,7 @@ export function gearTab(g: Game, body: HTMLElement) {
   const owned = ITEMS.filter((i) => g.progress.has(i.id));
   body.appendChild(el(`<div class="bar-row"><div style="font-size:18px;font-weight:600">🍓 Snack Berries: ${g.progress.bait} · 📷 Camera roll: ${g.progress.rollMax} shots</div></div>`));
   if (!owned.length) body.appendChild(el(`<div class="empty">The cargo hold is empty for now.<br/>Buy equipment at the Home Station shop.</div>`));
-  for (const it of owned) body.appendChild(el(`<div class="shop-item"><div class="icon">${it.icon}</div><div class="info"><div class="name">${it.name}</div><div class="desc">${it.desc}</div></div></div>`));
+  for (const it of owned) body.appendChild(el(`<div class="shop-item"><div class="icon">${it.icon}</div><div class="info"><div class="name">${it.name}</div><div class="desc">${itemDesc(it)}</div></div></div>`));
 }
 
 /** Controls screen: click any key to rebind it (Esc cancels), choose hold or toggle crouch, and a mouse reference. */
@@ -577,7 +577,7 @@ export function lockerTab(g: Game, body: HTMLElement) {
   body.appendChild(el(`<div class="bar-row"><div style="font-size:18px;font-weight:600">Wearing: <b>${esc(g.suitName(g.progress.suit))}</b></div></div>`));
   const rows: { id: SuitId; icon: string; name: string; desc: string }[] = [
     { id: 'default', icon: '🧑‍🚀', name: 'Explorer Suit', desc: 'Your trusty everyday suit. Comfy, and fine for any friendly world.' },
-    ...SUITS.map((id) => { const it = itemById(id); return { id, icon: it.icon, name: it.name, desc: it.desc.replace(/ Wear it from.*$/, '') }; }),
+    ...SUITS.map((id) => { const it = itemById(id); return { id, icon: it.icon, name: it.name, desc: itemDesc(it).replace(/ Wear it from.*$/, '') }; }),
   ];
   for (const r of rows) {
     const row = el(`<div class="shop-item"><div class="icon">${r.icon}</div><div class="info"><div class="name">${r.name}</div><div class="desc">${r.desc}</div></div></div>`);

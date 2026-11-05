@@ -75,6 +75,8 @@ export class Progress {
   trophies: Trophy[] = [];
   /** Warp Drive Charges given away for finishing a system (they don't put the price up). */
   freeCharges = 0;
+  /** Warp Drive Charges bought in the shop (each one puts the price of the next up). */
+  chargesBought = 0;
   /** The station's request board. */
   requests: Request[] = [];
   /** Requests that recently left the board, and the seconds of play until they can be offered again. */
@@ -151,7 +153,7 @@ export class Progress {
       localStorage.setItem(KEY, JSON.stringify({
         seed: this.seed, systemNumber: this.systemNumber, firstLightDue: this.firstLightDue, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
-        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, trophies: this.trophies, freeCharges: this.freeCharges, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
+        suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, trophies: this.trophies, freeCharges: this.freeCharges, chargesBought: this.chargesBought, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
       }));
     } catch (e) {
       console.warn('Save failed', e);
@@ -182,6 +184,8 @@ export class Progress {
       p.pins = d.pins ?? [];
       p.trophies = d.trophies ?? [];
       p.freeCharges = d.freeCharges ?? 0;
+      // (before this was counted, every warp had been made with a bought charge, and so had any charge you're holding now)
+      p.chargesBought = d.chargesBought ?? Math.max(0, p.systemNumber - 1 + (p.owned.has('warpCharge') ? 1 : 0) - p.freeCharges);
       // urgent requests belong to events from a past session, which are over (unless the shot is already in the roll);
       // regular ones from before requests had "needs" and time limits are simply replaced by new ones
       p.requests = (d.requests ?? []).filter((r: Request) => (r.urgent ? r.ready : !!r.need));

@@ -58,6 +58,9 @@ export interface PostcardPhoto { thumb: string; name: string; stars: number; pla
 /** Ship-local exit point beside the airlock door (on the ground). */
 const DOOR_OUTSIDE = new THREE.Vector3(12.5, 0, -0.5);
 
+/** Seconds for a hydroponics planter to ripen. */
+const HYDRO_GROW = 150;
+
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
@@ -402,7 +405,7 @@ export class Game {
     if (this.progress.has('hydroKit')) {
       this.hydroTimer += dt;
       if (this.hydroTimer > 1) {
-        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + this.hydroTimer / 75));
+        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + this.hydroTimer / HYDRO_GROW));
         this.hydroTimer = 0;
         this.interior.setHydro(true, this.progress.hydro);
       }
@@ -1249,10 +1252,11 @@ export class Game {
     const ripe = this.progress.hydro.filter((s) => s >= 1).length;
     if (!ripe) { this.ui.toast('Not ripe yet — give them a little time 🌱'); return; }
     this.progress.hydro = this.progress.hydro.map((s) => (s >= 1 ? 0 : s));
-    this.progress.bait += ripe * 2;
+    // (one berry from each ripe planter: four at most)
+    this.progress.bait += ripe;
     this.interior.setHydro(true, this.progress.hydro);
     audio.pop();
-    this.ui.toast(`Harvested ${ripe * 2} Snack Berries 🍓 Press ${KB('bait')} on a planet to drop one`);
+    this.ui.toast(`Harvested ${ripe} Snack ${ripe === 1 ? 'Berry' : 'Berries'} 🍓 Press ${KB('bait')} on a planet to drop one`);
   }
 
   private isNightHere(): boolean {
@@ -1272,7 +1276,7 @@ export class Game {
         this.chargeRequests(this.ship.worldPos().distanceTo(dest.group.position) / speed + 10);
         this.ship.completeAutopilot(this.time);
         this.handleShipEvents();
-        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + 0.3));
+        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + 0.15));
         this.interior.setHydro(this.progress.has('hydroKit'), this.progress.hydro);
         this.ui.toast(`You wake up refreshed. We've arrived at ${dest.name}! 🌟`, false, 4500);
       } else if (p) {
@@ -1286,7 +1290,7 @@ export class Game {
           const el = p.sunElevation(local);
           if (night ? el > 0.5 : el < -0.5) break;
         }
-        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + 0.5));
+        this.progress.hydro = this.progress.hydro.map((s) => Math.min(1, s + 0.25));
         this.interior.setHydro(this.progress.has('hydroKit'), this.progress.hydro);
         this.ui.toast(night ? 'Good morning! ☀️' : 'The stars are out. 🌙 Some creatures only appear at night…', false, 4500);
       } else this.ui.toast('You take a cozy nap. 💤');
@@ -2143,7 +2147,7 @@ export class Game {
 
   buy(id: ItemId) {
     const it = itemById(id);
-    const price = costOf(it, this.progress.systemNumber);
+    const price = costOf(it, this.progress.chargesBought);
     if (this.progress.credits < price || this.progress.has(id)) return;
     this.progress.credits -= price;
     if (it.berries) {
@@ -2155,12 +2159,15 @@ export class Game {
       return;
     }
     this.progress.owned.add(id);
-    if (id === 'hydroKit') this.progress.bait += 3;
+    if (id === 'warpCharge') this.progress.chargesBought++;
+    // (a few berries to rebuild your first pet with)
+    if (id === 'reconstructor') this.progress.bait += 4;
     this.applyGear();
     this.progress.save();
     audio.coin();
     this.ui.toast(`${it.icon} ${it.name} acquired!`, true);
     if (id === 'warpCharge') this.warpHint();
+    if (id === 'reconstructor') setTimeout(() => this.ui.toast(`🍓 +4 Snack Berries, to rebuild your first pet with (you have ${this.progress.bait})`), 1500);
   }
 
   private applyGear() {
