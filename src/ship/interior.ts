@@ -1061,10 +1061,12 @@ export class Interior {
     for (const y of [cy - H_ / 6, cy + H_ / 6]) board(W_, 0.025, D, cx, y, z);
     const padGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.02, 20);
     const padMat = toon('#55598f');
+    // ten places: two on the top shelf, then four and four (the newest trophy goes at the lower right)
     for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 4; c++) {
+      const across = r === 0 ? 2 : 4;
+      for (let c = 0; c < across; c++) {
         const pad = new THREE.Mesh(padGeo, padMat);
-        pad.position.set(cx + (c - 1.5) * (W_ / 4), cy + H_ / 2 - row * (r + 1) + 0.024, z);
+        pad.position.set(cx + (c - (across - 1) / 2) * (W_ / 4), cy + H_ / 2 - row * (r + 1) + 0.024, z);
         this.root.add(pad);
         this.trophyPads.push(pad);
       }

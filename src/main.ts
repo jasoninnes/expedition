@@ -331,6 +331,7 @@ export class Game {
         <div><span>📸</span><div><b>Photograph</b> creatures, rare plants, landmarks and views. Hold ${K('Right-click')} or tap ${KB('camera')} to frame, ${K('Left-click')} or ${KB('snap')} to snap.</div></div>
         <div><span>🏠</span><div><b>Fly home</b> to the station to sell your photos and fill in your <b>catalog</b>.</div></div>
         <div><span>🛍️</span><div><b>Buy gear</b> like suits, lenses and upgrades to reach new worlds and new critters.</div></div>
+        <div><span>🌌</span><div>When you're ready to move on, buy a <b>Warp Charge</b> from the shop, and travel to a <b>new star system</b>!</div></div>
       </div>
       <p class="meta">Bigger, centred, facing-you shots earn more ✦. Reopen this any time with the ? button in any menu.</p>`;
     this.ui.dialog(html, "Let's go! 🚀", () => {
@@ -1032,6 +1033,23 @@ export class Game {
     for (const e of entries) pr.catalog[e.id] = { name: e.name, stars: 1, thumb, planetName: 'Debug', at: Date.now() };
     if (last) pr.roll.push({ id: pr.nextPhotoId++, subjectId: null, subjectName: last.name, kind: 'none', planetName: 'Debug', stars: 0, tags: [], value: 1, isNew: true, thumb, extras: 0, scenery: [{ id: last.id, name: last.name }], subjects: [], facts: [] });
     this.ui.toast('Debug: one photo left to sell to finish this system');
+  }
+
+  /** Dev helper: nine finished systems in the trophy cabinet, so finishing this one is the tenth (console: game.debugTrophies()). */
+  debugTrophies(n = 9) {
+    const pr = this.progress;
+    const kinds = ['binary', 'redDwarf', 'nebula', 'blackHole', 'sun'] as const;
+    const colors = ['#7fd47a', '#f3c66f', '#8fe08a', '#c8a2ff', '#9fd4ff', '#ffb38a'];
+    for (let i = 0; i < n; i++) {
+      pr.trophies.unshift({
+        system: -100 - pr.trophies.length, star: `Debug Star ${pr.trophies.length + 1}`, sun: '#ffd27a', kind: kinds[i % kinds.length],
+        worlds: colors.slice(0, 3 + (i % 3)).map((color, j) => ({ color, rings: j === 1, moon: j === 2 })),
+      });
+    }
+    pr.tips.delete('finale');
+    this.interior.setTrophies(pr.trophies);
+    pr.save();
+    this.ui.toast(`🏆 Debug: ${pr.trophies.length} trophies. Finish this system for the end of the expedition (game.debugFinishSystem()).`, false, 6000);
   }
 
   /** Dev helper: move straight on to the next system (console: game.debugWarp()). */
@@ -1839,7 +1857,7 @@ export class Game {
       ui.show('ap-row', !!ship.autopilot);
       if (ship.autopilot) ui.text('ap-target', ship.autopilot.name);
       let prompt: string | null = null;
-      if (ship.state === 'docked') prompt = `${KB('land')} Station services · ${KB('up')} Undock · ${KB('use')} Get up`;
+      if (ship.state === 'docked') prompt = `${KB('land')} Station services · ${KB('up')} Undock${this.progress.has('warpCharge') ? ` · ${KB('map')} Warp (via Star Chart)` : ''} · ${KB('use')} Get up`;
       else if (ship.state === 'landed') prompt = `${KB('exit')} Step outside · ${KB('up')} Take off · ${KB('use')} Get up`;
       else if (ship.canDock()) prompt = `${KB('land')} Dock`;
       else if (ship.canLand()) prompt = `${KB('land')} Land`;
@@ -2049,7 +2067,14 @@ export class Game {
     const newlyDone = sections.filter((s) => !doneBefore.has(s.key) && complete(s));
     const allDone = newlyDone.length > 0 && sections.every(complete);
     const bonus = newlyDone.reduce((b, s) => b + sectionReward(s), 0) + (allDone ? Math.round(FULL_CATALOG_REWARD * BALANCE.catalogReward) : 0);
-    if (sections.every(complete)) this.awardTrophy();
+    // finishing the system: a trophy, a charge for the warp drive (if it isn't charged already), and after ten, the end of the expedition
+    let freeCharge = false;
+    let finale = false;
+    if (sections.every(complete) && this.awardTrophy()) {
+      if (!pr.has('warpCharge')) { pr.owned.add('warpCharge'); pr.freeCharges++; freeCharge = true; }
+      finale = pr.trophies.length >= 10 && !pr.tips.has('finale');
+      if (finale) pr.tips.add('finale');
+    }
     // requests filled by any photo in the roll pay out
     const done = pr.requests.filter((r) => pr.roll.some((p) => fills(r, p)));
     const paid = done.reduce((a, r) => a + r.reward, 0);
@@ -2070,10 +2095,10 @@ export class Game {
     audio.chime(5);
     this.ui.toast(`Sold for ✦ ${total}!${discoveries ? ` ${discoveries} new catalog entr${discoveries > 1 ? 'ies' : 'y'} 📖` : ''}`, true);
     if (done.length) setTimeout(() => { audio.coin(); this.ui.toast(`📋 ${done.length} request${done.length > 1 ? 's' : ''} delivered: +✦ ${paid}!`, true, 4500); }, 900);
-    if (newlyDone.length) setTimeout(() => this.celebrate(newlyDone, allDone, bonus), 600);
+    if (newlyDone.length) setTimeout(() => this.celebrate(newlyDone, allDone, bonus, freeCharge, finale), 600);
   }
 
-  private celebrate(done: CatalogSection[], all: boolean, bonus: number) {
+  private celebrate(done: CatalogSection[], all: boolean, bonus: number, freeCharge = false, finale = false) {
     const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
     const names = done.map((s) => `<b>${esc(s.title)}</b>`);
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
@@ -2081,10 +2106,39 @@ export class Game {
     const kinds = new Set(done.map(blurb));
     const what = kinds.size === 1 ? `${[...kinds][0]}, all in your album.` : 'Every last discovery, all in your album.';
     const html = all
-      ? `<div class="trophy">🌟</div><h2>Master Explorer!</h2><p>You completed ${list}, and with it the <b>entire catalog</b> of this solar system!</p><p>Nothing here has escaped your lens. Incredible work.</p><p>🏆 A tiny hologram of this system now glows in the trophy cabinet, at the head of your bed.</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`
+      ? `<div class="trophy">🌟</div><h2>Master Explorer!</h2><p>You completed ${list}, and with it the <b>entire catalog</b> of this solar system!</p><p>Nothing here has escaped your lens. Incredible work.</p><p>🏆 A tiny hologram of this system now glows in the trophy cabinet, at the head of your bed.</p><p>🌌 ${freeCharge ? "And the station's <b>warp drive</b> is charged, on the house!" : "Your station's <b>warp drive</b> is charged."} When you're ready, warp to a new star system to continue the Expedition.</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`
       : `<div class="trophy">🏆</div><h2>Catalog complete!</h2><p>You completed ${list}!</p><p>${what}</p><div class="reward">+ ✦ ${bonus.toLocaleString()}</div>`;
     audio.fanfare();
-    this.ui.dialog(html, all ? 'Hooray! 🎉' : 'Yay!');
+    this.ui.dialog(html, all ? 'Hooray! 🎉' : 'Yay!', all ? () => (finale ? this.showFinale() : this.warpHint()) : undefined);
+  }
+
+  /** What to do with a charged warp drive. */
+  private warpHint() {
+    setTimeout(() => this.ui.toast("The station's warp drive is charged. Jump whenever you're ready, from the star chart in your cockpit, while docked.", false, 7000), 600);
+  }
+
+  /** Ten systems: the end of the expedition (though you can keep going), and one last postcard. */
+  private showFinale() {
+    const html = `<div class="trophy">🌠</div><h2>The End of the Expedition...</h2>
+      <p>Ten star systems, every one of them cataloged from end to end. You've truly become a <b>Legendary Explorer</b>.</p>
+      <p>You can keep playing as long as you like: there are always more systems out there to warp to, and more critters waiting to meet you.</p>
+      <p>Thank you, truly, for playing Expedition. I deeply appreciate it. If you've enjoyed it, please share it with your friends! 💖</p>
+      <div class="pc-btns"><button id="finale-card" class="btn teal">💌 Make a final postcard</button></div>`;
+    audio.fanfare();
+    this.ui.dialog(html, 'Keep exploring 🚀', () => this.warpHint(), { cls: 'finale' });
+    document.getElementById('finale-card')!.onclick = () => void this.makeFinalePostcard();
+  }
+
+  /** The last postcard: your ship, with a ringed garden world behind it. */
+  async makeFinalePostcard() {
+    this.ui.toast('💌 Developing your postcard…');
+    const { renderFinale } = await import('./ui/finale');
+    const img = await renderFinale();
+    const canvas = await renderPostcard(img, {
+      name: 'Legendary Explorer', stars: 3, planet: 'the Expedition', planetColor: '#7fd47a',
+      kind: 'Ten star systems explored, and every last critter, plant and wonder photographed. What a journey!',
+    });
+    await this.showPostcard(canvas, 'expedition-legendary-explorer', 'Greetings from the Expedition!', () => this.warpHint());
   }
 
   buy(id: ItemId) {
@@ -2106,7 +2160,7 @@ export class Game {
     this.progress.save();
     audio.coin();
     this.ui.toast(`${it.icon} ${it.name} acquired!`, true);
-    if (id === 'warpCharge') setTimeout(() => this.ui.toast("The station's warp drive is charged. Jump whenever you're ready, from the star chart in your cockpit, while docked.", false, 7000), 1500);
+    if (id === 'warpCharge') this.warpHint();
   }
 
   private applyGear() {
@@ -2274,14 +2328,19 @@ export class Game {
       planetColor: planet ? planet.type.mapColor ?? planet.type.colors.low : '#9fd4ff',
       kind: notes ? notes.lead.replace(/<[^>]+>/g, '') : '',
     });
+    await this.showPostcard(canvas, `expedition-${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, `Greetings from ${p.planetName}!`);
+  }
+
+  /** Preview a finished postcard, with download, copy and share. */
+  private async showPostcard(canvas: HTMLCanvasElement, fileName: string, title: string, after?: () => void) {
     const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
     if (!png) { audio.error(); return; }
-    const file = new File([png], `expedition-${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, { type: 'image/png' });
+    const file = new File([png], `${fileName}.png`, { type: 'image/png' });
     const canShare = !!navigator.canShare?.({ files: [file] });
     const url = URL.createObjectURL(png);
     this.ui.dialog(`<div class="pc-wrap"><img class="pc-img" src="${url}" alt="Postcard"/></div>
       <div class="pc-btns"><button id="pc-dl" class="btn teal">⬇️ Download</button><button id="pc-copy" class="btn">📋 Copy image</button>${canShare ? '<button id="pc-share" class="btn">📤 Share…</button>' : ''}</div>`,
-    'Close', () => URL.revokeObjectURL(url), { confetti: false, cls: 'postcard' });
+    'Close', () => { URL.revokeObjectURL(url); after?.(); }, { confetti: false, cls: 'postcard' });
     document.getElementById('pc-dl')!.onclick = () => {
       const a = document.createElement('a');
       a.href = url;
@@ -2294,7 +2353,7 @@ export class Game {
       catch { audio.error(); this.ui.toast("Your browser wouldn't let me copy that. Try Download instead."); }
     };
     const share = document.getElementById('pc-share');
-    if (share) share.onclick = () => navigator.share({ files: [file], title: `Greetings from ${p.planetName}!`, text: `${POSTCARD_TAG} ${POSTCARD_LINK}` }).catch(() => {});
+    if (share) share.onclick = () => navigator.share({ files: [file], title, text: `${POSTCARD_TAG} ${POSTCARD_LINK}` }).catch(() => {});
   }
 
   /** Show the pinned clues (catalog entries and requests) on the HUD. */
