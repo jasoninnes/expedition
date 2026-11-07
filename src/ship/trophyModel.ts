@@ -81,7 +81,7 @@ export function buildTrophy(t: Trophy): { root: THREE.Group; orbiters: { pivot: 
     orbiters.push({ pivot, rate: 0.9 / Math.pow(radius / 0.075, 1.5) });
   });
 
-  // its name on the shelf
+  // its name, floating above the system as part of the hologram (against the dark of the shelf)
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 48;
@@ -89,17 +89,12 @@ export function buildTrophy(t: Trophy): { root: THREE.Group; orbiters: { pivot: 
   g.font = 'bold 34px sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  // a dark outline round the letters, so the name stands out from the hologram's glow behind it
-  g.lineJoin = 'round';
-  g.lineWidth = 8;
-  g.strokeStyle = '#1a1438';
-  g.strokeText(t.star, 128, 25);
   g.fillStyle = '#ffffff';
   g.fillText(t.star, 128, 25);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.0675), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
-  label.position.set(0, 0.036, 0.135);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.0675), new THREE.MeshBasicMaterial({ map: tex, color: '#7ff6ff', transparent: true, depthWrite: false }));
+  label.position.set(0, 0.37, 0.02);
   root.add(label);
   return { root, orbiters };
 }

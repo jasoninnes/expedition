@@ -1041,8 +1041,8 @@ export class Interior {
    */
   private buildTrophyCabinet() {
     // one shelf, with a place for each of three systems (the wall round it is left bare for now)
-    // (low enough that the holograms float at eye level: their middle is just under the shelf's)
-    const cx = -2.37, cy = 1.63, back = 0.22, W_ = 1.4, H_ = 0.56, D = 0.3; // (between the lamp and the door wall; this wall's face is at z = 0.2)
+    // (low enough that the holograms float at about eye level)
+    const cx = -2.37, cy = 1.53, back = 0.22, W_ = 1.4, H_ = 0.56, D = 0.3; // (between the lamp and the door wall; this wall's face is at z = 0.2)
     const wood = toon('#f7f1ea');
     const trim = toon('#ffb36b');
     const inside = new THREE.Mesh(new THREE.BoxGeometry(W_, H_, 0.03), toon('#2f3060'));
