@@ -36,7 +36,7 @@ Later systems can also have cyber worlds (the ruins of a fallen machine civiliza
 
 Your first star is an ordinary sun. After that, each one is binary suns, a red dwarf with long days and longer sunsets, a star inside a nebula, or a black hole with one radioactive world among its harsher neighbors, and each has a rare event of its own. Stations stay the same (it's the same station, after all).
 
-Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the head of your bed. Leaving early earns no trophy, and the cabinet shows your latest 10. Finishing a system also charges the station's warp drive, if you haven't already, and finishing a tenth brings the expedition to a close (you can keep exploring).
+Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the head of your bed. Leaving early earns no trophy, and the cabinet shows your latest 3. Finishing a system also charges the station's warp drive, if you haven't already, and finishing a third brings the expedition to a close (you can keep exploring).
 
 ## Code map
 
@@ -61,6 +61,6 @@ Dev helpers (browser console):
 - `?star=binary` in the address (also `redDwarf`, `nebula`, `blackHole`): try out a kind of star, in dev builds
 - `?worlds=barren,greenhouse` in the address: choose the worlds to try out, in dev builds
 - `game.debugFinishSystem()`: fill in the catalog but for one thing, with a photo of it to sell (for the trophy)
-- `game.debugTrophies()`: nine finished systems in the trophy cabinet, so finishing this one (with `debugFinishSystem`) brings the end of the expedition
+- `game.debugTrophies()`: two finished systems in the trophy cabinet, so finishing this one (with `debugFinishSystem`) brings the end of the expedition
 
 Tuning knobs: planet size in `src/world/planet.ts` (`R` range), creature density `CREATURE_DENSITY` in `src/world/creatures.ts`, space→planet transition `SOI_ALT` in `src/ship/ship.ts`.

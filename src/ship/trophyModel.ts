@@ -86,14 +86,19 @@ export function buildTrophy(t: Trophy): { root: THREE.Group; orbiters: { pivot: 
   c.width = 256;
   c.height = 48;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#ffffff';
   g.font = 'bold 34px sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
+  // a dark outline round the letters, so the name stands out from the hologram's glow behind it
+  g.lineJoin = 'round';
+  g.lineWidth = 8;
+  g.strokeStyle = '#1a1438';
+  g.strokeText(t.star, 128, 25);
+  g.fillStyle = '#ffffff';
   g.fillText(t.star, 128, 25);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.0675), new THREE.MeshBasicMaterial({ map: tex, color: HOLO, transparent: true, depthWrite: false }));
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.0675), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
   label.position.set(0, 0.036, 0.135);
   root.add(label);
   return { root, orbiters };

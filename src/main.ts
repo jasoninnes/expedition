@@ -58,6 +58,8 @@ export interface PostcardPhoto { thumb: string; name: string; stars: number; pla
 /** Ship-local exit point beside the airlock door (on the ground). */
 const DOOR_OUTSIDE = new THREE.Vector3(12.5, 0, -0.5);
 
+/** Finishing this many systems completes the expedition. */
+const EXPEDITION_SYSTEMS = 3;
 /** Seconds for a hydroponics planter to ripen. */
 const HYDRO_GROW = 150;
 
@@ -1038,8 +1040,8 @@ export class Game {
     this.ui.toast('Debug: one photo left to sell to finish this system');
   }
 
-  /** Dev helper: nine finished systems in the trophy cabinet, so finishing this one is the tenth (console: game.debugTrophies()). */
-  debugTrophies(n = 9) {
+  /** Dev helper: two finished systems in the trophy cabinet, so finishing this one is the third (console: game.debugTrophies()). */
+  debugTrophies(n = 2) {
     const pr = this.progress;
     const kinds = ['binary', 'redDwarf', 'nebula', 'blackHole', 'sun'] as const;
     const colors = ['#7fd47a', '#f3c66f', '#8fe08a', '#c8a2ff', '#9fd4ff', '#ffb38a'];
@@ -2008,7 +2010,7 @@ export class Game {
     return p ? `planet-${p.index}` : this.ship.state === 'docked' ? null : 'space';
   }
 
-  openScience(tab = 'roll') {
+  openScience(tab = 'catalog') {
     this.catalogPage = this.catalogHere();
     this.ui.openPanel('science', 'Science Station', [{ id: 'roll', label: 'Camera Roll' }, { id: 'catalog', label: 'Catalog' }, { id: 'requests', label: '📋 Requests' }], tab, (t, b) => {
       if (t === 'roll') rollTab(this, b, false);
@@ -2071,12 +2073,12 @@ export class Game {
     const newlyDone = sections.filter((s) => !doneBefore.has(s.key) && complete(s));
     const allDone = newlyDone.length > 0 && sections.every(complete);
     const bonus = newlyDone.reduce((b, s) => b + sectionReward(s), 0) + (allDone ? Math.round(FULL_CATALOG_REWARD * BALANCE.catalogReward) : 0);
-    // finishing the system: a trophy, a charge for the warp drive (if it isn't charged already), and after ten, the end of the expedition
+    // finishing the system: a trophy, a charge for the warp drive (if it isn't charged already), and after three, the end of the expedition
     let freeCharge = false;
     let finale = false;
     if (sections.every(complete) && this.awardTrophy()) {
       if (!pr.has('warpCharge')) { pr.owned.add('warpCharge'); pr.freeCharges++; freeCharge = true; }
-      finale = pr.trophies.length >= 10 && !pr.tips.has('finale');
+      finale = pr.trophies.length >= EXPEDITION_SYSTEMS && !pr.tips.has('finale');
       if (finale) pr.tips.add('finale');
     }
     // requests filled by any photo in the roll pay out
@@ -2121,10 +2123,10 @@ export class Game {
     setTimeout(() => this.ui.toast("The station's warp drive is charged. Jump whenever you're ready, from the star chart in your cockpit, while docked.", false, 7000), 600);
   }
 
-  /** Ten systems: the end of the expedition (though you can keep going), and one last postcard. */
+  /** Three systems: the end of the expedition (though you can keep going), and one last postcard. */
   private showFinale() {
     const html = `<div class="trophy">🌠</div><h2>The End of the Expedition...</h2>
-      <p>Ten star systems, every one of them cataloged from end to end. You've truly become a <b>Legendary Explorer</b>.</p>
+      <p>Three star systems, every one of them cataloged from end to end. You've truly become a <b>Legendary Explorer</b>.</p>
       <p>You can keep playing as long as you like: there are always more systems out there to warp to, and more critters waiting to meet you.</p>
       <p>Thank you, truly, for playing Expedition. I deeply appreciate it. If you've enjoyed it, please share it with your friends! 💖</p>
       <div class="pc-btns"><button id="finale-card" class="btn teal">💌 Make a final postcard</button></div>`;
@@ -2140,7 +2142,7 @@ export class Game {
     const img = await renderFinale();
     const canvas = await renderPostcard(img, {
       name: 'Legendary Explorer', stars: 3, planet: 'the Expedition', planetColor: '#7fd47a',
-      kind: 'Ten star systems explored, and every last critter, plant and wonder photographed. What a journey!',
+      kind: 'Three star systems explored, and every last critter, plant and wonder photographed. What a journey!',
     });
     await this.showPostcard(canvas, 'expedition-legendary-explorer', 'Greetings from the Expedition!', () => this.warpHint());
   }

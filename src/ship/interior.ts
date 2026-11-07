@@ -1040,7 +1040,8 @@ export class Interior {
    * (It hangs above the bed and the lamp, facing into the room.)
    */
   private buildTrophyCabinet() {
-    const cx = -2.37, cy = 1.86, back = 0.22, W_ = 1.84, H_ = 1.36, D = 0.3; // (between the lamp and the door wall; this wall's face is at z = 0.2)
+    // one shelf, with a place for each of three systems (the wall round it is left bare for now)
+    const cx = -2.37, cy = 2.0, back = 0.22, W_ = 1.4, H_ = 0.56, D = 0.3; // (between the lamp and the door wall; this wall's face is at z = 0.2)
     const wood = toon('#f7f1ea');
     const trim = toon('#ffb36b');
     const inside = new THREE.Mesh(new THREE.BoxGeometry(W_, H_, 0.03), toon('#2f3060'));
@@ -1057,25 +1058,19 @@ export class Interior {
     board(0.05, H_, D, cx - W_ / 2, cy, z);
     board(0.05, H_, D, cx + W_ / 2, cy, z);
     board(W_ + 0.16, 0.035, D + 0.06, cx, cy + H_ / 2 + 0.04, z + 0.01, trim);
-    const row = H_ / 3;
-    for (const y of [cy - H_ / 6, cy + H_ / 6]) board(W_, 0.025, D, cx, y, z);
     const padGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.02, 20);
     const padMat = toon('#55598f');
-    // ten places: two on the top shelf, then four and four (the newest trophy goes at the lower right)
-    for (let r = 0; r < 3; r++) {
-      const across = r === 0 ? 2 : 4;
-      for (let c = 0; c < across; c++) {
-        const pad = new THREE.Mesh(padGeo, padMat);
-        pad.position.set(cx + (c - (across - 1) / 2) * (W_ / 4), cy + H_ / 2 - row * (r + 1) + 0.024, z);
-        this.root.add(pad);
-        this.trophyPads.push(pad);
-      }
+    for (let c = 0; c < 3; c++) {
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.position.set(cx + (c - 1) * (W_ / 3), cy - H_ / 2 + 0.048, z);
+      this.root.add(pad);
+      this.trophyPads.push(pad);
     }
     // (no walking into it)
     this.solid(cx - W_ / 2, cx + W_ / 2, 0, back + D + 0.05, 3);
   }
 
-  /** Put your trophies on show: the newest at the lower right, the older ones along to its left and then up a shelf (the very oldest drop off the end). */
+  /** Put your trophies on show: the newest on the right, the older ones along to its left (the very oldest drop off the end). */
   setTrophies(trophies: Trophy[]) {
     for (const m of this.trophyModels) m.removeFromParent();
     this.trophyModels = [];
