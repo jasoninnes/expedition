@@ -77,20 +77,44 @@ export function mat(x: number, y: number, z: number, sx = 1, sy = sx, sz = sx, r
   return _m.clone().compose(new THREE.Vector3(x, y, z), _q.clone(), new THREE.Vector3(sx, sy, sz));
 }
 
+/** Where a color sits in a radial gradient (0 to 1), then red, green, blue (0 to 255) and alpha (0 to 1). */
+export type GradientStop = [at: number, r: number, g: number, b: number, a: number];
+
+/**
+ * A radial gradient as a texture, with its pixels calculated instead of drawn.
+ * Safari turns the faint parts of a 2D canvas blocky when it's uploaded to WebGL, so soft glows can't come from one.
+ * `inner` is the radius in pixels where the gradient starts. `shade` can scale each pixel's alpha.
+ */
+export function radialTexture(size: number, stops: GradientStop[], inner = 0, shade?: (x: number, y: number) => number): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  const mid = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const t = THREE.MathUtils.clamp((Math.hypot(x + 0.5 - mid, y + 0.5 - mid) - inner) / (mid - inner), 0, 1);
+      let s = 0;
+      while (s < stops.length - 2 && t > stops[s + 1][0]) s++;
+      const a = stops[s], b = stops[s + 1];
+      const k = b[0] > a[0] ? THREE.MathUtils.clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : 0;
+      const i = (y * size + x) * 4;
+      data[i] = Math.round(a[1] + (b[1] - a[1]) * k);
+      data[i + 1] = Math.round(a[2] + (b[2] - a[2]) * k);
+      data[i + 2] = Math.round(a[3] + (b[3] - a[3]) * k);
+      data[i + 3] = Math.round((a[4] + (b[4] - a[4]) * k) * (shade ? shade(x, y) : 1) * 255);
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** Soft round glow texture for sprites. */
 let glowTex: THREE.Texture | null = null;
 export function glowTexture(): THREE.Texture {
   if (glowTex) return glowTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.25, 'rgba(255,255,255,0.6)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 128, 128);
-  glowTex = new THREE.CanvasTexture(c);
+  glowTex = radialTexture(128, [[0, 255, 255, 255, 1], [0.25, 255, 255, 255, 0.6], [1, 255, 255, 255, 0]]);
   glowTex.colorSpace = THREE.SRGBColorSpace;
   return glowTex;
 }

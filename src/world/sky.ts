@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { glowTexture } from '../core/gfx';
+import { glowTexture, radialTexture } from '../core/gfx';
 import { Rng } from '../core/rng';
 import { STAR, BINARY, binarySunAt } from './stars';
 
@@ -128,28 +128,17 @@ export class Sky {
 
   /** A soft disc of pinks, blues and golds round a black heart, always ringed with light. */
   private buildBlackHole(glowSprite: (color: string, size: number, opacity?: number) => THREE.Sprite) {
-    const c = document.createElement('canvas');
-    c.width = c.height = 512;
-    const g = c.getContext('2d')!;
-    const grd = g.createRadialGradient(256, 256, 60, 256, 256, 256);
-    grd.addColorStop(0, 'rgba(255,240,210,0)');
-    grd.addColorStop(0.1, 'rgba(255,236,190,1)');
-    grd.addColorStop(0.32, 'rgba(255,150,120,0.85)');
-    grd.addColorStop(0.62, 'rgba(190,110,255,0.45)');
-    grd.addColorStop(1, 'rgba(90,90,255,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 512, 512);
-    // swirls, so you can see it turn
-    g.globalCompositeOperation = 'destination-out';
-    g.translate(256, 256);
-    for (let i = 0; i < 26; i++) {
-      g.rotate(0.9);
-      g.beginPath();
-      g.ellipse(70 + i * 7, 0, 60, 3 + (i % 3), 1.3, 0, Math.PI * 2);
-      g.fillStyle = 'rgba(0,0,0,0.13)';
-      g.fill();
-    }
-    const tex = new THREE.CanvasTexture(c);
+    // soft spiral arms, so you can see it turn: dark lanes winding outward, trailing behind the spin
+    const arms = (x: number, y: number) => {
+      const dx = x + 0.5 - 256, dy = y + 0.5 - 256;
+      const r = Math.max(1, Math.hypot(dx, dy));
+      const angle = Math.atan2(dy, dx);
+      const wind = Math.log(r / 60);
+      const lane = (0.5 + 0.5 * Math.cos(3 * (angle + 3.5 * wind))) ** 2.5;
+      const patchy = 0.75 + 0.25 * Math.sin(angle + 2 * wind);
+      return 1 - 0.5 * lane * patchy * THREE.MathUtils.smoothstep(r, 75, 130);
+    };
+    const tex = radialTexture(512, [[0, 255, 240, 210, 0], [0.1, 255, 236, 190, 1], [0.32, 255, 150, 120, 0.85], [0.62, 190, 110, 255, 0.45], [1, 90, 90, 255, 0]], 60, arms);
     tex.colorSpace = THREE.SRGBColorSpace;
     const disc = new THREE.Mesh(new THREE.CircleGeometry(4300, 64), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
     const tilt = new THREE.Group();
@@ -158,18 +147,8 @@ export class Sky {
     this.accretion = disc;
     const hole = new THREE.Mesh(new THREE.SphereGeometry(STAR.radius, 48, 24), new THREE.MeshBasicMaterial({ color: '#05030c', fog: false }));
     // a bright ring that always faces you, as the light bends round the hole
-    const rc = document.createElement('canvas');
-    rc.width = rc.height = 256;
-    const rg = rc.getContext('2d')!;
-    const ring = rg.createRadialGradient(128, 128, 60, 128, 128, 128);
-    ring.addColorStop(0, 'rgba(255,240,220,0)');
-    ring.addColorStop(0.24, 'rgba(255,240,220,0)');
-    ring.addColorStop(0.29, 'rgba(255,245,230,1)');
-    ring.addColorStop(0.44, 'rgba(255,170,190,0.4)');
-    ring.addColorStop(1, 'rgba(190,120,255,0)');
-    rg.fillStyle = ring;
-    rg.fillRect(0, 0, 256, 256);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(rc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    const ring = radialTexture(256, [[0, 255, 240, 220, 0], [0.24, 255, 240, 220, 0], [0.29, 255, 245, 230, 1], [0.44, 255, 170, 190, 0.4], [1, 190, 120, 255, 0]], 60);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: ring, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     halo.scale.setScalar(3600);
     this.sun.add(tilt, hole, halo, glowSprite('#b48aff', 15000, 0.3));
   }
