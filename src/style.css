@@ -1,3 +1,9 @@
+/* Fredoka, bundled with the game so it doesn't depend on Google's servers (SIL Open Font License) */
+@import '@fontsource/fredoka/400.css';
+@import '@fontsource/fredoka/500.css';
+@import '@fontsource/fredoka/600.css';
+@import '@fontsource/fredoka/700.css';
+
 :root {
   --ink: #2a2140;
   --cream: #fffaf2;
@@ -223,8 +229,10 @@ button.ghost { background: transparent; color: var(--cream); border: 2px solid r
 .fn li { margin-bottom: 4px; }
 
 /* ---------- mission briefing ---------- */
-#panel-help { border: 0; background: #fff; border-radius: 50%; width: 36px; height: 36px; font-size: 17px; font-weight: 700; color: var(--ink); opacity: 0.6; box-shadow: 0 2px 0 rgba(0,0,0,0.1); }
-#panel-help:hover { opacity: 1; }
+#panel-help, #panel-menu { border: 0; background: #fff; border-radius: 50%; width: 36px; height: 36px; font-size: 17px; font-weight: 700; color: var(--ink); opacity: 0.6; box-shadow: 0 2px 0 rgba(0,0,0,0.1); }
+#panel-help:hover, #panel-menu:hover { opacity: 1; }
+#pause-btn { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); border: 0; background: var(--glass); color: var(--ink); border-radius: 999px; padding: 6px 16px; font: inherit; font-weight: 600; font-size: 17px; box-shadow: var(--shadow); cursor: pointer; }
+#pause-btn:hover { background: #fff; }
 #dialog-box.briefing { width: min(600px, 92vw); text-align: left; }
 #dialog-box.briefing .trophy, #dialog-box.briefing h2 { text-align: center; }
 #dialog-box.briefing .trophy { animation: none; font-size: 56px; }

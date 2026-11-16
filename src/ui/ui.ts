@@ -129,6 +129,7 @@ export class UI {
   openPanel(key: string, title: string, tabs: { id: string; label: string }[], active: string, render: (tab: string, body: HTMLElement) => void) {
     this.panelOpen = key;
     this.show('panel', true);
+    this.show('panel-menu', key !== 'pause');
     this.text('panel-title', title);
     const tabsEl = $('panel-tabs');
     tabsEl.innerHTML = '';

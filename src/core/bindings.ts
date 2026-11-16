@@ -2,7 +2,7 @@
 
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'up' | 'down' | 'boost'
-  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll' | 'dismiss' | 'zoomIn' | 'zoomOut' | 'camera' | 'snap';
+  | 'use' | 'land' | 'exit' | 'target' | 'autopilot' | 'map' | 'bait' | 'uv' | 'view' | 'music' | 'whistle' | 'roll' | 'dismiss' | 'zoomIn' | 'zoomOut' | 'camera' | 'snap' | 'pause';
 
 /** Every action, grouped and described for the controls screen. */
 export const ACTIONS: { id: Action; label: string; group: string }[] = [
@@ -30,11 +30,12 @@ export const ACTIONS: { id: Action; label: string; group: string }[] = [
   { id: 'roll', label: 'Camera roll (quick look)', group: 'Other' },
   { id: 'view', label: 'First / third-person view', group: 'Other' },
   { id: 'music', label: 'Music on / off', group: 'Other' },
+  { id: 'pause', label: 'Pause (or Esc)', group: 'Other' },
 ];
 
 export const DEFAULT_KEYS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', up: 'Space', down: 'KeyC', boost: 'ShiftLeft',
-  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ', zoomIn: 'KeyQ', zoomOut: 'KeyZ', camera: 'KeyH', snap: 'Enter',
+  use: 'KeyE', land: 'KeyL', exit: 'KeyX', target: 'KeyT', autopilot: 'KeyR', map: 'KeyM', bait: 'KeyB', uv: 'KeyF', view: 'KeyV', music: 'KeyN', whistle: 'KeyG', roll: 'Tab', dismiss: 'KeyQ', zoomIn: 'KeyQ', zoomOut: 'KeyZ', camera: 'KeyH', snap: 'Enter', pause: 'KeyP',
 };
 
 /** Second keys, so either hand can do the moving: each works unless you've given it another job. */
@@ -65,7 +66,13 @@ class Controls {
   constructor() {
     try {
       const d = JSON.parse(localStorage.getItem(STORE) ?? 'null');
-      if (d?.keys) for (const a of Object.keys(DEFAULT_KEYS) as Action[]) if (typeof d.keys[a] === 'string') this.keys[a] = d.keys[a];
+      if (d?.keys) {
+        for (const a of Object.keys(DEFAULT_KEYS) as Action[]) if (typeof d.keys[a] === 'string') this.keys[a] = d.keys[a];
+        // an action added since these were saved (like pause) doesn't take a key the player has already given to something else
+        for (const a of Object.keys(DEFAULT_KEYS) as Action[]) {
+          if (typeof d.keys[a] !== 'string' && (Object.keys(this.keys) as Action[]).some((b) => b !== a && this.keys[b] === this.keys[a] && !canShare(a, b))) this.keys[a] = '';
+        }
+      }
       this.crouchToggle = !!d?.crouchToggle;
       if (typeof d?.sensitivity === 'number') this.sensitivity = d.sensitivity;
     } catch { /* ignore */ }
@@ -100,6 +107,7 @@ class Controls {
   }
 
   codeLabel(code: string): string {
+    if (!code) return '—';
     if (NAMES[code]) return NAMES[code];
     const fromLayout = this.layout?.get(code);
     if (fromLayout && fromLayout.trim()) return fromLayout.toUpperCase();

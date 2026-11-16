@@ -4,9 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Expedition</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -61,11 +58,15 @@
     <div id="warp-flash"></div>
     <div id="first-light"><div class="fl-kicker">✨ First Light ✨</div><div class="fl-star"></div><div class="fl-about"></div><div class="fl-bonus"></div></div>
 
+    <!-- shown whenever the mouse is free in play, for anyone who doesn't know a pause key -->
+    <button id="pause-btn" class="hidden" title="Pause menu">☰ Menu</button>
+
     <div id="panel" class="hidden">
       <div id="panel-box">
         <div id="panel-head">
           <div id="panel-title"></div>
           <div id="panel-tabs"></div>
+          <button id="panel-menu" title="Pause menu">☰</button>
           <button id="panel-help" title="Mission briefing">?</button>
           <button id="panel-close" title="Close (Esc)">✕</button>
         </div>

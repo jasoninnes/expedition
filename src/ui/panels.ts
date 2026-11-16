@@ -397,7 +397,7 @@ export function helpTab(body: HTMLElement, note = '') {
     <div class="ctl-row"><span class="ctl-label">Frame a photo (hold, or tap ${KB('camera')})</span>${K('Right-click')}</div>
     <div class="ctl-row"><span class="ctl-label">Snap (or ${KB('snap')})</span>${K('Left-click')}</div>
     <div class="ctl-row"><span class="ctl-label">Zoom (also the keys above) · camera distance</span>${K('Wheel')}</div>
-    <div class="ctl-row"><span class="ctl-label">Close window · pause</span>${K('Esc')}</div>
+    <div class="ctl-row"><span class="ctl-label">Close window (or pause, with none open)</span>${K('Esc')}</div>
   </div>`);
   const sens = mouse.querySelector('.sens') as HTMLInputElement;
   const sensVal = mouse.querySelector('.sens-val') as HTMLElement;
@@ -748,6 +748,13 @@ function nameForm(g: Game, body: HTMLElement, title: string, value: string, ok: 
   input.select();
 }
 
+const fullscreenLabel = () => `Fullscreen: ${document.fullscreenElement ? 'on' : 'off'}`;
+// fullscreen can also end with Esc while the menu is open
+document.addEventListener('fullscreenchange', () => {
+  const b = document.getElementById('pause-fullscreen');
+  if (b) b.textContent = fullscreenLabel();
+});
+
 export function pauseTab(g: Game, body: HTMLElement) {
   const box = el(`<div style="text-align:center;padding:30px">
     <div style="font-size:20px;margin-bottom:20px">Expedition paused</div>
@@ -755,10 +762,17 @@ export function pauseTab(g: Game, body: HTMLElement) {
     <div class="meta" style="margin-top:24px">System seed: <b>${esc(g.progress.seed)}</b>${g.progress.systemNumber > 1 ? ` · System ${g.progress.systemNumber}` : ''} · Progress saves automatically when you dock at home.</div>
   </div>`);
   const col = box.children[1] as HTMLElement;
-  const btn = (label: string, cls: string, fn: () => void) => { const b = el(`<button class="btn ${cls}" style="min-width:240px;font-size:18px">${label}</button>`); b.onclick = fn; col.appendChild(b); };
+  const btn = (label: string, cls: string, fn: () => void) => { const b = el(`<button class="btn ${cls}" style="min-width:240px;font-size:18px">${label}</button>`); b.onclick = fn; col.appendChild(b); return b; };
   btn('Resume', 'pink', () => g.ui.closePanel());
   btn('📜 Mission briefing', '', () => g.showBriefing());
   btn(`Music: ${audio.musicOn ? 'on' : 'off'}`, '', () => { audio.toggleMusic(); body.innerHTML = ''; pauseTab(g, body); });
+  // (hidden where the page isn't allowed to go fullscreen, such as an embed without permission)
+  if (document.fullscreenEnabled) {
+    btn(fullscreenLabel(), '', () => {
+      (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
+        .catch(() => g.ui.toast("Fullscreen isn't available here."));
+    }).id = 'pause-fullscreen';
+  }
   btn('New expedition (new solar system)', '', () => { if (confirm('Start over in a brand new solar system? Your progress will be lost.')) g.newGame(); });
   body.appendChild(box);
 }

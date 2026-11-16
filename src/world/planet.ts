@@ -127,7 +127,6 @@ export class Planet {
   }
 
   build() {
-    const t0 = performance.now();
     // 1. sample heights on the high-res cube-sphere grid
     const N = N_HIGH;
     const dir = new THREE.Vector3();
@@ -175,7 +174,6 @@ export class Planet {
 
     this.atmosphere = makeAtmosphere(this.R, this.type.atmosphere);
     this.group.add(this.atmosphere);
-    console.log(`[planet] ${this.name} built in ${(performance.now() - t0).toFixed(0)}ms`);
   }
 
   /** Unit direction for face f at grid params (s, t) in [0,1], using an equi-angular mapping. */

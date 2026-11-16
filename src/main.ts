@@ -152,6 +152,8 @@ export class Game {
   private hydroTimer = 0;
   private fogColor = new THREE.Color();
   private wantLock = false;
+  /** Set while a window closes to make way for the pause menu, so closing it doesn't capture the mouse. */
+  private switchingToPause = false;
   private detector = new Detector(document.getElementById('detector') as HTMLCanvasElement);
   private hudDt = 0;
   /** How far you've turned the view round the ship, on autopilot. */
@@ -205,6 +207,13 @@ export class Game {
       if (this.ui.dialogOpen) this.ui.closeDialog();
       else if (this.ui.panelOpen) this.ui.closePanel();
       else this.openPause();
+    });
+    // the pause key (P unless remapped) leaves fullscreen alone, unlike Esc; it also resumes, and reaches the pause menu from any other window
+    addEventListener('keydown', (e) => {
+      if (e.code !== controls.keys.pause || e.repeat || !this.started || this.cine || this.ui.dialogOpen) return;
+      if (e.target instanceof HTMLInputElement) return;
+      if (this.ui.panelOpen === 'pause') this.ui.closePanel();
+      else this.pauseFromAnywhere();
     });
   }
 
@@ -362,6 +371,7 @@ export class Game {
     else if (!this.started) { this.idleTitle(dt); audio.update(); }
     this.render();
     if (this.capturePending) this.finishCapture();
+    this.ui.show('pause-btn', this.started && !this.input.locked && !this.ui.panelOpen && !this.ui.dialogOpen && !this.cine);
     this.input.endFrame();
   }
 
@@ -1971,13 +1981,26 @@ export class Game {
     this.input.unlock();
     this.ui.onPanelClose = () => {
       this.input.uiOpen = false;
-      if (this.started) this.lock();
+      if (this.started && !this.switchingToPause) this.lock();
     };
   }
 
-  /** Wire up the "?" button in the menu header. */
+  /** The pause menu, from play or straight from another window (without capturing the mouse in between). */
+  pauseFromAnywhere() {
+    if (this.ui.panelOpen === 'pause') return;
+    if (this.ui.panelOpen) {
+      this.switchingToPause = true;
+      this.ui.closePanel();
+      this.switchingToPause = false;
+    }
+    this.openPause();
+  }
+
+  /** Wire up the "?" and ☰ buttons in the menu header, and the ☰ Menu button shown while the mouse is free. */
   private initHelpButton() {
     document.getElementById('panel-help')!.onclick = () => this.showBriefing();
+    document.getElementById('panel-menu')!.onclick = () => this.pauseFromAnywhere();
+    document.getElementById('pause-btn')!.onclick = () => this.pauseFromAnywhere();
   }
 
   /** Pause menu: system things only (the catalog lives at the science station and the Home Station). */
