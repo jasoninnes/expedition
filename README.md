@@ -52,7 +52,7 @@ Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the
 - `src/game/`: photo scoring, items/shop, catalog sections + completion rewards, progress + save
 - `src/ui/`: DOM HUD and panels
 
-Dev helpers (browser console):
+Dev helpers (browser console, in dev builds only):
 - `game.debugGiveAll()` (or **F9** in dev builds): every tool, +5000 credits, +20 berries
 - `game.debugEvent('meteors')`: start a rare event right here (kinds: meteors, comet, skyWhale, migration, ghostParade, fireflies, petals, bubbles, snowfall, rainbow, dustDevil, spores, lavaFountain, crystalChorus, powerSurge, silverSwirl, skyKoi, moonbow, butterflies, glowingTide). Space events start 1.5 km ahead of the ship: spaceComet, asteroids, supernova, whalePod, worldTurtle, nebula, solarFlare, starJellies, ghostShip, roguePlanet, wormhole, mantas, crystals, lanterns, probe, dandelions. Around their own stars only: twinEclipse, flareRibbons, starNursery, stardustSpiral
 - `game.balance`: economy knobs (also in `src/game/balance.ts`), e.g. `game.balance.photoReward = 0.3`

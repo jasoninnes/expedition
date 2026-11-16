@@ -2570,5 +2570,6 @@ function rollSeed(): string {
 }
 
 const game = new Game();
-(window as unknown as { game: Game }).game = game;
+// the console helpers (game.debugGiveAll() and the rest) are for dev builds only
+if (import.meta.env.DEV) (window as unknown as { game: Game }).game = game;
 game.init();
