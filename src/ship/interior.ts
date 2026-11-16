@@ -5,6 +5,10 @@ import { SUITS, type ItemId, type SuitId } from '../game/items';
 import type { Trophy } from '../game/progress';
 import { buildTrophy } from './trophyModel';
 import { PlayerModel } from '../player/playerModel';
+import { AIRLOCK_SIDE } from './shipModel';
+
+/** The airlock room's side; the stateroom is on the other. Everything at the back of the cabin is laid out with x times this. */
+const S = AIRLOCK_SIDE;
 
 /** Floor-plan collision box; `h` is the height of furniture (walls are full height). */
 export interface Box2 { minX: number; maxX: number; minZ: number; maxZ: number; h?: number; off?: boolean }
@@ -38,7 +42,7 @@ export const INT = {
   back: 9,
   ceil: 3.2,
   seat: new THREE.Vector3(0, 0, -8.4),
-  airlockInside: new THREE.Vector3(2.6, 0, 2.5),
+  airlockInside: new THREE.Vector3(2.6 * S, 0, 2.5),
   start: new THREE.Vector3(0, 0, -3.5),
   /** Bio Reconstructor pod (science room corner) and the aquarium that comes with it. */
   pod: new THREE.Vector3(-2.05, 0, -4.35),
@@ -136,10 +140,13 @@ export class Interior {
     }
 
     // --- walls (with window and door openings) ---
-    // left outer wall: windows for science (z -4..-1) and stateroom (z 1..4)
-    this.wall('x', -W, INT.noseZ, INT.back, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 1.0, b: 4.2, y0: 1.0, y1: 2.5 }], wallM);
-    // right outer wall: galley window, and the little gap behind the airlock hatch's porthole
-    this.wall('x', W, INT.noseZ, INT.back, [{ a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 }, { a: 2.27, b: 2.73, y0: 1.37, y1: 1.83 }], wallM);
+    // outer walls: the science window (left) and galley window (right) up front; behind them, the stateroom's window on one
+    // side and the little gap behind the airlock hatch's porthole on the other
+    const frontWindow = { a: -4.2, b: -0.8, y0: 1.0, y1: 2.5 };
+    const stateroomWindow = { a: 1.0, b: 4.2, y0: 1.0, y1: 2.5 };
+    const hatchGap = { a: 2.27, b: 2.73, y0: 1.37, y1: 1.83 };
+    this.wall('x', -W, INT.noseZ, INT.back, [frontWindow, S > 0 ? stateroomWindow : hatchGap], wallM);
+    this.wall('x', W, INT.noseZ, INT.back, [frontWindow, S > 0 ? hatchGap : stateroomWindow], wallM);
     this.wall('z', INT.back, -W, W, [], wallM);
     // corridor walls with doorways
     this.wall('x', -1.2, -5, 5, [{ a: -3.6, b: -1.4, y0: 0, y1: 2.5 }, { a: 1.4, b: 3.6, y0: 0, y1: 2.5 }], wallM);
@@ -166,10 +173,10 @@ export class Interior {
       this.windowGlass.push(g);
     };
     glass(3.4, 1.5, -W, 1.75, -2.5, Math.PI / 2);
-    glass(3.2, 1.5, -W, 1.75, 2.6, Math.PI / 2);
+    glass(3.2, 1.5, -W * S, 1.75, 2.6, Math.PI / 2);
     glass(3.4, 1.5, W, 1.75, -2.5, Math.PI / 2);
     // window frames
-    for (const [x, z, len] of [[-W, -2.5, 3.4], [-W, 2.6, 3.2], [W, -2.5, 3.4]] as const) {
+    for (const [x, z, len] of [[-W, -2.5, 3.4], [-W * S, 2.6, 3.2], [W, -2.5, 3.4]]) {
       const fr = new THREE.Mesh(rbox(0.3, 0.12, len + 0.2, 0.05), trim);
       fr.position.set(x * 0.98, 0.98, z);
       this.root.add(fr);
@@ -244,37 +251,38 @@ export class Interior {
     this.root.add(table, tleg);
     this.solid(1.7, 2.7, -2.7, -1.7);
 
-    // --- stateroom (left rear) ---
+    // --- stateroom (rear, opposite the airlock) ---
+    // (the back rooms are written as if the airlock were on the right; S mirrors them)
     const bed = new THREE.Mesh(rbox(1.6, 0.5, 3.0, 0.2), toon('#ffffff'));
-    bed.position.set(-3.1, 0.35, 2.6);
+    bed.position.set(-3.1 * S, 0.35, 2.6);
     const blanket = new THREE.Mesh(rbox(1.65, 0.12, 2.0, 0.08), toon('#b8c6ff'));
-    blanket.position.set(-3.1, 0.62, 3.0);
+    blanket.position.set(-3.1 * S, 0.62, 3.0);
     const pillow = new THREE.Mesh(rbox(1.0, 0.2, 0.55, 0.1), toon('#ffd6e8'));
-    pillow.position.set(-3.1, 0.7, 1.5);
+    pillow.position.set(-3.1 * S, 0.7, 1.5);
     this.root.add(bed, blanket, pillow);
-    this.solid(-W, -2.25, 1.0, 4.2);
+    this.solidBack(-W, -2.25, 1.0, 4.2);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), toon('#fff1a8', { emissive: '#ffe27a', emissiveIntensity: 1 }));
-    lamp.position.set(-3.7, 1.2, 0.5);
+    lamp.position.set(-3.7 * S, 1.2, 0.5);
     this.root.add(lamp);
     this.buildTrophyCabinet();
     // one big photo on the stateroom's back wall (facing -Z), centred on the wall above the foot of the bed
     this.photoFrame = new THREE.Mesh(rbox(1, 1, 0.05, 0.02), toon('#ffffff'));
-    this.photoFrame.position.set(-2.6, 1.65, 4.88);
+    this.photoFrame.position.set(-2.6 * S, 1.65, 4.88);
     this.photoPic = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#d8d0e8' }));
-    this.photoPic.position.set(-2.6, 1.65, 4.85);
+    this.photoPic.position.set(-2.6 * S, 1.65, 4.85);
     this.photoPic.rotation.y = Math.PI;
     this.photoPic.visible = false;
     this.root.add(this.photoFrame, this.photoPic);
     this.fitPhoto(1.6);
 
-    // --- airlock (right rear) ---
+    // --- airlock (rear, on the airlock's side) ---
     this.buildHatch(navy, glassMat);
-    this.walls.push({ minX: W - 0.3, maxX: W + 1, minZ: 1.4, maxZ: 3.6 });
+    this.solidBack(W - 0.3, W + 1, 1.4, 3.6, null); // (full height, like a wall)
     const stripe1 = new THREE.Mesh(rbox(0.05, 0.1, 1.9, 0.02), toon('#ffd84a', { emissive: '#ffd84a', emissiveIntensity: 0.6 }));
-    stripe1.position.set(W - 0.2, 0.05, 2.5);
+    stripe1.position.set((W - 0.2) * S, 0.05, 2.5);
     this.root.add(stripe1);
     const bench = new THREE.Mesh(rbox(1.4, 0.45, 0.5, 0.1), navy);
-    bench.position.set(2.5, 0.22, 4.6);
+    bench.position.set(2.5 * S, 0.22, 4.6);
     this.root.add(bench);
     this.buildLocker(navy, teal);
 
@@ -319,7 +327,7 @@ export class Interior {
     this.buildBioLab(navy);
 
     // warm room lights
-    for (const [x, z, c] of [[0, -8.3, '#fff2dd'], [-2.6, -2.5, '#dff6ff'], [2.6, -2.5, '#ffe6d0'], [-2.6, 2.5, '#ffe0f0'], [2.6, 2.5, '#fff2dd'], [0, 7, '#fff2dd']] as const) {
+    for (const [x, z, c] of [[0, -8.3, '#fff2dd'], [-2.6, -2.5, '#dff6ff'], [2.6, -2.5, '#ffe6d0'], [-2.6 * S, 2.5, '#ffe0f0'], [2.6 * S, 2.5, '#fff2dd'], [0, 7, '#fff2dd']] as const) {
       const l = new THREE.PointLight(c, 3.5, 7, 1.5);
       l.position.set(x, 2.8, z);
       this.root.add(l);
@@ -328,7 +336,7 @@ export class Interior {
 
     // running lights: dim amber safety lights in the cockpit and the airlock, always on
     const fixture = new THREE.MeshBasicMaterial({ color: '#ffb07a' });
-    for (const [x, z] of [[0, -6.6], [3.0, 2.6]] as const) {
+    for (const [x, z] of [[0, -6.6], [3.0 * S, 2.6]] as const) {
       const l = new THREE.PointLight('#ffb07a', 1.1, 6, 1.6);
       l.position.set(x, 2.7, z);
       const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.05, 14), fixture);
@@ -338,7 +346,7 @@ export class Interior {
 
     // light switches: one in the cockpit (on the divider by the doorway), one beside the airlock door
     this.lightSwitch(-1.7, 1.3, -5.12, Math.PI);
-    this.lightSwitch(W - 0.11, 1.3, 4.1, -Math.PI / 2);
+    this.lightSwitch((W - 0.11) * S, 1.3, 4.1, -S * Math.PI / 2);
   }
 
   /** A wall plate with a little toggle; facing +Z before rotation. */
@@ -438,35 +446,35 @@ export class Interior {
     this.podPulseUntil = performance.now() / 1000 + seconds;
   }
 
-  /** Suit locker against the galley wall in the airlock room: one mannequin per suit. */
+  /** Suit locker against the front wall of the airlock room: one mannequin per suit. */
   private buildLocker(navy: THREE.Material, teal: THREE.Material) {
     const frame = toon('#e9e2f2');
     const back = new THREE.Mesh(rbox(2.7, 2.7, 0.1, 0.04), toon('#cfc6e0'));
-    back.position.set(2.6, 1.4, 0.16);
+    back.position.set(2.6 * S, 1.4, 0.16);
     const top = new THREE.Mesh(rbox(2.8, 0.14, 0.8, 0.05), frame);
-    top.position.set(2.6, 2.8, 0.5);
+    top.position.set(2.6 * S, 2.8, 0.5);
     const base = new THREE.Mesh(rbox(2.8, 0.16, 0.8, 0.05), navy);
-    base.position.set(2.6, 0.08, 0.5);
+    base.position.set(2.6 * S, 0.08, 0.5);
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.6, 8), teal);
     rail.rotation.z = Math.PI / 2;
-    rail.position.set(2.6, 2.55, 0.45);
+    rail.position.set(2.6 * S, 2.55, 0.45);
     this.root.add(back, top, base, rail);
     for (const x of [1.25, 3.95]) {
       const side = new THREE.Mesh(rbox(0.1, 2.8, 0.8, 0.04), frame);
-      side.position.set(x, 1.4, 0.5);
+      side.position.set(x * S, 1.4, 0.5);
       addOutline(side, 0.02);
       this.root.add(side);
     }
     const strip = new THREE.Mesh(rbox(2.6, 0.04, 0.04, 0.01), this.trim(new THREE.MeshBasicMaterial({ color: LIGHT, transparent: true, opacity: LIGHT_OPACITY })));
-    strip.position.set(2.6, 2.72, 0.9);
+    strip.position.set(2.6 * S, 2.72, 0.9);
     this.root.add(strip);
-    this.solid(1.2, INT.W, 0, 0.9, 2.9);
+    this.solidBack(1.2, INT.W, 0, 0.9, 2.9);
     (['default', ...SUITS] as SuitId[]).forEach((id, i) => {
       const m = new PlayerModel();
       m.setSuit(id);
       m.update(0.016, { speed: 0, grounded: true, crouched: false, jetting: false, swimming: false });
       m.root.scale.setScalar(0.56);
-      m.root.position.set(1.62 + i * 0.49, 0.18, 0.5);
+      m.root.position.set((1.62 + i * 0.49) * S, 0.18, 0.5);
       m.root.rotation.y = Math.PI;
       // hanger hook above each slot
       const hook = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 12, Math.PI), navy);
@@ -555,7 +563,7 @@ export class Interior {
     }
 
     // airlock: hazard stripes on the floor
-    for (let k = 0; k < 9; k++) P(k % 2 ? '#2a2140' : '#ffd84a', 3.55, 0.006, 1.7 + k * 0.2, 0.6, 0.012, 0.2);
+    for (let k = 0; k < 9; k++) P(k % 2 ? '#2a2140' : '#ffd84a', 3.55 * S, 0.006, 1.7 + k * 0.2, 0.6, 0.012, 0.2);
 
     const sm = new THREE.Mesh(merge(solid), toon('#ffffff', { vertexColors: true }));
     // glow is kept soft: semi-transparent, so it blends with the walls rather than blazing
@@ -598,6 +606,12 @@ export class Interior {
 
   private solid(minX: number, maxX: number, minZ: number, maxZ: number, h = 1.2) {
     this.walls.push({ minX, maxX, minZ, maxZ, h });
+  }
+
+  /** A box in one of the back rooms, given as if the airlock were on the right (mirrored to wherever it really is). Null `h`: a wall. */
+  private solidBack(x0: number, x1: number, minZ: number, maxZ: number, h: number | null = 1.2) {
+    const minX = Math.min(x0 * S, x1 * S), maxX = Math.max(x0 * S, x1 * S);
+    this.walls.push(h === null ? { minX, maxX, minZ, maxZ } : { minX, maxX, minZ, maxZ, h });
   }
 
   /** Build a wall along an axis, leaving rectangular openings. Openings that reach the floor are walkable. */
@@ -823,12 +837,12 @@ export class Interior {
     this.root.add(buddy);
   }
 
-  /** A round airlock hatch on the right wall: clamps round the rim, a handle, and a porthole you can see out of. */
+  /** A round airlock hatch on the outer wall: clamps round the rim, a handle, and a porthole you can see out of. */
   private buildHatch(navy: THREE.Material, glassMat: THREE.Material) {
     const g = new THREE.Group();
-    // the hatch faces into the room: local x runs along the wall (+Z), local z points in (-X)
-    g.position.set(INT.W - 0.1, 1.25, 2.5);
-    g.rotation.y = -Math.PI / 2;
+    // the hatch faces into the room: local x runs along the wall, local z points in (towards the middle of the ship)
+    g.position.set((INT.W - 0.1) * S, 1.25, 2.5);
+    g.rotation.y = -S * Math.PI / 2;
     const orange = toon('#ffb36b');
     const R = 1.0, PORT = 0.35, PR = 0.2;
     const disc = new THREE.Shape();
@@ -1042,7 +1056,7 @@ export class Interior {
   private buildTrophyCabinet() {
     // one shelf, with a place for each of three systems (the wall round it is left bare for now)
     // (low enough that the holograms float at about eye level)
-    const cx = -2.37, cy = 1.53, back = 0.22, W_ = 1.4, H_ = 0.56, D = 0.3; // (between the lamp and the door wall; this wall's face is at z = 0.2)
+    const cx = -2.37 * S, cy = 1.53, back = 0.22, W_ = 1.4, H_ = 0.56, D = 0.3; // (between the lamp and the door wall; this wall's face is at z = 0.2)
     const wood = toon('#f7f1ea');
     const trim = toon('#ffb36b');
     const inside = new THREE.Mesh(new THREE.BoxGeometry(W_, H_, 0.03), toon('#2f3060'));

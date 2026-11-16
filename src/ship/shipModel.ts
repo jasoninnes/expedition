@@ -44,10 +44,16 @@ function hullPatch(side: -1 | 0 | 1, y0: number, y1: number, z0: number, z1: num
   return m;
 }
 
-/** Where the airlock hatch sits on the hull (right side, in line with the airlock inside), and which way it faces. */
+/**
+ * Which side of the ship the airlock is on: -1 port (left, facing forward) or 1 starboard (right). The stateroom is on the
+ * other side. The cabin inside, the hull, docking at the station, stepping outside and the pets' paths all follow this.
+ */
+export const AIRLOCK_SIDE: -1 | 1 = -1;
+
+/** Where the airlock hatch sits on the hull (on the airlock's side, in line with the airlock inside), and which way it faces. */
 export const AIRLOCK = (() => {
   const at = new THREE.Vector3(0, 1.25, 2.5);
-  at.x = HULL.x * Math.sqrt(1 - ((at.y - HULL_Y) / HULL.y) ** 2 - (at.z / HULL.z) ** 2);
+  at.x = AIRLOCK_SIDE * HULL.x * Math.sqrt(1 - ((at.y - HULL_Y) / HULL.y) ** 2 - (at.z / HULL.z) ** 2);
   const normal = new THREE.Vector3(at.x / HULL.x ** 2, (at.y - HULL_Y) / HULL.y ** 2, at.z / HULL.z ** 2).normalize();
   return { at, normal };
 })();
@@ -101,7 +107,7 @@ export function buildShip(): ShipModel {
   // belly stripe + nose cap
   const stripe = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 8, 48), orange);
   stripe.scale.set(6.05, 4.25, 1);
-  stripe.position.set(0, 1.2, 0.6); // the stripes frame the airlock hatch (and the stateroom window opposite)
+  stripe.position.set(0, 1.2, 0.6); // the stripes frame the airlock hatch (and the stateroom window opposite it)
   hull.add(stripe);
   const stripe2 = stripe.clone();
   stripe2.position.z = 4.5;
@@ -118,7 +124,8 @@ export function buildShip(): ShipModel {
   hull.add(hullPatch(0, 2.55, 2.7, 0, -12.4, 0.016, shine));
   // the cabin windows: rectangles, warm with the light inside, in orange frames
   const lit = toon('#ffe9a8', { emissive: '#ffd47a', emissiveIntensity: 0.8 });
-  for (const [side, z0, z1] of [[-1, -4.2, -0.8], [-1, 1.0, 4.2], [1, -4.2, -0.8]] as const) {
+  // (science on the left and galley on the right, up front; the stateroom behind, on the side away from the airlock)
+  for (const [side, z0, z1] of [[-1, -4.2, -0.8], [-AIRLOCK_SIDE as -1 | 1, 1.0, 4.2], [1, -4.2, -0.8]] as const) {
     hull.add(hullPatch(side, 0.82, 2.68, z0 - 0.18, z1 + 0.18, 0.006, orange));
     hull.add(hullPatch(side, 1.0, 2.5, z0, z1, 0.012, lit));
   }

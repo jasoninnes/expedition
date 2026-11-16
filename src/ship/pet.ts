@@ -3,6 +3,7 @@ import { buildRig, RigAnimator, ACT_SOUND, type Rig, type CreatureSound } from '
 import type { Species } from '../world/creatures';
 import { damp } from '../core/rng';
 import { INT, type Interior } from './interior';
+import { AIRLOCK_SIDE } from './shipModel';
 import { berryMesh } from '../world/planetContent';
 
 /** Snack Berries used up by each Bio Reconstructor rebuild. */
@@ -19,8 +20,8 @@ const NODES: [number, number][] = [
   [0, -4.0], [0, -2.5], [0, 0], [0, 2.5], [0, 4.3], // 3-7 corridor
   [-2.2, -2.6], [-2.2, -0.8], // 8-9 science room
   [1.45, -2.2], [2.3, -3.4], [2.3, -0.9], // 10-12 galley
-  [-1.75, 2.4], [-1.75, 0.5], [-3.0, 0.5], // 13-15 stateroom (13 is by the bed)
-  [2.6, 2.6], [2.6, 4.2], // 16-17 airlock room
+  [-1.75 * AIRLOCK_SIDE, 2.4], [-1.75 * AIRLOCK_SIDE, 0.5], [-3.0 * AIRLOCK_SIDE, 0.5], // 13-15 stateroom (13 is by the bed)
+  [2.6 * AIRLOCK_SIDE, 2.6], [2.6 * AIRLOCK_SIDE, 4.2], // 16-17 airlock room (on its side of the ship)
   [0, 6.6], [-1.8, 6.4], [1.8, 6.4], // 18-20 cargo hold
 ];
 const EDGES: [number, number][] = [

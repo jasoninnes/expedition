@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { toon, addOutline, glowTexture } from '../core/gfx';
-import { airlockHatch, AIRLOCK, HATCH_DEPTH } from '../ship/shipModel';
+import { airlockHatch, AIRLOCK, AIRLOCK_SIDE, HATCH_DEPTH } from '../ship/shipModel';
 import type { Planet } from './planet';
 
 /** The face of the docking port (station-local z), and where the gangway's hatch reaches when it's out. */
@@ -12,8 +12,8 @@ export class Station {
   readonly group = new THREE.Group();
   readonly name = 'Home Station';
   readonly ring: THREE.Group;
-  /** Ship docking transform, station-local: the ship lies side-on to the port, its starboard airlock against the gangway. */
-  readonly dockQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  /** Ship docking transform, station-local: the ship lies side-on to the port, its airlock side against the gangway. */
+  readonly dockQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), AIRLOCK_SIDE * Math.PI / 2);
   readonly dockPos = new THREE.Vector3(0, 0, GANGWAY_TIP).sub(AIRLOCK.at.clone().addScaledVector(AIRLOCK.normal, HATCH_DEPTH).applyQuaternion(this.dockQuat));
   // the telescoping gangway: 0 tucked into the port, 1 reaching out to the ship
   private gangTube!: THREE.Mesh;

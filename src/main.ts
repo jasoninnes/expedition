@@ -6,6 +6,7 @@ import { SolarSystem } from './world/system';
 import type { Planet } from './world/planet';
 import type { Station } from './world/station';
 import { Ship, SOI_ALT } from './ship/ship';
+import { AIRLOCK_SIDE } from './ship/shipModel';
 import { Interior, INT, type Interactable } from './ship/interior';
 import { InteriorWalker, SurfaceWalker } from './player/walker';
 import { Progress, type Photo, type PetRecord, type CatalogEntry } from './game/progress';
@@ -56,7 +57,7 @@ const SELL_TIP = '📷 Fly home to sell your photos (M → Home Station)';
 export interface PostcardPhoto { thumb: string; name: string; stars: number; planetName: string; photoId?: number }
 
 /** Ship-local exit point beside the airlock door (on the ground). */
-const DOOR_OUTSIDE = new THREE.Vector3(12.5, 0, -0.5);
+const DOOR_OUTSIDE = new THREE.Vector3(12.5 * AIRLOCK_SIDE, 0, -0.5);
 
 /** Finishing this many systems completes the expedition. */
 const EXPEDITION_SYSTEMS = 3;
@@ -134,8 +135,8 @@ export class Game {
   /** Game time of the last critter whistle (creatures react once per whistle). */
   private whistleAt = 0;
   private camBaseQuat = new THREE.Quaternion();
-  /** Looking at the parked ship: starts on its port side (docked, the station's on the other), and the mouse swings it round. */
-  private orbitYaw = -0.9;
+  /** Looking at the parked ship: starts on the side away from the airlock (docked, the station's on that side), and the mouse swings it round. */
+  private orbitYaw = -0.9 * AIRLOCK_SIDE;
   private orbitPitch = 0.25;
   private lastEval: ShotEval | null = null;
   private evalTimer = 0;
@@ -532,7 +533,7 @@ export class Game {
         case 'docked':
           audio.chime(3);
           this.ui.toast('Docked at Home Station 🏠');
-          this.orbitYaw = -0.9;
+          this.orbitYaw = -0.9 * AIRLOCK_SIDE;
           this.progress.save();
           if (this.mode === 'pilot') this.openStation();
           break;
@@ -750,14 +751,14 @@ export class Game {
       action: () => this.harvest(),
     });
     I.register({ id: 'cocoa', pos: new THREE.Vector3(3.5, 1.2, -1.4), radius: 1.0, label: () => `${KB('use')} Make cocoa`, action: () => { audio.blip(true); this.ui.toast('You make a warm mug of cocoa. ☕ So cozy.'); } });
-    I.register({ id: 'bed', pos: new THREE.Vector3(-3.1, 0.7, 2.6), radius: 1.4, label: () => `${KB('use')} ${this.ship.autopilot ? `Nap until we reach ${this.ship.autopilot.name}` : this.ship.planet ? 'Sleep until ' + (this.isNightHere() ? 'morning' : 'night') : 'Take a nap'}`, action: () => this.sleep() });
-    I.register({ id: 'photos', pos: new THREE.Vector3(-2.6, 1.65, 4.85), radius: 1.4, label: () => `${KB('use')} Photo wall · change your photo`, action: () => this.openPhotoWall() });
+    I.register({ id: 'bed', pos: new THREE.Vector3(-3.1 * AIRLOCK_SIDE, 0.7, 2.6), radius: 1.4, label: () => `${KB('use')} ${this.ship.autopilot ? `Nap until we reach ${this.ship.autopilot.name}` : this.ship.planet ? 'Sleep until ' + (this.isNightHere() ? 'morning' : 'night') : 'Take a nap'}`, action: () => this.sleep() });
+    I.register({ id: 'photos', pos: new THREE.Vector3(-2.6 * AIRLOCK_SIDE, 1.65, 4.85), radius: 1.4, label: () => `${KB('use')} Photo wall · change your photo`, action: () => this.openPhotoWall() });
     I.register({
       id: 'cargo', pos: new THREE.Vector3(0.4, 1.6, 8.5), radius: 1.5, label: () => `${KB('use')} Equipment`,
       action: () => { this.ui.openPanel('cargo', 'Cargo Hold', [{ id: 'gear', label: 'Equipment' }], 'gear', (_t, b) => gearTab(this, b)); this.panelOpened(); },
     });
     I.register({
-      id: 'airlock', pos: new THREE.Vector3(3.8, 1.3, 2.5), radius: 1.3,
+      id: 'airlock', pos: new THREE.Vector3(3.8 * AIRLOCK_SIDE, 1.3, 2.5), radius: 1.3,
       label: () => {
         if (this.ship.state === 'docked') return `${KB('use')} Visit the station`;
         if (this.ship.state !== 'landed') return 'Airlock (land first!)';
@@ -769,7 +770,7 @@ export class Game {
     // two redundant light switches: cockpit and airlock
     const lightLabel = () => `${KB('use')} ${this.interior.lightsOn ? 'Lights off' : 'Lights on'}`;
     I.register({ id: 'lights-cockpit', pos: new THREE.Vector3(-1.7, 1.3, -5.3), radius: 0.7, label: lightLabel, action: () => this.toggleLights() });
-    I.register({ id: 'lights-airlock', pos: new THREE.Vector3(3.7, 1.3, 4.1), radius: 0.7, label: lightLabel, action: () => this.toggleLights() });
+    I.register({ id: 'lights-airlock', pos: new THREE.Vector3(3.7 * AIRLOCK_SIDE, 1.3, 4.1), radius: 0.7, label: lightLabel, action: () => this.toggleLights() });
     I.register({
       id: 'reconstructor', pos: new THREE.Vector3(INT.pod.x, 1.1, INT.pod.z + 0.3), radius: 1.0,
       enabled: () => this.progress.has('reconstructor'),
@@ -783,7 +784,7 @@ export class Game {
       action: () => this.aimPet?.pet(),
     });
     I.register({
-      id: 'locker', pos: new THREE.Vector3(2.6, 1.2, 0.7), radius: 1.2,
+      id: 'locker', pos: new THREE.Vector3(2.6 * AIRLOCK_SIDE, 1.2, 0.7), radius: 1.2,
       label: () => `${KB('use')} Suit locker · wearing ${this.suitName(this.progress.suit)}`,
       action: () => this.openLocker(),
     });
@@ -1361,7 +1362,7 @@ export class Game {
     const spawn = DOOR_OUTSIDE.clone().applyMatrix4(ship.root.matrix);
     const dir = spawn.clone().normalize();
     spawn.copy(dir).multiplyScalar(p.groundRadius(dir) + 0.1);
-    const facing = new THREE.Vector3(1, 0, 0).applyQuaternion(ship.root.quaternion);
+    const facing = new THREE.Vector3(AIRLOCK_SIDE, 0, 0).applyQuaternion(ship.root.quaternion);
     this.surf.fuelMax = this.progress.has('jetpack2') ? 10 : 5;
     this.surf.jetPower = this.progress.has('jetpack2') ? 1.4 : 1;
     this.surf.place(p, spawn, facing);
@@ -1384,8 +1385,9 @@ export class Game {
     this.mode = 'interior';
     this.framing = this.cameraUp = false;
     this.inWalk.pos.copy(INT.airlockInside);
-    this.inWalk.yaw = Math.PI / 2;
-    this.inWalk.bodyYaw = Math.PI / 2;
+    // facing in from the hatch
+    this.inWalk.yaw = AIRLOCK_SIDE * Math.PI / 2;
+    this.inWalk.bodyYaw = AIRLOCK_SIDE * Math.PI / 2;
     this.inWalk.pitch = 0;
     audio.setJet(0);
     audio.blip();
