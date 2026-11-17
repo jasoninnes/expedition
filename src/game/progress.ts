@@ -1,4 +1,5 @@
 import type { ItemId, SuitId } from './items';
+import { currentSlot, slotKey } from './saveSlots';
 import type { Request } from './requests';
 import { SYSTEM_VERSION } from '../world/system';
 import { starKindFor, type StarKind } from '../world/stars';
@@ -51,7 +52,8 @@ export interface Trophy {
   worlds: { color: string; rings: boolean; moon: boolean }[];
 }
 
-const KEY = 'expedition-save-v1';
+/** Where the save lives: the current save slot's key (see saveSlots). */
+const key = () => slotKey(currentSlot());
 
 /** Player progression: money, gear, photos and the discovery catalog. Persisted to localStorage. */
 export class Progress {
@@ -150,8 +152,8 @@ export class Progress {
 
   save() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({
-        seed: this.seed, systemNumber: this.systemNumber, firstLightDue: this.firstLightDue, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
+      localStorage.setItem(key(), JSON.stringify({
+        lastPlayed: Date.now(), seed: this.seed, systemNumber: this.systemNumber, firstLightDue: this.firstLightDue, systemVersion: this.systemVersion, credits: this.credits, owned: [...this.owned], roll: this.roll, catalog: this.catalog,
         bait: this.bait, hydro: this.hydro, totalEarned: this.totalEarned, nextPhotoId: this.nextPhotoId, tutorialDone: this.tutorialDone,
         suit: this.suit, tips: [...this.tips], lightsOn: this.lightsOn, pets: this.pets, wall: this.wall, trophies: this.trophies, freeCharges: this.freeCharges, chargesBought: this.chargesBought, pins: this.pins, requests: this.requests, recentRequests: this.recentRequests, nextRequestId: this.nextRequestId,
       }));
@@ -163,7 +165,7 @@ export class Progress {
 
   static load(): Progress | null {
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(key());
       if (!raw) return null;
       const d = JSON.parse(raw);
       const p = new Progress(d.seed);
@@ -201,6 +203,6 @@ export class Progress {
   }
 
   static clear() {
-    try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(key()); } catch { /* ignore */ }
   }
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import { currentSlot } from '../game/saveSlots';
 import { ITEMS, SUITS, itemById, itemDesc, type ItemId, type SuitId } from '../game/items';
 import { audio } from '../core/audio';
 import { K, KB } from './ui';
@@ -760,7 +761,7 @@ export function pauseTab(g: Game, body: HTMLElement) {
   const box = el(`<div style="text-align:center;padding:30px">
     <div style="font-size:20px;margin-bottom:20px">${esc(CONFIG.gameName)} paused</div>
     <div style="display:flex;flex-direction:column;gap:12px;align-items:center"></div>
-    <div class="meta" style="margin-top:24px">System seed: <b>${esc(g.progress.seed)}</b>${g.progress.systemNumber > 1 ? ` · System ${g.progress.systemNumber}` : ''} · Progress saves automatically when you dock at home.</div>
+    <div class="meta" style="margin-top:24px">Save slot ${currentSlot()} · System seed: <b>${esc(g.progress.seed)}</b>${g.progress.systemNumber > 1 ? ` · System ${g.progress.systemNumber}` : ''} · Progress saves automatically when you dock at home.</div>
   </div>`);
   const col = box.children[1] as HTMLElement;
   const btn = (label: string, cls: string, fn: () => void) => { const b = el(`<button class="btn ${cls}" style="min-width:240px;font-size:18px">${label}</button>`); b.onclick = fn; col.appendChild(b); return b; };
@@ -774,7 +775,8 @@ export function pauseTab(g: Game, body: HTMLElement) {
         .catch(() => g.ui.toast("Fullscreen isn't available here."));
     }).id = 'pause-fullscreen';
   }
-  btn('New expedition (new solar system)', '', () => { if (confirm('Start over in a brand new solar system? Your progress will be lost.')) g.newGame(); });
+  // (this expedition stays saved in its slot; the new one goes in an empty slot)
+  btn('New expedition…', '', () => g.newGame());
   body.appendChild(box);
 }
 

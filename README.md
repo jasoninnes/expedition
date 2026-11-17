@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and click **Begin**. `?seed=anything` in the URL generates a specific solar system. Progress saves to the browser whenever you dock at the station.
+Open http://localhost:5173 and click **Begin**. `?seed=anything` in the URL generates a specific solar system. Progress saves to the browser whenever you dock at the station, in one of three save slots: **Continue** picks up the one played last, and **Load expedition** and **New expedition** on the title screen choose between them.
 
 ## Controls
 

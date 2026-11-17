@@ -19,7 +19,8 @@ export class Audio {
   private root = 57; // A3
 
   start() {
-    if (this.ctx) return;
+    // (a context made without a click starts suspended; the next click or key press wakes it)
+    if (this.ctx) { if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {}); return; }
     const ctx = new AudioContext();
     this.ctx = ctx;
     this.master = ctx.createGain();

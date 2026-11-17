@@ -11,7 +11,9 @@ import { Interior, INT, type Interactable } from './ship/interior';
 import { InteriorWalker, SurfaceWalker } from './player/walker';
 import { Progress, type Photo, type PetRecord, type CatalogEntry } from './game/progress';
 import { evaluateShot, captureCanvas, captureFull, clearLine, bodyBlocks, type ShotEval, type SceneryContext } from './game/photo';
-import { putPhoto, deletePhotos, clearPhotos } from './game/photoStore';
+import { putPhoto, deletePhotos } from './game/photoStore';
+import { currentSlot, slotSummary, clearSlot, playSlot, newExpedition, takeNewSeed, takeAutostart } from './game/saveSlots';
+import { openSlotScreen, slotLine } from './ui/slots';
 import { pinClue, fieldNotes } from './game/fieldNotes';
 import { EventManager, EVENTS, articleFor, type CamInfo, type EventKind, type RareEvent } from './world/events';
 import './world/spaceEvents'; // registers the space events
@@ -156,6 +158,8 @@ export class Game {
   private hydroTimer = 0;
   private fogColor = new THREE.Color();
   private wantLock = false;
+  /** Playing on with a saved expedition (rather than starting a new one). */
+  private continuing = false;
   /** Set while a window closes to make way for the pause menu, so closing it doesn't capture the mouse. */
   private switchingToPause = false;
   private detector = new Detector(document.getElementById('detector') as HTMLCanvasElement);
@@ -186,11 +190,14 @@ export class Game {
       this.camera.updateProjectionMatrix();
     });
 
-    // seed: URL ?seed= overrides the saved game
+    // which save slot this is (worked out before the new-expedition seed below is used up)
+    currentSlot();
+    // seed: a new expedition just picked on the slot screen, or URL ?seed=, overrides the saved game
+    const newSeed = takeNewSeed();
     const urlSeed = new URLSearchParams(location.search).get('seed');
-    const saved = Progress.load();
-    if (saved && (!urlSeed || urlSeed === saved.seed)) this.progress = saved;
-    else this.progress = new Progress(urlSeed || randomSeed());
+    const saved = newSeed ? null : Progress.load();
+    if (saved && (!urlSeed || urlSeed === saved.seed)) { this.progress = saved; this.continuing = true; }
+    else this.progress = new Progress(newSeed || urlSeed || randomSeed());
 
     // first person to begin with; the V toggle is remembered
     try { this.thirdPerson = localStorage.getItem(VIEW_KEY) === '3'; } catch { /* ignore */ }
@@ -243,6 +250,7 @@ export class Game {
     // browsers only allow sound after a click or key press, so the title music starts on the first one
     const startMusic = () => {
       audio.start();
+      if (audio.ctx?.state !== 'running') return;
       removeEventListener('pointerdown', startMusic);
       removeEventListener('keydown', startMusic);
     };
@@ -294,14 +302,22 @@ export class Game {
     this.renderer.compile(this.scene, this.camera);
     label.textContent = this.progress.credits || Object.keys(this.progress.catalog).length ? 'Welcome back, Explorer!' : 'Your ship is ready.';
     document.getElementById('title-buttons')!.classList.remove('hidden');
-    document.getElementById('btn-play')!.onclick = () => this.start();
+    // Continue a saved expedition (the slot played most recently), or Begin a new one
+    const play = document.getElementById('btn-play')!;
+    play.textContent = this.continuing ? 'Continue' : 'Begin';
+    play.onclick = () => this.start();
+    const summary = this.continuing ? slotSummary(currentSlot()) : null;
+    document.getElementById('slot-label')!.textContent = summary ? slotLine(summary) : '';
     if (this.progress.firstLightDue) {
       // (browsers only allow sound and mouse control after a click, so a new page needs one before the show can begin)
       label.textContent = 'A new star is just ahead…';
-      document.getElementById('btn-play')!.textContent = '✨ Step into First Light';
-      document.getElementById('btn-play')!.onclick = () => this.arrive();
+      play.textContent = '✨ Step into First Light';
+      play.onclick = () => this.arrive();
     }
-    document.getElementById('btn-new')!.onclick = () => { if (confirm('Start a brand new solar system? Progress will be lost.')) this.newGame(); };
+    document.getElementById('btn-load')!.onclick = () => this.openSlots('load');
+    document.getElementById('btn-new')!.onclick = () => this.openSlots('new');
+    // a slot just picked on the slot screen: straight in (except mid-warp, where the arrival needs a click)
+    if (takeAutostart() && !this.progress.firstLightDue) this.start();
     let last = performance.now();
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -358,10 +374,26 @@ export class Game {
     }, { confetti: false, cls: 'briefing' });
   }
 
+  /** New expedition: pick an empty save slot for it (from the title screen or the pause menu). */
   newGame() {
-    Progress.clear();
-    clearPhotos();
-    location.href = location.pathname + '?seed=' + randomSeed();
+    this.openSlots('new');
+  }
+
+  /** The slot screen: load a saved expedition, or choose an empty slot for a new one. */
+  openSlots(mode: 'load' | 'new') {
+    const leave = () => { if (this.started) this.progress.save(); };
+    openSlotScreen({
+      mode,
+      playing: this.started ? currentSlot() : null,
+      current: currentSlot(),
+      play: (slot) => { leave(); playSlot(slot); },
+      startNew: (slot) => { leave(); void newExpedition(slot, randomSeed()); },
+      clear: async (slot) => {
+        await clearSlot(slot);
+        // emptied the very expedition the title screen was about to continue: start the title screen afresh
+        if (!this.started && slot === currentSlot() && this.continuing) location.href = location.pathname;
+      },
+    });
   }
 
   lock() {
