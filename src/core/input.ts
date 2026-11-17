@@ -12,6 +12,9 @@ export class Input {
   lmbPressed = false;
   rmbPressed = false;
   locked = false;
+  /** Sprint/boost switched on, in toggle mode (see controls.boostToggle). */
+  private boostOn = false;
+  private wasMoving = false;
   /** When true (a menu is open), gameplay ignores input. */
   uiOpen = false;
 
@@ -23,9 +26,11 @@ export class Input {
       if (this.locked && e.code.startsWith('Arrow')) e.preventDefault();
       this.down.add(e.code);
       this.pressed.add(e.code);
+      // toggle mode: each press of the sprint/boost key switches it on or off
+      if (controls.boostToggle && !this.uiOpen && (e.code === controls.keys.boost || e.code === controls.alternate('boost'))) this.boostOn = !this.boostOn;
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
-    window.addEventListener('blur', () => this.down.clear());
+    window.addEventListener('blur', () => { this.down.clear(); this.boostOn = false; });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.mouseDX += e.movementX * controls.sensitivity;
@@ -46,7 +51,7 @@ export class Input {
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) { this.lmb = false; this.rmb = false; this.down.clear(); }
+      if (!this.locked) { this.lmb = false; this.rmb = false; this.down.clear(); this.boostOn = false; }
     });
   }
 
@@ -70,9 +75,20 @@ export class Input {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
-  /** Action key held (ignored while a menu is open). */
+  /** Action key held (ignored while a menu is open). In toggle mode, sprint/boost is on from one press to the next. */
   key(a: Action): boolean {
     if (this.uiOpen) return false;
+    if (a === 'boost' && controls.boostToggle) {
+      // (stopping switches it off, so you don't set off at a sprint next time)
+      const moving = (['forward', 'back', 'left', 'right', 'up', 'down'] as Action[]).some((m) => this.held(m));
+      if (this.wasMoving && !moving) this.boostOn = false;
+      this.wasMoving = moving;
+      return this.boostOn;
+    }
+    return this.held(a);
+  }
+  /** Is the action's key (or its second key) down right now? */
+  private held(a: Action): boolean {
     const alt = controls.alternate(a);
     return this.down.has(controls.keys[a]) || (!!alt && this.down.has(alt));
   }

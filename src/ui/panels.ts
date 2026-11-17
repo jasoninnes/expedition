@@ -380,12 +380,14 @@ export function helpTab(body: HTMLElement, note = '') {
       b.onclick = () => listen(a.id, b);
       row.appendChild(b);
       sec.appendChild(row);
-      if (a.id === 'down') {
-        const opt = el(`<div class="ctl-row"><span class="ctl-label">Crouch mode</span><div class="seg"></div></div>`);
+      // hold or toggle, for crouching and for sprinting/boosting
+      const mode = a.id === 'down' ? { label: 'Crouch mode', key: 'crouchToggle' as const } : a.id === 'boost' ? { label: 'Sprint · boost mode', key: 'boostToggle' as const } : null;
+      if (mode) {
+        const opt = el(`<div class="ctl-row"><span class="ctl-label">${mode.label}</span><div class="seg"></div></div>`);
         const seg = opt.querySelector('.seg')!;
         for (const [label, on] of [['Hold', false], ['Toggle', true]] as const) {
-          const sb = el(`<button class="${controls.crouchToggle === on ? 'on' : ''}">${label}</button>`) as HTMLButtonElement;
-          sb.onclick = () => { controls.crouchToggle = on; controls.save(); audio.blip(); rerender(); };
+          const sb = el(`<button class="${controls[mode.key] === on ? 'on' : ''}">${label}</button>`) as HTMLButtonElement;
+          sb.onclick = () => { controls[mode.key] = on; controls.save(); audio.blip(); rerender(); };
           seg.appendChild(sb);
         }
         sec.appendChild(opt);
@@ -761,7 +763,7 @@ export function pauseTab(g: Game, body: HTMLElement) {
   const box = el(`<div style="text-align:center;padding:30px">
     <div style="font-size:20px;margin-bottom:20px">${esc(CONFIG.gameName)} paused</div>
     <div style="display:flex;flex-direction:column;gap:12px;align-items:center"></div>
-    <div class="meta" style="margin-top:24px">Save slot ${currentSlot()} · System seed: <b>${esc(g.progress.seed)}</b>${g.progress.systemNumber > 1 ? ` · System ${g.progress.systemNumber}` : ''} · Progress saves automatically when you dock at home.</div>
+    <div class="meta" style="margin-top:24px">Save slot ${currentSlot()} · System seed: <b>${esc(g.progress.seed)}</b>${g.progress.systemNumber > 1 ? ` · System ${g.progress.systemNumber}` : ''} · Progress saves automatically as you play.</div>
   </div>`);
   const col = box.children[1] as HTMLElement;
   const btn = (label: string, cls: string, fn: () => void) => { const b = el(`<button class="btn ${cls}" style="min-width:240px;font-size:18px">${label}</button>`); b.onclick = fn; col.appendChild(b); return b; };
@@ -775,8 +777,8 @@ export function pauseTab(g: Game, body: HTMLElement) {
         .catch(() => g.ui.toast("Fullscreen isn't available here."));
     }).id = 'pause-fullscreen';
   }
-  // (this expedition stays saved in its slot; the new one goes in an empty slot)
-  btn('New expedition…', '', () => g.newGame());
+  // (saves this slot first; other expeditions are loaded and started from the main menu)
+  btn('Quit to main menu', '', () => g.quitToMenu());
   body.appendChild(box);
 }
 

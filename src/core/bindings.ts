@@ -58,6 +58,8 @@ class Controls {
   keys: Record<Action, string> = { ...DEFAULT_KEYS };
   /** C (or whatever crouch is bound to) toggles crouching instead of being held. */
   crouchToggle = false;
+  /** Sprint (on foot) and boost (flying) toggle on and off with a press instead of being held. */
+  boostToggle = false;
   /** Mouse look/steer speed multiplier. */
   sensitivity = 1;
   /** Labels from the player's real keyboard layout, where the browser can tell us (so AZERTY shows A for KeyQ). */
@@ -74,6 +76,7 @@ class Controls {
         }
       }
       this.crouchToggle = !!d?.crouchToggle;
+      this.boostToggle = !!d?.boostToggle;
       if (typeof d?.sensitivity === 'number') this.sensitivity = d.sensitivity;
     } catch { /* ignore */ }
     const kb = (navigator as unknown as { keyboard?: { getLayoutMap?: () => Promise<Map<string, string>> } }).keyboard;
@@ -81,7 +84,7 @@ class Controls {
   }
 
   save() {
-    try { localStorage.setItem(STORE, JSON.stringify({ keys: this.keys, crouchToggle: this.crouchToggle, sensitivity: this.sensitivity })); } catch { /* ignore */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ keys: this.keys, crouchToggle: this.crouchToggle, boostToggle: this.boostToggle, sensitivity: this.sensitivity })); } catch { /* ignore */ }
   }
 
   /** Bind an action to a key. If another action had that key, it takes this action's old key (a swap). */
@@ -96,6 +99,7 @@ class Controls {
   reset() {
     this.keys = { ...DEFAULT_KEYS };
     this.crouchToggle = false;
+    this.boostToggle = false;
     this.sensitivity = 1;
     this.save();
   }

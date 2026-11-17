@@ -12,7 +12,7 @@ import { InteriorWalker, SurfaceWalker } from './player/walker';
 import { Progress, type Photo, type PetRecord, type CatalogEntry } from './game/progress';
 import { evaluateShot, captureCanvas, captureFull, clearLine, bodyBlocks, type ShotEval, type SceneryContext } from './game/photo';
 import { putPhoto, deletePhotos } from './game/photoStore';
-import { currentSlot, slotSummary, clearSlot, playSlot, newExpedition, takeNewSeed, takeAutostart } from './game/saveSlots';
+import { currentSlot, setCurrentSlot, slotSummary, clearSlot, playSlot, newExpedition, takeNewSeed, takeAutostart } from './game/saveSlots';
 import { openSlotScreen, slotLine } from './ui/slots';
 import { pinClue, fieldNotes } from './game/fieldNotes';
 import { EventManager, EVENTS, articleFor, type CamInfo, type EventKind, type RareEvent } from './world/events';
@@ -374,9 +374,11 @@ export class Game {
     }, { confetti: false, cls: 'briefing' });
   }
 
-  /** New expedition: pick an empty save slot for it (from the title screen or the pause menu). */
-  newGame() {
-    this.openSlots('new');
+  /** Save this expedition and go back to the main menu (which offers to continue it). */
+  quitToMenu() {
+    this.progress.save();
+    setCurrentSlot(currentSlot());
+    location.href = location.pathname;
   }
 
   /** The slot screen: load a saved expedition, or choose an empty slot for a new one. */
