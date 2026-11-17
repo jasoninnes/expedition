@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildShip, type ShipModel } from './shipModel';
+import { buildShip, LEG_DOWN, type ShipModel } from './shipModel';
 import { damp, clamp, smoothstep } from '../core/rng';
 import type { Planet } from '../world/planet';
 import type { Station } from '../world/station';
@@ -412,7 +412,10 @@ export class Ship {
     if (this.state === 'landed' && !this.legsFitted) this.fitLegs(this.root.position, this.root.quaternion);
     const resting = this.state === 'landed' || this.state === 'landing';
     this.model.legs.forEach((l, i) => {
-      l.position.y = -1.4 + (1 - this.legT) * 1.6;
+      // they fold right up into the hull, and once (almost) there they're out of sight altogether
+      const { up } = l.userData as { up: number };
+      l.position.y = LEG_DOWN + (1 - this.legT) * (up - LEG_DOWN);
+      l.visible = this.legT > 0.02;
       this.legReachNow[i] += ((resting ? this.legReach[i] : 0) - this.legReachNow[i]) * damp(2.5, dt);
       const { strut, foot } = l.userData as { strut: THREE.Object3D; foot: THREE.Object3D };
       const len = 2.2 + this.legReachNow[i];

@@ -321,14 +321,14 @@ export class Game {
       this.progress.save();
       this.showBriefing(() => {
         this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
-        setTimeout(() => this.spine('seat', `Walk to the pilot seat at the front and press ${KB('use')}`), 1500);
+        setTimeout(() => this.spine('seat', this.seatHint()), 1500);
       });
       return;
     }
     this.lock();
     if (!this.progress.tutorialDone) {
       this.ui.toast('Welcome aboard, Explorer! 🌟', true, 4000);
-      if (this.mode === 'interior') setTimeout(() => this.spine('seat', `Walk to the pilot seat at the front and press ${KB('use')}`), 1500);
+      if (this.mode === 'interior') setTimeout(() => this.spine('seat', this.seatHint()), 1500);
     } else this.ui.toast('Welcome back, Explorer! 🌟', true);
     this.catalogNudge();
     if (this.trophyWaiting) setTimeout(() => this.ui.toast('🏆 You finished this system! Its trophy is in the cabinet at the head of your bed.', false, 7000), 2500);
@@ -720,6 +720,8 @@ export class Game {
       const to = it.pos.clone().sub(eye);
       const d = to.length();
       if (d > it.radius + 1.6) continue;
+      // nothing through walls: if you can't see it, it isn't offered
+      if (this.interior.wallBetween(eye, it.pos)) continue;
       if (this.thirdPerson) to.y = 0;
       const ang = fwdLocal.angleTo(to.normalize());
       if (ang > 0.7) continue;
@@ -1255,9 +1257,16 @@ export class Game {
     this.ui.guideDone(id);
   }
 
-  /** Once you've sold your first photos and left the station: what next? */
+  /** Once you've sold your first photos and left the station: what next? (From the pilot seat, you'll need to get up first.) */
   private catalogNudge() {
-    if (this.progress.tips.has('catalog-due')) this.spine('catalog', "Visit your ship's Science Station and view the Catalog to see what photos are needed. Try to 100% a planet!", false);
+    const getUp = this.mode === 'pilot' ? ` (${KB('use')} to get up)` : '';
+    if (this.progress.tips.has('catalog-due')) this.spine('catalog', `Visit your ship's Science Station${getUp} and view the Catalog to see what photos are needed. Try to 100% a planet!`, false);
+  }
+
+  /** The very first step: walking to the pilot seat (with the movement keys, the arrows too while they're free). */
+  private seatHint(): string {
+    const keys = controls.alternate('forward') ? `${K(controls.moveLabel())}/${K('Arrows')}` : K(controls.moveLabel());
+    return `Walk (${keys}) to the pilot seat at the front and press ${KB('use')}`;
   }
 
   private harvest() {

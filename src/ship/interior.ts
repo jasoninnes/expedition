@@ -1192,6 +1192,29 @@ export class Interior {
     return Math.max(0, t);
   }
 
+  /**
+   * Is there a wall between two points (ship-local)? Furniture doesn't count, and neither does a wall reaching no closer than
+   * `slack` to `b`, since some things sit in or on a wall (the photo, the hatch, the light switches).
+   */
+  wallBetween(a: THREE.Vector3, b: THREE.Vector3, slack = 0.25): boolean {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) return false;
+    for (const w of this.walls) {
+      if (w.off || w.h !== undefined) continue;
+      // where the line from a to b (0 to 1 along it) is inside this wall's box, if anywhere
+      let t0 = 0, t1 = 1, miss = false;
+      for (const [p, v, lo, hi] of [[a.x, dx, w.minX, w.maxX], [a.z, dz, w.minZ, w.maxZ]] as const) {
+        if (Math.abs(v) < 1e-9) { if (p < lo || p > hi) { miss = true; break; } continue; }
+        const u = (lo - p) / v, c = (hi - p) / v;
+        t0 = Math.max(t0, Math.min(u, c));
+        t1 = Math.min(t1, Math.max(u, c));
+      }
+      if (!miss && t0 <= t1 && t0 * len < len - slack) return true;
+    }
+    return false;
+  }
+
   /** Glue the cabin to the ship's current pose (each frame, and before any ray tests made earlier in the frame). */
   follow(shipMatrix: THREE.Matrix4) {
     this.root.matrix.copy(shipMatrix);

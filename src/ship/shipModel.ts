@@ -15,6 +15,8 @@ export interface ShipModel {
 /** The main hull: an ellipsoid (radii) centred HULL_Y above the ship's origin (the cabin floor). */
 const HULL = new THREE.Vector3(6, 4.2, 15);
 const HULL_Y = 1.2;
+/** Where the landing legs hang from, let down (ship-local height). */
+export const LEG_DOWN = -1.4;
 
 /**
  * A patch of the hull's own surface, lifted a touch (`lift` as a fraction): for windows and trim that hug its curve.
@@ -187,8 +189,10 @@ export function buildShip(): ShipModel {
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), orange);
     foot.position.y = -2.2;
     leg.add(strut, foot);
-    leg.userData = { strut, foot }; // the ship stretches the strut to reach uneven ground
-    leg.position.set(x, -1.4, z);
+    // tucked away, the leg rises until its foot is just inside the hull above it
+    const up = HULL_Y - HULL.y * Math.sqrt(1 - (x / HULL.x) ** 2 - (z / HULL.z) ** 2) + 0.15 + 2.2;
+    leg.userData = { strut, foot, up }; // the ship stretches the strut to reach uneven ground
+    leg.position.set(x, LEG_DOWN, z);
     hull.add(leg);
     legs.push(leg);
   }
