@@ -17,6 +17,7 @@ import { EventManager, EVENTS, articleFor, type CamInfo, type EventKind, type Ra
 import './world/spaceEvents'; // registers the space events
 import { fills, isActive, activeCount, refillRequests, retireRequests, eventRequest, clockText, MAX_ACCEPTED, type Request } from './game/requests';
 import { renderPostcard, POSTCARD_TAG, POSTCARD_LINK } from './ui/postcard';
+import { CONFIG } from './config';
 import { getPhoto } from './game/photoStore';
 import { loadArchive, saveArchive, type Archive } from './game/archive';
 import { itemById, ITEMS, type ItemId, type SuitId } from './game/items';
@@ -48,6 +49,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** A player-typed name, made safe to show in the HUD's HTML. */
 const safeName = (n: string) => n.replace(/[<>&]/g, '');
+/** The game's name as the start of a file name, e.g. "expedition". */
+const fileTag = CONFIG.gameName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'postcard';
 
 const PET_NAMES = ['Biscuit', 'Mochi', 'Pip', 'Bean', 'Nugget', 'Pudding', 'Sprout', 'Button', 'Tofu', 'Waffles', 'Peanut', 'Dumpling', 'Noodle', 'Pickle', 'Sunny', 'Comet', 'Pebble', 'Muffin'];
 
@@ -2162,7 +2165,7 @@ export class Game {
     const html = `<div class="trophy">🌠</div><h2>The End of the Expedition...</h2>
       <p>Three star systems, every one of them cataloged from end to end. You've truly become a <b>Legendary Explorer</b>.</p>
       <p>You can keep playing as long as you like: there are always more systems out there to warp to, and more critters waiting to meet you.</p>
-      <p>Thank you, truly, for playing Expedition. I deeply appreciate it. If you've enjoyed it, please share it with your friends! 💖</p>
+      <p>Thank you, truly, for playing ${safeName(CONFIG.gameName)}. I deeply appreciate it. If you've enjoyed it, please share it with your friends! 💖</p>
       <div class="pc-btns"><button id="finale-card" class="btn teal">💌 Make a final postcard</button></div>`;
     audio.fanfare();
     this.ui.dialog(html, 'Keep exploring 🚀', () => this.warpHint(), { cls: 'finale' });
@@ -2178,7 +2181,7 @@ export class Game {
       name: 'Legendary Explorer', stars: 3, planet: 'the Expedition', planetColor: '#7fd47a',
       kind: 'Three star systems explored, and every last critter, plant and wonder photographed. What a journey!',
     });
-    await this.showPostcard(canvas, 'expedition-legendary-explorer', 'Greetings from the Expedition!', () => this.warpHint());
+    await this.showPostcard(canvas, `${fileTag}-legendary-explorer`, 'Greetings from the Expedition!', () => this.warpHint());
   }
 
   buy(id: ItemId) {
@@ -2371,7 +2374,7 @@ export class Game {
       planetColor: planet ? planet.type.mapColor ?? planet.type.colors.low : '#9fd4ff',
       kind: notes ? notes.lead.replace(/<[^>]+>/g, '') : '',
     });
-    await this.showPostcard(canvas, `expedition-${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, `Greetings from ${p.planetName}!`);
+    await this.showPostcard(canvas, `${fileTag}-${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, `Greetings from ${p.planetName}!`);
   }
 
   /** Preview a finished postcard, with download, copy and share. */

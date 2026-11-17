@@ -40,6 +40,7 @@ Catalog a whole system and a tiny hologram of it joins the trophy cabinet at the
 
 ## Code map
 
+- `src/config.ts`: settings to check before publishing: the game's name, and the link printed on postcards and added to their share text
 - `src/main.ts`: game state machine (pilot / interior / on foot), camera, HUD, economy
 - `src/world/`: planet terrain (cube-sphere + noise, biomes, LOD), flora, creatures, landmarks, station, sky, system generation
 - `src/ship/`: ship model, flight/landing/docking/autopilot, walkable interior

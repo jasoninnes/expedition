@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONFIG } from '../config';
 import { ITEMS, SUITS, itemById, itemDesc, type ItemId, type SuitId } from '../game/items';
 import { audio } from '../core/audio';
 import { K, KB } from './ui';
@@ -757,7 +758,7 @@ document.addEventListener('fullscreenchange', () => {
 
 export function pauseTab(g: Game, body: HTMLElement) {
   const box = el(`<div style="text-align:center;padding:30px">
-    <div style="font-size:20px;margin-bottom:20px">Expedition paused</div>
+    <div style="font-size:20px;margin-bottom:20px">${esc(CONFIG.gameName)} paused</div>
     <div style="display:flex;flex-direction:column;gap:12px;align-items:center"></div>
     <div class="meta" style="margin-top:24px">System seed: <b>${esc(g.progress.seed)}</b>${g.progress.systemNumber > 1 ? ` · System ${g.progress.systemNumber}` : ''} · Progress saves automatically when you dock at home.</div>
   </div>`);

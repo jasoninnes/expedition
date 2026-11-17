@@ -1,7 +1,9 @@
 /** Shareable postcards: a photo in a polaroid frame on a pastel card, with a stamp, a caption and the game's link. */
+import { CONFIG } from '../config';
 
-export const POSTCARD_TAG = 'Expedition Game!';
-export const POSTCARD_LINK = 'www.jasoninnes.com/expedition';
+// (set in src/config.ts, so they're easy to change when publishing somewhere new)
+export const POSTCARD_TAG = CONFIG.postcardTag;
+export const POSTCARD_LINK = CONFIG.postcardLink;
 
 export interface PostcardInfo {
   name: string;
@@ -97,8 +99,12 @@ export async function renderPostcard(img: CanvasImageSource & { width: number; h
   g.fillText('✦', 48, 62);
   g.fillText('✦', sw - 50, sh - 40);
   g.fillStyle = '#fffaf2';
+  // the game's name along the bottom, smaller if it's long
+  const label = CONFIG.gameName.toUpperCase();
   g.font = font(700, 20);
-  g.fillText('EXPEDITION', sw / 2, sh - 28);
+  const fit = Math.min(1, (sw - 44) / g.measureText(label).width);
+  g.font = font(700, Math.floor(20 * fit));
+  g.fillText(label, sw / 2, sh - 28);
   g.restore();
 
   // postmark waves next to the stamp
