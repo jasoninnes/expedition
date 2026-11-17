@@ -13,7 +13,7 @@ Open http://localhost:5173 and click **Begin**. `?seed=anything` in the URL gene
 
 ## Controls
 
-These are the defaults. Every keyboard control can be remapped on the Controls tab of the pause menu (Esc), which also switches crouch between hold and toggle and sets mouse sensitivity. Hints and messages always show your current keys.
+These are the defaults. Every keyboard control can be remapped on the Controls tab of the pause menu (Esc), which also switches crouch and sprint/boost between hold and toggle and sets mouse sensitivity. Hints and messages always show your current keys.
 
 | | |
 |---|---|
