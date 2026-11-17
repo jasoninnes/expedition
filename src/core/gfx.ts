@@ -133,3 +133,20 @@ export function blobShadow(radius: number): THREE.Mesh {
   m.renderOrder = 1;
   return m;
 }
+
+/** A little pink heart, for pets and critters that have just been petted. */
+let heartTex: THREE.Texture | null = null;
+export function heartTexture() {
+  if (heartTex) return heartTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.font = '52px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ff6f91';
+  g.fillText('♥', 32, 36);
+  heartTex = new THREE.CanvasTexture(c);
+  heartTex.colorSpace = THREE.SRGBColorSpace;
+  return heartTex;
+}

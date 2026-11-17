@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toon, glowTexture } from '../core/gfx';
+import { toon, glowTexture, heartTexture } from '../core/gfx';
 import { Rng, cuteName, damp } from '../core/rng';
 import { buildRig, RigAnimator, ACT_SOUND, type Rig, type Plan, type Act, type Voice, type CreatureSound } from './creatureRig';
 import type { BotKind } from './creatureBot';
@@ -623,6 +623,12 @@ export class Creature implements Subject {
   /** Until this time it stops to look at the player (whistle, posing). */
   private attentiveUntil = 0;
   private lastWhistle = 0;
+  /** Woken by a pat: stays up until then, even in its bedtime. */
+  private awakeUntil = 0;
+  /** Happy hops still to do after a pat. */
+  private loveHops = 0;
+  /** Hearts that float up after a pat (made the first time it's petted). */
+  private hearts: { s: THREE.Sprite; life: number }[] | null = null;
 
   constructor(readonly species: Species, home: THREE.Vector3, rng: Rng, opts: { parent?: Creature; migrant?: boolean } = {}) {
     this.parent = opts.parent ?? null;
@@ -676,6 +682,8 @@ export class Creature implements Subject {
   unmount() {
     this.rig.root.removeFromParent();
     this.sparkle?.removeFromParent();
+    if (this.hearts) for (const h of this.hearts) h.s.removeFromParent();
+    this.hearts = null;
     this.burrow?.removeFromParent();
   }
 
@@ -740,7 +748,7 @@ export class Creature implements Subject {
       }
     } else if (restTime && s.behavior !== 'swimmer' && !this.migrant) {
       if (nocturnal) { if (this.state !== 'hidden') { this.state = 'hidden'; } }
-      else if (this.state !== 'sleep' && this.state !== 'flee') { this.state = 'sleep'; this.alt = 0; }
+      else if (this.state !== 'sleep' && this.state !== 'flee' && ctx.time >= this.awakeUntil) { this.state = 'sleep'; this.alt = 0; }
     } else if (this.state === 'sleep' || this.state === 'hidden') {
       this.state = 'idle';
       this.timer = 1;
@@ -773,10 +781,12 @@ export class Creature implements Subject {
     // --- reactions to the player ---
     if (p && this.state !== 'hidden' && this.state !== 'sleep') {
       if (s.behavior === 'skittish' || s.behavior === 'grazer') {
-        // snacking critters are brave: they only bolt if you get right up close
-        const fleeR = this.state === 'eat' ? (ctx.playerSprinting ? 4 : 2.5) : s.behavior === 'skittish'
-          ? (ctx.playerCrouched ? 7 : ctx.playerSprinting || ctx.playerFlying ? 26 : 16)
-          : (ctx.playerSprinting || ctx.playerFlying ? 9 : 0);
+        // shy ones are brave while snacking (they only bolt if you get right up close); grazers only mind you if you rush them,
+        // and while snacking, only if you rush right up (so you can walk up and pet them)
+        const eating = this.state === 'eat';
+        const fleeR = s.behavior === 'skittish'
+          ? (eating ? (ctx.playerSprinting ? 4 : 2.5) : ctx.playerCrouched ? 7 : ctx.playerSprinting || ctx.playerFlying ? 26 : 16)
+          : (ctx.playerSprinting || ctx.playerFlying ? (eating ? 4 : 9) : 0);
         const frozen = ctx.time < this.attentiveUntil && pDist > 4; // a whistle stops even shy ones for a moment
         if (pDist < fleeR && this.state !== 'flee' && !frozen) {
           this.state = 'flee';
@@ -936,6 +946,7 @@ export class Creature implements Subject {
       if (this.alt < 0) this.alt = 0;
     } else {
       if (s.gait === 'hop' && this.speedNow > 0.3 && this.alt <= 0) this.vAlt = 3 + this.speedNow * 0.4;
+      if (this.loveHops > 0 && this.alt <= 0 && this.vAlt <= 0) { this.vAlt = 3.4; this.loveHops--; }
       this.vAlt -= gravity * dt;
       this.alt += this.vAlt * dt;
       if (this.alt < 0) { this.alt = 0; this.vAlt = 0; }
@@ -1025,6 +1036,80 @@ export class Creature implements Subject {
       this.sparkle.visible = vis && Math.sin(ctx.time * 3 + this.anim.phase) > 0.6;
       this.sparkle.position.copy(r.root.position).addScaledVector(this.dir, r.hip * this.scale + 0.3);
       this.sparkle.scale.setScalar(0.3 + Math.random() * 0.3);
+    }
+    // hearts float up and fade
+    if (this.hearts) for (const h of this.hearts) {
+      if (h.life <= 0) continue;
+      h.life -= dt;
+      h.s.position.addScaledVector(this.dir, dt * 0.7);
+      h.s.material.opacity = Math.min(1, h.life * 1.5);
+      if (h.life <= 0) h.s.visible = false;
+    }
+  }
+
+  /** Can it be petted right now? (A UV critter only while the UV filter shows it.) */
+  pettable(uvOn: boolean): boolean {
+    if (!this.active || this.state === 'hidden' || this.state === 'breach') return false;
+    return this.species.special !== 'uv' || uvOn;
+  }
+
+  /**
+   * A pat from the explorer. A sleeper wakes (and dozes off again before long); a shy one runs off; the rest show their love
+   * with hearts, a happy sound and a hop or two, and a snacking one goes straight back to its snack.
+   */
+  pet(ctx: CreatureContext) {
+    const s = this.species;
+    const at = this.rig.root.getWorldPosition(new THREE.Vector3());
+    if (this.state === 'sleep') {
+      this.awakeUntil = ctx.time + 12 + Math.random() * 8;
+      this.state = 'idle';
+      this.timer = 2;
+      ctx.sound('yawn', this.pitch, at);
+    }
+    this.endSocial();
+    this.anim.stopAct();
+    if (s.behavior === 'skittish') {
+      this.state = 'flee';
+      this.timer = 3 + Math.random() * 2;
+      this.attentiveUntil = 0;
+      this.awakeUntil = Math.max(this.awakeUntil, ctx.time + 8);
+      ctx.sound(s.voice, this.pitch, at);
+      return;
+    }
+    this.puffHearts(4);
+    ctx.sound('giggle', this.pitch, at);
+    if (s.gait !== 'float' && s.gait !== 'swim') this.loveHops = this.state === 'eat' ? 1 : 2;
+    // (snacking: the hearts and a hop, and it never stopped eating)
+    if (this.state === 'eat') return;
+    if (!this.migrant) { this.state = 'idle'; this.timer = 3; }
+    this.attentiveUntil = ctx.time + 2.5; // looks at you a moment
+  }
+
+  private puffHearts(n: number) {
+    const parent = this.rig.root.parent;
+    if (!parent) return;
+    if (!this.hearts) {
+      const mat = new THREE.SpriteMaterial({ map: heartTexture(), transparent: true, depthWrite: false });
+      this.hearts = [];
+      for (let i = 0; i < 6; i++) {
+        const sp = new THREE.Sprite(mat.clone());
+        sp.visible = false;
+        parent.add(sp);
+        this.hearts.push({ s: sp, life: 0 });
+      }
+    }
+    const size = Math.max(0.3, Math.min(1.2, this.scale * this.rig.height * 0.35));
+    const top = this.scale * this.rig.height + 0.2;
+    const side = _v.copy(this.dir).cross(this.face).normalize();
+    let k = 0;
+    for (const h of this.hearts) {
+      if (h.life > 0 || k >= n) continue;
+      h.life = 1.3 + k * 0.15;
+      h.s.scale.setScalar(size);
+      h.s.position.copy(this.rig.root.position).addScaledVector(this.dir, top + k * 0.12).addScaledVector(side, (Math.random() - 0.5) * size * 1.6);
+      h.s.material.opacity = 1;
+      h.s.visible = true;
+      k++;
     }
   }
 

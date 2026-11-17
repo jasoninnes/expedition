@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { heartTexture } from '../core/gfx';
 import { buildRig, RigAnimator, ACT_SOUND, type Rig, type CreatureSound } from '../world/creatureRig';
 import type { Species } from '../world/creatures';
 import { damp } from '../core/rng';
@@ -53,21 +54,6 @@ function route(from: number, to: number): number[] {
   return out;
 }
 
-let heartTex: THREE.Texture | null = null;
-function heartTexture() {
-  if (heartTex) return heartTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  g.font = '52px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillStyle = '#ff6f91';
-  g.fillText('♥', 32, 36);
-  heartTex = new THREE.CanvasTexture(c);
-  heartTex.colorSpace = THREE.SRGBColorSpace;
-  return heartTex;
-}
 
 type PetState = 'spawn' | 'idle' | 'walk' | 'sleep' | 'eat' | 'happy' | 'leave';
 

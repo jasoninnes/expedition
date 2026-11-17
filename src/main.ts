@@ -31,7 +31,7 @@ import { rollTab, catalogTab, shopTab, gearTab, helpTab, mapTab, pauseTab, locke
 import { PlayerModel } from './player/playerModel';
 import { BALANCE, costOf } from './game/balance';
 import { ShipPet, separatePets, PET_COST, PET_LIMIT, AQUARIUM_MAX, DISMISS_HOLD } from './ship/pet';
-import type { Species } from './world/creatures';
+import type { Species, Creature } from './world/creatures';
 import { startWarpTunnel } from './ui/warpTunnel';
 import { PLANET_TYPES, type PlanetType } from './world/planetTypes';
 import { STAR, STARS, type StarKind } from './world/stars';
@@ -1484,13 +1484,17 @@ export class Game {
       } else this.ui.toast('Your ship is right here!');
     }
 
+    // pet a wild critter within reach (the use key works while framing too, without a prompt, and the camera stays up)
+    const pal = this.critterToPet(p);
+    if (pal && i.hit('use')) { pal.pet(this.sys.contents[p.index].ctx); i.consume('use'); }
+
     // board ship from anywhere close to the hull
     let nearShip = false;
     if (ship.planet === p && ship.state === 'landed' && (!this.framing || this.cameraUp)) {
       nearShip = ship.near(this.surf.pos, 5);
       if (nearShip && i.hit('use')) { this.cameraUp = this.framing = false; this.enterShip(); return; }
     }
-    this.ui.prompt(nearShip && !this.framing ? `${KB('use')} Board ship` : null);
+    this.ui.prompt(this.framing ? null : pal ? `${KB('use')} Pet the ${safeName(pal.name)}` : nearShip ? `${KB('use')} Board ship` : null);
 
     // camera: first person while framing a photo (or in first-person view), otherwise behind the explorer
     const eye = new THREE.Vector3();
@@ -1679,6 +1683,23 @@ export class Game {
       m.shadow.visible = !s.swimming;
       m.update(dt, { speed: s.speed, grounded: s.grounded, crouched: s.crouched, jetting: s.jetting, swimming: s.swimming });
     }
+  }
+
+  /** The wild critter you'd pet with the use key: the nearest within reach, roughly ahead of you (UV ones only while the filter shows them). */
+  private critterToPet(p: Planet): Creature | null {
+    const me = this.surf.pos;
+    const up = _v3.copy(me).normalize();
+    let best: Creature | null = null, bestGap = Infinity;
+    for (const c of this.sys.contents[p.index].creatures) {
+      if (!c.pettable(this.uvOn)) continue;
+      const at = c.rig.root.position;
+      const gap = at.distanceTo(me) - c.radius;
+      if (gap > 1.8 || gap >= bestGap) continue;
+      const to = _v2.copy(at).sub(me).projectOnPlane(up);
+      if (to.lengthSq() > 0.04 && to.normalize().dot(this.surf.heading) < 0.3) continue;
+      best = c; bestGap = gap;
+    }
+    return best;
   }
 
   get uvOn() {
