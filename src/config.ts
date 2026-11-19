@@ -12,7 +12,7 @@ export const CONFIG = {
    */
   gameName: GAME_NAME,
   /** Where people can play the game: printed at the foot of every postcard and added to its share text. No "https://". */
-  postcardLink: 'www.jasoninnes.com/expedition',
+  postcardLink: 'jinnes.itch.io/expedition',
   /** The words before the link on a postcard, and in its share text. */
   postcardTag: `${GAME_NAME} Game!`,
 };
