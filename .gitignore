@@ -4,3 +4,10 @@ dist
 # build archives (e.g. zips for itch.io)
 *.zip
 *.tar.gz
+
+# local build folders
+expedition-beta-1/
+
+# private notes and local tool config (kept on disk, not in the repo)
+Design documents/
+.claude/
